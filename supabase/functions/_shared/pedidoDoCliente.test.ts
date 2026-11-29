@@ -36,6 +36,9 @@ Deno.test("#545 rótulos embarque:/desembarque: do cliente vencem a leitura", ()
   // "Desembarque: no retorno" é Volta (desce em São Luís)
   assert(rotuloContraALeitura({ direction: "ida", pickup_detail: "Rua Exemplo", dropoff_location: null }, ["Desembarque: no retorno"]));
   assertEquals(rotuloContraALeitura({ direction: "volta", pickup_detail: "Rua Exemplo", dropoff_location: "Retorno" }, ["Desembarque: no retorno"]), null);
+  // ida E volta na conversa: o "desembarque: São Luís/Retorno" é da Volta, não barra a Ida
+  assertEquals(rotuloContraALeitura({ direction: "ida", pickup_detail: "Rua Exemplo", dropoff_location: null }, ["desembarque: São Luís/Retorno"], true), null);
+  assertEquals(rotuloContraALeitura({ direction: "ida", pickup_detail: "Rua Exemplo", dropoff_location: null }, ["ida sexta e volta domingo, desembarque: retorno"]), null);
   // sem rótulo: não decide
   assertEquals(rotuloContraALeitura({ direction: "volta", pickup_detail: "Avenida Central", dropoff_location: "Rua das Flores" }, ["rua das flores"]), null);
 });
@@ -53,6 +56,11 @@ Deno.test("#545 uma reserva por passageiro: cards de contato e 'pra mim e pra…
   assert(umaReservaPorPassageiro([{}], { quantity: 2, pickup_detail: "Rua A 1; Rua B 2" }, ["marca pra mim e pra minha mãe amanhã"]));
   // casal no mesmo endereço, sem card: não barra
   assertEquals(umaReservaPorPassageiro([{}], { quantity: 2, pickup_detail: "Rua A 1, casa 3" }, ["marca pra mim e pra minha mãe amanhã"]), null);
+  // casal no mesmo endereço: "/" e "esquina com" não são dois endereços
+  const esposa = ["marca pra mim e pra minha esposa amanhã"];
+  assertEquals(umaReservaPorPassageiro([{}], { quantity: 2, pickup_detail: "Rua A 1 / casa 3" }, esposa), null);
+  assertEquals(umaReservaPorPassageiro([{}], { quantity: 2, pickup_detail: "Rua A esquina com Rua B 10" }, esposa), null);
+  assertEquals(umaReservaPorPassageiro([{}], { quantity: 2, pickup_detail: "Rua A; Rua B" }, esposa), null);
 });
 
 Deno.test("#545 sentido confirmado com 'sim' e dia só de compromisso", () => {

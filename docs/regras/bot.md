@@ -116,7 +116,9 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   interior do lado errado do sentido; Volta com "buscar" no desembarque sem o cliente dizer onde desce; rótulo
   "embarque:"/"desembarque:" do cliente trocado pela leitura ("desembarque: no retorno" é Volta); nome que parece
   endereço; cards de contato com menos passageiros lidos (uma reserva por passageiro); Rodoviária/Retorno na Ida com
-  endereço de casa escrito, ou "retorno do <local da BR>"; sentido só pelo costume (sem fala nem "sim") e dia só de
+  endereço de casa escrito, ou "retorno do <local da BR>"; sentido só pelo costume (sem fala nem "sim") **quando o hábito
+  não é firme** — costume fixado pela equipe ou hábito pelo histórico (§#416) lança sem pendência
+  (`sentidoSoPeloCostumeSemHabitoFirme`); "/" e "esquina com" não são dois endereços; e dia só de
   compromisso ("preciso estar lá domingo"). A sentinela usa o sentido do trecho com origem e destino.
 - **Encomenda precisa de prova** (issue #531): "marcar uma pesagem" sem nada de encomenda na conversa é passagem
   (`passagemSemProvaDeEncomenda`). "Estrada de Pirapemas" (dono) é o trecho entre as

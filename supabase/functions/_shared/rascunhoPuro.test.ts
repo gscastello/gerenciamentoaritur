@@ -1276,3 +1276,19 @@ Deno.test("#545 nome do passageiro que parece endereço", () => {
   for (const n of ["Rua do Sol 12", "Travessa Exemplo", "Av. Central", "Bairro Novo", "Conjunto Exemplo", "Maria nº 30"]) assert(nomePareceEndereco(n), n);
   for (const n of ["Maria Ruana", "Avelino Souza", "Bia", "", null]) assertEquals(nomePareceEndereco(n), false);
 });
+
+Deno.test("#545/#416 trava do sentido só pelo costume não barra hábito firme", async () => {
+  const { sentidoSoPeloCostumeSemHabitoFirme } = await import("./rascunhoPuro.ts");
+  const doHistorico = { ida: { fonte: "historico", route_point_code: "busca" }, volta: { fonte: "historico", route_point_code: "cantanhede" } };
+  const soVolta = { volta: { fonte: "historico", route_point_code: "cantanhede" } };
+  const base = { direcao: "volta", data: "2026-11-20", sentidoDoHabito: "volta" as const, embarquePeloCostume: true, sentidoFalado: false };
+  // recorrente que foi na Ida antes: a Volta pelo hábito, sem pendência
+  assert(!sentidoSoPeloCostumeSemHabitoFirme({ ...base, viagens: [{ data: "2026-11-18", direcao: "ida" }], costume: doHistorico }));
+  // costume fixado pela equipe naquele sentido
+  assert(!sentidoSoPeloCostumeSemHabitoFirme({ ...base, viagens: [], costume: { volta: { fonte: "manual", route_point_code: "cantanhede" } } }));
+  // sem hábito firme (costume de um lado só, sem viagens) e sem fala de sentido: barra
+  assert(sentidoSoPeloCostumeSemHabitoFirme({ ...base, viagens: [], costume: soVolta }));
+  // o cliente falou o sentido, ou o sentido não veio do costume: não barra
+  assert(!sentidoSoPeloCostumeSemHabitoFirme({ ...base, sentidoFalado: true, viagens: [], costume: soVolta }));
+  assert(!sentidoSoPeloCostumeSemHabitoFirme({ ...base, sentidoDoHabito: null, embarquePeloCostume: false, viagens: [], costume: null }));
+});

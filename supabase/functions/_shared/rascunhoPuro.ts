@@ -547,6 +547,31 @@ export function sentidoPeloHabito(
 }
 
 /**
+ * Trava do sentido só pelo costume (issue #545) sem contrariar o hábito firme (issue #416): o
+ * cliente não falou Ida nem Volta e o sentido lançado saiu do costume. Não barra quando o hábito é
+ * firme: costume fixado pela equipe naquele sentido, ou `sentidoPeloHabito` decidido pelo histórico
+ * (reserva no dia ou viagem anterior). Barra o resto (costume de um lado só, sem viagens).
+ */
+export function sentidoSoPeloCostumeSemHabitoFirme(o: {
+  direcao: string | null | undefined;
+  data: string | null | undefined;
+  sentidoDoHabito: "ida" | "volta" | null | undefined;
+  /** a nota diz "Embarque pelo endereço de costume" */
+  embarquePeloCostume: boolean;
+  /** o cliente escreveu o sentido ou confirmou com "sim" */
+  sentidoFalado: boolean;
+  viagens: { data: string; direcao: string }[];
+  costume: { ida?: CostumeDoSentido; volta?: CostumeDoSentido } | null | undefined;
+}): boolean {
+  if (o.sentidoFalado || (o.direcao !== "ida" && o.direcao !== "volta")) return false;
+  if (o.sentidoDoHabito !== o.direcao && !o.embarquePeloCostume) return false;
+  if (o.costume?.[o.direcao]?.fonte === "manual") return false;
+  const peloHistorico = !!o.data && o.viagens.some((v) => v.data <= (o.data as string)) &&
+    sentidoPeloHabito(o.data, o.viagens, o.costume) === o.direcao;
+  return !peloHistorico;
+}
+
+/**
  * Mensagem do cliente sem texto nem anexo (tipo que o bot não lê: editada, enquete, "ver uma vez"…)
  * fica registrada com esta marca, em vez de sumir (issue #417).
  */

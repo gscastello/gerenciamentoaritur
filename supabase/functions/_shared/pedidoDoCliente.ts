@@ -1421,6 +1421,8 @@ function cobre(rotulo: string, campo: string | null | undefined): boolean {
 export function rotuloContraALeitura(
   r: { direction: string; pickup_detail?: string | null; pickup_neighborhood?: string | null; dropoff_location?: string | null },
   textosDoCliente: string[],
+  /** a mesma leitura também tem um pedido de Volta: "desembarque: São Luís" pode ser dela */
+  leituraTemVolta = false,
 ): string | null {
   const embarque = [r.pickup_detail, r.pickup_neighborhood].filter(Boolean).join(" ");
   for (const t of textosDoCliente) {
@@ -1428,7 +1430,9 @@ export function rotuloContraALeitura(
       const desce = !!m[1];
       const escrito = m[2].replace(/\b(?:endereco|local|ponto) de\s*$/, "").replace(/[\s,.;-]+$/, "").trim();
       if (!escrito) continue;
-      if (desce && r.direction === "ida" && / (retorno|sao luis|slz|aeroporto) /.test(com(escrito))) {
+      // com ida E volta na conversa, o rótulo pode ser da Volta: não barra a Ida por ele
+      const daVolta = leituraTemVolta || / volta /.test(com(String(t ?? "")));
+      if (desce && r.direction === "ida" && !daVolta && / (retorno|sao luis|slz|aeroporto) /.test(com(escrito))) {
         return `o cliente escreveu "desembarque: ${escrito}" (São Luís): é Volta, e a reserva está na Ida`;
       }
       if (!desce && cobre(escrito, r.dropoff_location) && !cobre(escrito, embarque)) {
@@ -1444,7 +1448,8 @@ export function rotuloContraALeitura(
 
 const RE_CARD = /\[contato compartilhado:[^\]]*?(\d{8,13})\]/g;
 const RE_PRA_MIM_E = / (?:pra|para) mim e (?:pra|para|pro|o|a|minha|meu) /;
-const RUAS = / (?:rua|avenida|av|travessa|trav|tv) /g;
+// do nome da rua até o primeiro número (sem dígitos no meio): "rua a esquina com rua b 10" é UMA
+const RUA_COM_NUMERO = / (?:rua|avenida|av|travessa|trav|tv) [a-z ]*?\d+/g;
 
 /**
  * Uma reserva por passageiro: N ≥ 2 cards de contato (mais quem escreve, se disse "pra mim e…") e a leitura
@@ -1466,8 +1471,8 @@ export function umaReservaPorPassageiro(
   if (passageiros >= 2 && lidos < passageiros) {
     return `o cliente mandou ${passageiros} passageiros e a leitura fez ${lidos}: uma reserva por passageiro`;
   }
-  const detalhe = com(r.pickup_detail ?? "");
-  const variosEnderecos = (detalhe.match(RUAS)?.length ?? 0) >= 2 || /[;/]/.test(String(r.pickup_detail ?? ""));
+  // endereços distintos = ruas com número cada ("Rua A 1; Rua B 2"); "/" e "esquina com Rua B" não contam
+  const variosEnderecos = (com(r.pickup_detail ?? "").match(RUA_COM_NUMERO)?.length ?? 0) >= 2;
   if ((r.quantity ?? 1) >= 2 && (passageiros >= 2 || praMim) && variosEnderecos) {
     return `${r.quantity} passagens com vários endereços juntos ("${r.pickup_detail}"): uma reserva por passageiro`;
   }
