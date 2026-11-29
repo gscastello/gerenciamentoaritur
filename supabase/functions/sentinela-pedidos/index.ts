@@ -19,6 +19,7 @@ import { anexosComTranscricao, audiosSemTexto, textoComContatos } from "../_shar
 import { transcreverAudiosAntigos } from "../_shared/transcricao.ts";
 import { lancarPeloAgendado, simularAgendado } from "../_shared/rascunhoReserva.ts";
 import {
+  chaveDoPedido,
   clienteConcretizou,
   deveReservarSozinho,
   notaDaSentinela,
@@ -130,8 +131,9 @@ async function verificar(c: Linha, simular: boolean, quando?: Date, semMarca: Se
       mensagemId: Number(c.ultima_msg_id),
       telefone: String(c.telefone ?? ""),
       marcaEm: agora.toISOString(),
-      // ligado: lê como o bot sem a marca, para saber o que ele lançaria (issue #554)
-      confirmadoPelaEquipe: !semMarca.ligado,
+      // a simulação lê como sempre (a pendência de "Volta sem cidade"/véspera continua abrindo); a leitura
+      // rígida do bot fica dentro de lancarPeloAgendado(..., "bot"), restrita ao que foi pedido aqui (issue #554)
+      confirmadoPelaEquipe: true,
     });
     // com a chave ligada, o que tem pendência na leitura do bot não seria lançado por ele
     const planejadas = ((lido.planejadas ?? []) as (ViagemLida & { pendencia?: unknown })[]);
@@ -156,6 +158,7 @@ async function verificar(c: Linha, simular: boolean, quando?: Date, semMarca: Se
           { conversationId: c.conversation_id, chatwootConversationId: Number(c.chatwoot_conversation_id), mensagemId: Number(c.ultima_msg_id), telefone: String(c.telefone ?? "") },
           false,
           "bot",
+          new Set(pedidos.map((p) => chaveDoPedido(p.data, p.direcao))),
         );
         evento("bot_reserva_autonoma", { conversa: c.chatwoot_conversation_id, lancadas: r.lancadas.length, pendentes: r.pendentes, erro: r.erro ? r.erro.slice(0, 200) : null });
         faria = { ...faria, lancadas: r.lancadas.length, pendentes: r.pendentes };

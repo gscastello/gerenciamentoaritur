@@ -43,6 +43,8 @@ type Linha = Record<string, any>;
 
 const MODELO = Deno.env.get("REVISOR_MODELO") ?? MODELOS.capaz;
 const TETO_PADRAO_USD = 40;
+/** "2026-11-19" → "19/11" (nota privada do bot) */
+const ddmm = (data: string) => data.split("-").reverse().slice(0, 2).join("/");
 
 function evento(nome: string, dados: Record<string, unknown>) {
   console.log(JSON.stringify({ evento: nome, ...dados }));
@@ -520,7 +522,7 @@ export async function revisarCliente(
         await chatwootClient
           .postMessage(
             conversa.chatwoot,
-            notaDoBot("cancelou", canceladas.map((x) => `${x.direcao === "ida" ? "Ida" : "Volta"} ${x.data}`).join("; ")),
+            notaDoBot("cancelou", canceladas.map((x) => `${x.direcao === "ida" ? "Ida" : "Volta"} ${ddmm(x.data)}`).join("; ")),
             { private: true },
           )
           .catch((err) => evento("bot_aviso", { aviso: "nota_do_bot", erro: String(err).slice(0, 200) }));
@@ -554,7 +556,7 @@ export async function revisarCliente(
         try {
           await aplicarCorrecao(c, alvo, { botId });
           aplicados.push(...c.motivos);
-          alteradas.push(`${alvo.direcao === "ida" ? "Ida" : "Volta"} ${alvo.data}: ${c.motivos.join("; ")}`);
+          alteradas.push(`${alvo.direcao === "ida" ? "Ida" : "Volta"} ${ddmm(alvo.data)}: ${c.motivos.join("; ")}`);
           mudouParaOCliente = true;
         } catch (err) {
           pendenciasTexto.push(`Não consegui corrigir ${alvo.direcao} ${alvo.data}: ${String(err).slice(0, 120)} — ${c.motivos.join("; ")}`);

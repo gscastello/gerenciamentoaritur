@@ -8,7 +8,7 @@
 // lotado, ou o cliente disse que era só consulta / desistiu? Então não é pedido vivo.
 
 import { ehMarcaDeAgendado, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
-import { variantesTelefone } from "./telefone.ts";
+import { normalizarTelefone, variantesTelefone } from "./telefone.ts";
 import { origemDoPedido, sentidoDoTrecho } from "./pedidoDoCliente.ts";
 
 /** Viagem lida pela simulação (formato de `simularAgendado().planejadas`). */
@@ -231,11 +231,26 @@ export function deveReservarSozinho(p: {
   return { ok: true };
 }
 
-/** O nome está escrito na conversa (cliente ou equipe)? Senão o bot cadastra sem nome (nunca o perfil do WhatsApp). */
-export function nomeEscritoNaConversa(nome: string | null | undefined, textos: string[]): boolean {
+/** O cliente escreveu o nome na conversa? Senão o bot cadastra sem nome (nunca o perfil do WhatsApp nem o
+ * "Bom dia, Maria" da equipe, que pode ser de outra pessoa). */
+export function nomeEscritoNaConversa(nome: string | null | undefined, mensagens: { quem: string; texto: string }[]): boolean {
   const n = norm(String(nome ?? "")).trim();
   if (n.length < 2) return false;
-  return textos.some((t) => norm(t).includes(` ${n} `));
+  return mensagens.some((m) => m.quem === "cliente" && norm(m.texto).includes(` ${n} `));
+}
+
+/** Rascunho com telefone de outra pessoa: o bot sozinho não lança (a equipe confirma). */
+export function rascunhoDeOutraPessoa(foneDoRascunho: string | null | undefined, foneDaConversa: string): boolean {
+  const fone = normalizarTelefone(foneDoRascunho);
+  return !!fone && !variantesTelefone(foneDaConversa).includes(fone);
+}
+
+/** Chave "<data>|<direcao>" do pedido que a sentinela simulou. */
+export const chaveDoPedido = (data: string, direcao: string) => `${data}|${direcao}`;
+
+/** O bot só lança o que a simulação da sentinela pediu: leitura que mudou vira pendência. */
+export function rascunhoForaDoPedido(permitidas: Set<string> | undefined, data: string, direcao: string): boolean {
+  return !!permitidas && !permitidas.has(chaveDoPedido(data, direcao));
 }
 
 /** Nota privada no Chatwoot depois de uma ação do bot (só a equipe vê). */

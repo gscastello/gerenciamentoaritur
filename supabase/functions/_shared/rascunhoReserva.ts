@@ -140,7 +140,7 @@ import { lugaresContraOSentido, paradaDoInterior, pontoFixoContraOEndereco } fro
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 import { normalizarTelefone, variantesTelefone } from "./telefone.ts";
 import { whatsappService } from "./whatsappService.ts";
-import { nomeEscritoNaConversa, notaDoBot } from "./sentinelaPura.ts";
+import { nomeEscritoNaConversa, notaDoBot, rascunhoDeOutraPessoa, rascunhoForaDoPedido } from "./sentinelaPura.ts";
 
 const MODELO = Deno.env.get("BOT_RASCUNHO_MODELO") ?? "claude-haiku-5-5";
 const ESPERA_MS = Number(Deno.env.get("BOT_RASCUNHO_ESPERA_MS") ?? "20000");
@@ -1234,10 +1234,10 @@ export async function prepararRascunhoDeReserva(entrada: Entrada) {
 }
 
 /** Deixa o motivo no rascunho que ficou para a equipe resolver. */
-async function anotarPendencia(draftId: string, motivo: string) {
+async function anotarPendencia(draftId: string, motivo: string, peloBot = false) {
   await supabaseAdmin
     .from("reservation_drafts")
-    .update({ notes: `Agendado ☑️ não lançou: ${motivo}`.slice(0, 200) })
+    .update({ notes: `${peloBot ? "Bot" : "Agendado ☑️"} não lançou: ${motivo}`.slice(0, 200) })
     .eq("id", draftId);
 }
 
@@ -1262,12 +1262,14 @@ function chaveDoAgendado(
  * Lança o pedido da conversa. `autor = "equipe"`: o "Agendado ☑️" (comportamento de sempre). `autor = "bot"`
  * (issue #554): a sentinela lança sozinha o pedido que a equipe não lançou — lê sem a marca, encomenda e poucas
  * vagas viram pendência, nome só se escrito na conversa e NADA vai ao cliente (a sentinela abre a pendência
- * do que não lançou). Devolve o que lançou e o que ficou pendente.
+ * do que não lançou). `permitidas` ("<data>|<direcao>"): com o bot, só o que a simulação da sentinela pediu.
+ * Devolve o que lançou e o que ficou pendente.
  */
 export async function lancarPeloAgendado(
   entrada: Entrada,
   segundaRodada = false,
   autor: "equipe" | "bot" = "equipe",
+  permitidas?: Set<string>,
 ): Promise<{ lancadas: string[]; pendentes: string[]; erro: string | null; resumo: string[] }> {
   const conversa = entrada.chatwootConversationId;
   const peloBot = autor === "bot";
@@ -1329,7 +1331,7 @@ export async function lancarPeloAgendado(
     // só o que a leitura FINAL confirmou; o que sobrou de uma leitura anterior vira pendência (issue #387)
     const { lancar, naoConfirmados } = rascunhosDoAgendado(prontos as Bloco[], lido.gravados);
     for (const d of naoConfirmados) {
-      await anotarPendencia(d.id, MOTIVO_NAO_CONFIRMADO);
+      await anotarPendencia(d.id, MOTIVO_NAO_CONFIRMADO, peloBot);
       pendentes.push("nao_confirmado");
     }
     const { data: bot } = await supabaseAdmin.from("users").select("id").eq("name", "Bot WhatsApp").maybeSingle();
@@ -1337,7 +1339,6 @@ export async function lancarPeloAgendado(
     const vagasMinimas = peloBot
       ? regraDoTrecho((await supabaseAdmin.from("settings").select("value").eq("key", "intermediate_review").maybeSingle()).data?.value).vagasMinimas
       : 0;
-    const textosDaConversa = mensagens.filter((m) => m.quem !== "bot").map((m) => m.texto);
     for (const d of lancar) {
       const direcao = d.direction as "ida" | "volta";
       const encomenda = d.type === "encomenda";
@@ -1346,7 +1347,7 @@ export async function lancarPeloAgendado(
       const pendencia = lido.incertos.get(d.id);
       const falta: ItemAConfirmar[] = [...(lido.aConfirmar.get(d.id) ?? pendenciasAtuais(["endereco", "dia_da_volta"], d.pickup_detail))];
       if (pendencia) {
-        await anotarPendencia(d.id, pendencia.motivo);
+        await anotarPendencia(d.id, pendencia.motivo, peloBot);
         pendentes.push(pendencia.codigo);
         continue;
       }
@@ -1355,10 +1356,21 @@ export async function lancarPeloAgendado(
         pendentes.push("encomenda");
         continue;
       }
+      if (peloBot && rascunhoDeOutraPessoa(d.phone, entrada.telefone)) {
+        await anotarPendencia(d.id, "outra pessoa: a equipe confirma", peloBot);
+        pendentes.push("outra_pessoa");
+        continue;
+      }
+      // a leitura do bot discorda da simulação da sentinela: não lança o que ela não pediu
+      if (peloBot && rascunhoForaDoPedido(permitidas, d.trip_date, direcao)) {
+        await anotarPendencia(d.id, "a leitura mudou: a equipe confirma", peloBot);
+        pendentes.push("leitura_mudou");
+        continue;
+      }
       if (peloBot) {
         const disp = await whatsappService.checkAvailability(d.trip_date, direcao);
         if (disp.available == null || Number(disp.available) - Number(d.quantity ?? 1) < vagasMinimas) {
-          await anotarPendencia(d.id, "poucas vagas: a equipe confirma antes de lançar");
+          await anotarPendencia(d.id, "poucas vagas: a equipe confirma antes de lançar", peloBot);
           pendentes.push("vagas");
           continue;
         }
@@ -1366,7 +1378,7 @@ export async function lancarPeloAgendado(
       if (!encomenda) {
         ponto = acharPonto(lido.ctx.pontosCompletos[direcao], d.route_point_code);
         if (!ponto) {
-          await anotarPendencia(d.id, "ponto de embarque não reconhecido");
+          await anotarPendencia(d.id, "ponto de embarque não reconhecido", peloBot);
           pendentes.push("ponto");
           continue;
         }
@@ -1399,7 +1411,7 @@ export async function lancarPeloAgendado(
         p_direction: direcao,
         // o bot sozinho cadastra sem nome o que não foi escrito na conversa (nunca o perfil do WhatsApp)
         p_customer_name: existente?.name ??
-          (peloBot && !nomeEscritoNaConversa(d.customer_name, textosDaConversa) ? "" : d.customer_name ?? ""),
+          (peloBot && !nomeEscritoNaConversa(d.customer_name, mensagens) ? "" : d.customer_name ?? ""),
         p_customer_phone: existente?.phone ?? d.phone,
         p_type: encomenda ? "encomenda" : "passagem",
         p_route_point_code: ponto?.code ?? null,
@@ -1423,7 +1435,7 @@ export async function lancarPeloAgendado(
       });
       if (error || !res?.success) {
         const motivo = error?.message ?? res?.message ?? "reserva recusada";
-        await anotarPendencia(d.id, motivo);
+        await anotarPendencia(d.id, motivo, peloBot);
         pendentes.push(codigoDaRecusa(res?.code, motivo, res?.status));
         continue;
       }

@@ -1,5 +1,12 @@
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert";
-import { deveReservarSozinho, nomeEscritoNaConversa, notaDoBot, type PedidoSemReserva } from "./sentinelaPura.ts";
+import {
+  deveReservarSozinho,
+  nomeEscritoNaConversa,
+  notaDoBot,
+  type PedidoSemReserva,
+  rascunhoDeOutraPessoa,
+  rascunhoForaDoPedido,
+} from "./sentinelaPura.ts";
 
 // Issue #554: o bot lança a reserva sozinho quando a equipe não lançou (dados fictícios). 18/11/2026 é quarta.
 
@@ -58,12 +65,32 @@ Deno.test("#554 o pedido começa depois do último Agendado ☑️ (sem duplicar
 });
 
 Deno.test("#554 nome só se escrito na conversa", () => {
-  const textos = ["Meu nome é Joana Teste, pode reservar"];
+  const textos = [{ quem: "cliente", texto: "Meu nome é Joana Teste, pode reservar" }];
   assertEquals(nomeEscritoNaConversa("Joana Teste", textos), true);
   assertEquals(nomeEscritoNaConversa("joana", textos), true);
-  assertEquals(nomeEscritoNaConversa("Jo", ["jogo amanhã"]), false);
+  assertEquals(nomeEscritoNaConversa("Jo", [{ quem: "cliente", texto: "jogo amanhã" }]), false);
   assertEquals(nomeEscritoNaConversa("Perfil Zap", textos), false);
   assertEquals(nomeEscritoNaConversa(null, textos), false);
+  // o cumprimento da equipe não prova o nome (pode ser de outra pessoa)
+  assertEquals(nomeEscritoNaConversa("Maria", [{ quem: "equipe", texto: "Bom dia, Maria" }]), false);
+  assertEquals(nomeEscritoNaConversa("Maria", [{ quem: "bot", texto: "Olá Maria, tudo bem?" }]), false);
+});
+
+Deno.test("#554 bot não lança rascunho de outra pessoa", () => {
+  assertEquals(rascunhoDeOutraPessoa(null, "+55 98 98100-0001"), false);
+  assertEquals(rascunhoDeOutraPessoa("98981000001", "+55 98 98100-0001"), false);
+  // sem o nono dígito é o mesmo celular
+  assertEquals(rascunhoDeOutraPessoa("9881000001", "+55 98 98100-0001"), false);
+  assertEquals(rascunhoDeOutraPessoa("98981000002", "+55 98 98100-0001"), true);
+});
+
+Deno.test("#554 bot só lança o que a sentinela pediu", () => {
+  const permitidas = new Set(["2026-11-19|ida"]);
+  assertEquals(rascunhoForaDoPedido(permitidas, "2026-11-19", "ida"), false);
+  assertEquals(rascunhoForaDoPedido(permitidas, "2026-11-19", "volta"), true);
+  assertEquals(rascunhoForaDoPedido(permitidas, "2026-11-20", "ida"), true);
+  // sem a lista (o Agendado da equipe), nada é barrado
+  assertEquals(rascunhoForaDoPedido(undefined, "2026-11-20", "ida"), false);
 });
 
 Deno.test("#554 nota privada do bot", () => {
