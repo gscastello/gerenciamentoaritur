@@ -135,8 +135,9 @@ export function lugaresContraOSentido(
   if (r.direction === "ida") {
     if (ladoDoPonto === "interior") return `o ponto ${ponto} é embarque da Volta, e a reserva está na Ida`;
     if (embarque === "interior") {
-      // Ida que sobe no interior só vale indo mais adiante na rota (Cantanhede → Pirapemas)
-      if (deOnde && paraOnde && sentidoDoTrecho(deOnde, paraOnde) === "ida") return null;
+      // Ida que sobe no interior só vale indo mais adiante na rota (Cantanhede → Pirapemas) — nunca
+      // com o ponto "busca": buscar em casa é em São Luís
+      if (ponto !== "busca" && deOnde && paraOnde && sentidoDoTrecho(deOnde, paraOnde) === "ida") return null;
       return `o embarque (${textoEmbarque}) é no interior, e na Ida o passageiro embarca em São Luís`;
     }
     if (desembarque === "sao_luis") return `o desembarque (${r.dropoff_location}) é em São Luís, e na Ida o passageiro desce no interior`;

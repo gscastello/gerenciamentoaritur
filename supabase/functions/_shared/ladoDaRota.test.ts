@@ -49,6 +49,11 @@ Deno.test("#426 embarque/desembarque que não combinam com o sentido", () => {
   assertEquals(lugaresContraOSentido({ direction: "ida", route_point_code: "outro", pickup_detail: "Estiva (BR)", dropoff_location: "Cantanhede" }, ctx), null);
   // entre cidades do interior vale a ordem das paradas
   assertEquals(lugaresContraOSentido({ direction: "ida", route_point_code: "outro", pickup_detail: "Cantanhede, Praça da Cruz", dropoff_location: "Pirapemas" }, ctx), null);
+  // ...mas nunca com o ponto "busca" (buscar em casa é em São Luís): Ida de Cantanhede pra Pirapemas não é busca
+  assert(lugaresContraOSentido({ direction: "ida", route_point_code: "busca", pickup_detail: "Cantanhede", dropoff_location: "Pirapemas" }, ctx));
+  assert(lugaresContraOSentido({ direction: "ida", route_point_code: "busca", pickup_neighborhood: "Pirapemas", dropoff_location: "Pirapemas" }, ctx));
+  // Volta com busca já trava pelo ponto (busca é São Luís)
+  assert(lugaresContraOSentido({ direction: "volta", route_point_code: "busca", pickup_detail: "Rua do Sol, Pirapemas" }, ctx));
   assertEquals(lugaresContraOSentido({ direction: "volta", route_point_code: "pirapemas", pickup_detail: "Rua do Sol", dropoff_location: "Rodoviária de Miranda" }, ctx), null);
   assert(lugaresContraOSentido({ direction: "volta", route_point_code: "cantanhede", pickup_detail: "Praça da Cruz", dropoff_location: "Pirapemas" }, ctx));
   // "rodoviária" escrita não decide (Cantanhede tem); bairro de São Luís + cidade no texto: os dois lados
