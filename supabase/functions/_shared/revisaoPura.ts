@@ -635,7 +635,7 @@ const RE_DESPACHO =
 const RE_CARGA = / (encomendas?|mercadorias?|caixas?|pacotes?|volumes?|bagagens?|sacos?) /;
 const dizQueDesiste = (texto: string) => {
   const n = ` ${normalizarTexto(texto)} `;
-  const oracoes = (texto.match(/[^.!?,;\n]+/g) ?? []).map((o) => ` ${normalizarTexto(o)} `.replace(/^ (\w+ ){0,3}?(?=nao )/, " "));
+  const oracoes = (texto.match(/[^.!?,;\n]+/g) ?? []).map((o) => ` ${normalizarTexto(o)} `.replace(/^ (\w+ ){0,8}?(?=nao )/, " "));
   return RE_DESISTENCIA.test(n) || oracoes.some((o) => RE_NAO_DA_PRA_IR.test(o)) || (RE_DESPACHO.test(n) && !RE_CARGA.test(n));
 };
 /** "…viu?", "tá?", "ok?" no fim não fazem da frase uma pergunta. */
@@ -665,6 +665,21 @@ const RE_INCERTEZA = / (acho que|acredito que|talvez|pode ser que|possivelmente|
 const RE_FUTURO_DISTANTE = / (mes que vem|proximo mes|semana que vem|proxima semana|ano que vem) /;
 /** Depois da desistência, só "ok"/"obrigado" não muda nada; qualquer outra fala pode ser retomada. */
 const RE_SO_OK = /^ ((ok|okay|obrigad[oa]|obg|blz|beleza|ta bom|ta|valeu|certo|isso|amem|deus abencoe)( \w+)?)? $/;
+/** Só cortesia depois da desistência ("Por favor", "Vai desculpando aí amigo", "Desde já eu agradeço"): não é retomada. */
+const RE_CORTESIA =
+  /^ ((ok|okay|obrigad[oa]|obg|blz|beleza|ta|bom|certo|isso|amem|deus|abencoe|por|favor|pfv|pf|desculp\w*|perdao|agradec\w*|grat[oa]|desde|ja|eu|vai|ai|viu|amig[oa]|moc[oa]|irmao|muito|qualquer|coisa|boa|dia|tarde|noite|tudo|bem) )+$/;
+/** "Não vou mais de manhã, só à tarde": troca de horário, não desistência. */
+const RE_TROCA_DE_HORARIO = / nao vou (mais )?(de manha|pela manha|a tarde|de tarde|a noite|de noite|cedo|nesse horario)| so (a|de|pela|no) (tarde|manha|noite|horario) /;
+/** "Pode despachar" sozinho, respondendo à pergunta da equipe sobre a viagem, é desistência (simulação 29/11). */
+const RE_PODE_DESPACHAR = /^ (sim |ok |pode sim |)?pode despachar( sim)? $/;
+const RE_PERGUNTA_DA_VIAGEM = / (viagem|passage\w*|vaga|reserva|ida|volta|vai|vem|embarc\w*|confirm\w*|amanha|hoje) /;
+function despachoRespondido(fala: FalaDaRevisao, falas: FalaDaRevisao[]): boolean {
+  if (RE_CARGA.test(` ${normalizarTexto(fala.texto)} `)) return false;
+  const oracoes = (fala.texto.match(/[^.!?,;\n]+/g) ?? []).map((o) => ` ${normalizarTexto(o)} `);
+  if (!oracoes.some((o) => RE_PODE_DESPACHAR.test(o))) return false;
+  const antes = falas.filter((f) => Date.parse(f.em) < Date.parse(fala.em)).sort((a, b) => b.em.localeCompare(a.em))[0];
+  return antes?.quem === "equipe" && antes.texto.includes("?") && RE_PERGUNTA_DA_VIAGEM.test(` ${normalizarTexto(antes.texto)} `);
+}
 const SEMANA = ["domingo", "segunda", "terca", "quarta", "quinta", "sexta", "sabado"];
 
 /**
@@ -759,9 +774,10 @@ function travaDaDesistencia(
 ): string | null {
   const n = ` ${normalizarTexto(fala.texto)} `;
   if (!(Date.parse(fala.em) > Date.parse(r.criada_em))) return "a frase é de antes da reserva";
-  if (!dizQueDesiste(fala.texto)) return "a frase não diz que ele desiste";
+  if (!dizQueDesiste(fala.texto) && !despachoRespondido(fala, ctx.falas)) return "a frase não diz que ele desiste";
   if (desistenciaPerguntada(fala.texto) || RE_PERGUNTA.test(n)) return "é uma pergunta";
   if (RE_MUDANCA.test(n)) return "parece mudança de dia, não desistência";
+  if (RE_TROCA_DE_HORARIO.test(n)) return "parece troca de horário, não desistência";
   if (RE_TERCEIRO.test(n) || RE_TERCEIRO_PELO_NOME.test(n)) return "parece que quem não vai é outra pessoa";
   if (RE_CONDICAO.test(n)) return "é uma condição, não desistência";
   if (RE_INCERTEZA.test(n)) return "ele não tem certeza";
@@ -775,7 +791,7 @@ function travaDaDesistencia(
   const voltou = (f: FalaDaRevisao) => {
     const m = ` ${normalizarTexto(f.texto)} `;
     // outra fala de desistência depois não é retomada; o resto (além de "ok"/"obrigado") pode ser
-    return RE_VOLTOU_ATRAS.test(m) || (!RE_SO_OK.test(m) && !dizQueDesiste(f.texto));
+    return RE_VOLTOU_ATRAS.test(m) || (!RE_SO_OK.test(m) && !RE_CORTESIA.test(m) && !dizQueDesiste(f.texto));
   };
   if (depois.some((f) => f.quem === "cliente" && voltou(f))) {
     return "depois ele parece ter voltado atrás";
@@ -784,7 +800,8 @@ function travaDaDesistencia(
     return "a equipe marcou a conversa depois";
   }
   if ((ctx.pagas ?? []).includes(r.id)) return "a reserva está paga (ver reembolso)";
-  const citadas = reservasCitadas(fala.texto, ctx.reservas, fala.em);
+  // "pode despachar, segunda eu ligo": o resto da frase não diz a viagem — vale só se houver UMA reserva
+  const citadas = dizQueDesiste(fala.texto) ? reservasCitadas(fala.texto, ctx.reservas, fala.em) : ctx.reservas;
   if (citadas.length !== 1 || citadas[0].id !== r.id) return "a frase não aponta só para esta reserva";
   return null;
 }

@@ -9,7 +9,7 @@
 
 import { ehMarcaDeAgendado, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
 import { normalizarTelefone, variantesTelefone } from "./telefone.ts";
-import { origemDoPedido, sentidoDoTrecho } from "./pedidoDoCliente.ts";
+import { datasEscritas, origemDoPedido, sentidoDoTrecho, sentidoEscrito } from "./pedidoDoCliente.ts";
 
 /** Viagem lida pela simulação (formato de `simularAgendado().planejadas`). */
 export type ViagemLida = {
@@ -139,7 +139,14 @@ export function notaDaSentinela(pedidos: PedidoSemReserva[], hoje: string, semDi
 }
 
 const RE_PEDIU_RESERVA =
-  / (deix[ae] (ja )?(agendad[oa]|marcad[oa]|reservad[oa]|uma vaga|minha vaga|a vaga|uma passagem)|marc[ae] (pra|para|uma|minha|a)|reserv[ae] (pra|para|uma|minha)|guard[ae] (uma|minha|a) vaga|agend[ae] (pra|para|uma|minha|a)|quero (uma passagem|reservar|agendar|marcar)|vou querer (uma|a) (vaga|passagem)) /;
+  / (deix[ae] (ja )?(agendad[oa]|marcad[oa]|reservad[oa]|uma vaga|minha vaga|a vaga|uma passagem)|marc[ae] (pra|para|uma|minha|a)|reserv[ae] (pra|para|uma|minha)|guard[ae] (uma|minha|a) vaga|agend[ae] (pra|para|uma|minha|a)|(quero|queria|gostaria de) (uma passagem|uma vaga|reservar|agendar|marcar)|vou querer (uma|a|duas|dois|\d+)|(tava|estava|to|estou) querendo (uma|a|duas|\d+) (vagas?|passage\w*)|marc[ae] (\d+|duas|dois|tres) (vagas?|passage\w*|lugar\w*)|guard[ae] (um|meu|o) lugar|deix[ae] (uma|duas|\d+) (pra|para)|(marcar|reservar|agendar) (uma|duas|\d+|minha|a) (vagas?|passage\w*)|(duas|\d+) reservas|confirmar (minha|a) (vaga|passagem|reserva)|vou (te |lhe )?(esperar|aguardar)) /;
+// o cliente confirma sem pergunta: "confirmado", "pode marcar" (simulação 29/11)
+const RE_CONFIRMOU = / (confirmad[oa]|confirmo|pode confirmar|confirma sim|pode marcar|pode reservar|pode agendar) /;
+// "é no Cohatrac", "fica na Cohab": resposta à pergunta da equipe sobre onde embarca
+const RE_E_NO_LUGAR = /^ (e |fica |sera |seria |ali )?(no|na|em) [a-z]/;
+// "Buscar na Aurora, certo?" → "Sim": o cliente confirmou o embarque que a equipe repetiu
+const RE_EQUIPE_REPETIU_EMBARQUE = / (buscar|busca|saida|saindo|embarc\w*|retorno|rodoviaria) /;
+const RE_SIM_CURTO = /^ (sim|isso|isso mesmo|isso ai|ok|certo|exato|correto|pode ser|positivo)( \w+)? $/;
 
 /**
  * Pedido de reserva com todas as letras DEPOIS do último "Agendado ☑️" (issue #461): "deixa
@@ -160,7 +167,7 @@ export function pedidoDeReservaSemDia(falas: { quem: string; texto: string; em: 
 }
 
 const RE_ONDE_EMBARCA =
-  / (rua|av|avenida|travessa|tv|praca|povoado|bairro|casa|condominio|residencial|perto|proximo|prox|frente|esquina|numero|quadra|bloco|apartamento|rodoviaria|retorno|posto|aguardo|espero|estarei) /;
+  / (rua|av|avenida|travessa|tv|estrada|rodovia|praca|povoado|bairro|casa|condominio|residencial|perto|proximo|prox|frente|esquina|numero|quadra|bloco|apartamento|rodoviaria|retorno|posto|aguardo|espero|estarei|saio|r \w+( \w+){0,4} \d+) /;
 
 /**
  * O pedido é de verdade (issue #467)? A equipe marcou "Agendado ☑️", ou o cliente pediu para
@@ -171,14 +178,32 @@ const RE_ONDE_EMBARCA =
 export function clienteConcretizou(falas: { quem: string; texto: string; em: string }[]): boolean {
   // Só é chamada quando a simulação achou viagem SEM reserva: a equipe ter marcado "Agendado ☑️" já
   // é o pedido confirmado (o Agendado que não lançou — issue #469). Por isso não corta na marca.
-  const doCliente = [...(falas ?? [])].filter((f) => f.quem === "cliente").sort((a, b) => Date.parse(a.em) - Date.parse(b.em));
-  return (falas ?? []).some((f) => {
+  const ordenadas = [...(falas ?? [])].sort((a, b) => Date.parse(a.em) - Date.parse(b.em));
+  const doCliente = ordenadas.filter((f) => f.quem === "cliente");
+  return ordenadas.some((f, i) => {
     if (f.quem === "equipe") return ehMarcaDeAgendado(f.texto);
     if (f.quem !== "cliente") return false;
     const t = norm(f.texto);
     if (RE_PEDIU_RESERVA.test(t)) return true;
-    return !String(f.texto).includes("?") && RE_ONDE_EMBARCA.test(t) && !parteDeUmaPergunta(f, doCliente);
+    if (String(f.texto).includes("?")) return false;
+    if (RE_CONFIRMOU.test(t)) return true;
+    const anterior = ordenadas[i - 1];
+    if (anterior?.quem === "equipe" && anterior.texto.includes("?") && RE_E_NO_LUGAR.test(t)) return true;
+    const perguntou = anterior?.quem === "equipe" && (anterior.texto.includes("?") || / certo $/.test(norm(anterior.texto)));
+    if (perguntou && RE_EQUIPE_REPETIU_EMBARQUE.test(norm(anterior.texto)) && RE_SIM_CURTO.test(t)) return true;
+    return RE_ONDE_EMBARCA.test(t) && !parteDeUmaPergunta(f, doCliente);
   });
+}
+
+/**
+ * Mesmo sem "concretizar", o cliente escreveu um dia (fora de pergunta) e o sentido (simulação 29/11: 50
+ * pedidos reais "só pergunta" se perdiam calados): a sentinela lê e abre a pendência "Pedido sem reserva".
+ * O bot sozinho continua não lançando (só com clienteConcretizou).
+ */
+export function pedidoComDiaESentido(falas: { quem: string; texto: string; em: string }[]): boolean {
+  const doCliente = (falas ?? []).filter((f) => f.quem === "cliente");
+  const comDia = doCliente.filter((f) => !String(f.texto).includes("?") && datasEscritas([f]).length);
+  return comDia.length > 0 && !!sentidoEscrito(doCliente.map((f) => f.texto));
 }
 
 // "quanto é pra me deixar nesse endereço", "qual o valor até esse endereço"

@@ -130,13 +130,14 @@ import {
   umaReservaPorPassageiro,
   sentidoConfirmado,
   diaSoDeCompromisso,
+  viagemSemPedidoDoCliente,
 } from "./pedidoDoCliente.ts";
 import { normalizarTexto, semLogradouros } from "./grafia.ts";
 import { embarqueNoCaminhoDe } from "./embarqueNoCaminho.ts";
 import { semCusto, SemLeituraGuardada } from "./semCusto.ts";
 import { BAIRROS_DO_TEXTO } from "./bairrosDoTexto.ts";
 import { completarLugares, enderecoQueFaltou } from "./lugaresDoPedido.ts";
-import { lugaresContraOSentido, paradaDoInterior, pontoFixoContraOEndereco } from "./ladoDaRota.ts";
+import { buscaNoPontoFixo, lugaresContraOSentido, paradaDoInterior, pontoFixoContraOEndereco } from "./ladoDaRota.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 import { normalizarTelefone, variantesTelefone } from "./telefone.ts";
 import { whatsappService } from "./whatsappService.ts";
@@ -1099,8 +1100,13 @@ async function lerEGravar(
     // travas pós-leitura (issue #545): só barram — nota sempre; no Agendado, pendência
     const travas: { motivo: string; codigo: string }[] = [];
     const lugar = buscaNoDesembarqueDaVolta(r, textosDoCliente) ?? rotuloContraALeitura(r, textosDoCliente, pedidos.some((x) => x.direcao === "volta")) ??
-      pontoFixoContraOEndereco(r, textosDoCliente, ctx.locaisDeOutros);
+      pontoFixoContraOEndereco(r, textosDoCliente, ctx.locaisDeOutros) ?? buscaNoPontoFixo(r);
     if (lugar) travas.push({ motivo: lugar, codigo: "conferir" });
+    // só o bot sozinho: dia e sentido de cada viagem precisam estar numa fala do cliente (simulação 29/11)
+    const semPedido = opcoes.lancar && !opcoes.confirmadoPelaEquipe
+      ? viagemSemPedidoDoCliente(r as Parameters<typeof viagemSemPedidoDoCliente>[0], pedidos.map((x) => ({ trip_date: String(x.data ?? ""), direction: String(x.direcao ?? "") })), mensagensDoCliente, confirmadas)
+      : null;
+    if (semPedido) travas.push({ motivo: semPedido, codigo: "conferir" });
     const nomeLancado = dono?.name ?? r.customer_name;
     if (nomePareceEndereco(nomeLancado)) travas.push({ motivo: `o nome do passageiro ("${nomeLancado}") parece endereço`, codigo: "conferir" });
     const porPassageiro = umaReservaPorPassageiro(pedidos, r, textosDoCliente);

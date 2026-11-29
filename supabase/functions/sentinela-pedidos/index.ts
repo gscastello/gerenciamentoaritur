@@ -23,6 +23,7 @@ import {
   clienteConcretizou,
   deveReservarSozinho,
   notaDaSentinela,
+  pedidoComDiaESentido,
   pedidoDeReservaSemDia,
   pedidoEncerrado,
   pedidosSemReserva,
@@ -120,7 +121,9 @@ async function verificar(c: Linha, simular: boolean, quando?: Date, semMarca: Se
     // a conferência é gratuita e vem antes do modelo (issue #494): só perguntou, ou a conversa já encerrou o
     // pedido → não haveria aviso qualquer que fosse a leitura
     const encerrado = pedidoEncerrado(falas);
-    if (!clienteConcretizou(falas) || encerrado) {
+    const concretizou = clienteConcretizou(falas);
+    // sem concretizar, mas com dia e sentido escritos: lê e abre a pendência (não some calado); o bot não lança
+    if ((!concretizou && !pedidoComDiaESentido(falas)) || encerrado) {
       resultado = encerrado ? "encerrado" : "so_pergunta";
       detalhe = encerrado ? { motivo: encerrado } : {};
       return await fim();
@@ -140,7 +143,7 @@ async function verificar(c: Linha, simular: boolean, quando?: Date, semMarca: Se
     const lidos = pedidosSemReserva(planejadas, { hoje, horaAgora, falas });
     let pedidos = semReservaDoMesmoTelefone(lidos, await reservasDoTelefone(c.telefone, lidos), c.telefone);
     let faria: Record<string, unknown> | null = null;
-    if (semMarca.ligado && pedidos.length) {
+    if (semMarca.ligado && concretizou && pedidos.length) {
       const pode = deveReservarSozinho({
         agora,
         falas,
@@ -231,7 +234,7 @@ async function reverPendencias(): Promise<number> {
       .order("created_at");
     const falas = ((brutas ?? []) as Linha[]).map((f) => ({ quem: f.author, texto: f.content, em: f.created_at }));
     if (!falas.length) continue;
-    const motivo = !clienteConcretizou(falas) ? "so_pergunta" : pedidoEncerrado(falas) ? "pedido_encerrado" : null;
+    const motivo = !clienteConcretizou(falas) && !pedidoComDiaESentido(falas) ? "so_pergunta" : pedidoEncerrado(falas) ? "pedido_encerrado" : null;
     if (!motivo) continue;
     const { error } = await supabaseAdmin
       .from("support_tickets")
