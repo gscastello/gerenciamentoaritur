@@ -9,6 +9,7 @@
 
 import { ehMarcaDeAgendado, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
 import { variantesTelefone } from "./telefone.ts";
+import { origemDoPedido, sentidoDoTrecho } from "./pedidoDoCliente.ts";
 
 /** Viagem lida pela simulação (formato de `simularAgendado().planejadas`). */
 export type ViagemLida = {
@@ -31,13 +32,19 @@ const somarDias = (dia: string, n: number) => {
 /** As viagens pedidas de hoje até `dias` adiante que ainda não saíram. */
 export function pedidosSemReserva(
   planejadas: ViagemLida[],
-  ctx: { hoje: string; horaAgora: string; dias?: number },
+  ctx: { hoje: string; horaAgora: string; dias?: number; falas?: { quem: string; texto: string }[] },
 ): PedidoSemReserva[] {
   const limite = somarDias(ctx.hoje, ctx.dias ?? 3);
   const out: PedidoSemReserva[] = [];
+  // trecho com origem e destino ("de Miranda pra Pirapemas" = Ida) decide o sentido de UMA viagem (issue #545)
+  const origem = ctx.falas ? origemDoPedido(ctx.falas) : null;
+  const trecho = origem?.para ? sentidoDoTrecho(origem.de, origem.para) : null;
+  const passagens = (planejadas ?? []).filter((p) => p.type !== "encomenda");
+  const umaViagem = new Set(passagens.map((p) => `${p.trip_date}|${p.direction}`)).size === 1;
   for (const p of planejadas ?? []) {
     const data = String(p.trip_date ?? "");
-    const direcao = p.direction === "volta" ? "volta" : p.direction === "ida" ? "ida" : null;
+    const lida = p.direction === "volta" ? "volta" : p.direction === "ida" ? "ida" : null;
+    const direcao = trecho && umaViagem && p.type !== "encomenda" ? trecho : lida;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || !direcao) continue;
     if (data < ctx.hoje || data > limite) continue;
     if (data === ctx.hoje && viagemDeHojeJaSaiu(direcao, ctx.horaAgora)) continue;

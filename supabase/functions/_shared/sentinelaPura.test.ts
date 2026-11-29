@@ -4,6 +4,18 @@ import { notaDaSentinela, pedidoEncerrado, pedidosSemReserva, resumoDosPedidos, 
 
 // Issue #461: sentinela de pedido sem reserva (dados fictícios). 18/11/2026 é quarta.
 
+Deno.test("#545 sentido do pedido pelo trecho com origem e destino", () => {
+  const lida = [{ type: "passagem", trip_date: "2026-11-19", direction: "volta", quantity: 1 }];
+  const ctx = { hoje: "2026-11-18", horaAgora: "10:00" };
+  // "de Miranda pra Pirapemas" é Ida, mesmo que a leitura diga Volta
+  assertEquals(pedidosSemReserva(lida, { ...ctx, falas: [{ quem: "cliente", texto: "amanhã de Miranda pra Pirapemas" }] })[0].direcao, "ida");
+  // só a origem, sem falas, ou duas viagens: fica o lido
+  assertEquals(pedidosSemReserva(lida, { ...ctx, falas: [{ quem: "cliente", texto: "saindo de Pirapemas amanhã" }] })[0].direcao, "volta");
+  assertEquals(pedidosSemReserva(lida, ctx)[0].direcao, "volta");
+  const duas = [...lida, { type: "passagem", trip_date: "2026-11-20", direction: "ida", quantity: 1 }];
+  assertEquals(pedidosSemReserva(duas, { ...ctx, falas: [{ quem: "cliente", texto: "de Miranda pra Pirapemas" }] }).map((p) => p.direcao), ["volta", "ida"]);
+});
+
 Deno.test("#461 pedidos: de hoje a 3 dias, só o que ainda não saiu", () => {
   const lidas = [
     { type: "passagem", trip_date: "2026-11-18", direction: "ida", quantity: 1 }, // Ida de hoje já saiu às 10h

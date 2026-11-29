@@ -105,7 +105,7 @@ async function verificar(c: Linha, simular: boolean, quando?: Date) {
       telefone: String(c.telefone ?? ""),
       marcaEm: agora.toISOString(),
     });
-    const lidos = pedidosSemReserva((lido.planejadas ?? []) as ViagemLida[], { hoje, horaAgora });
+    const lidos = pedidosSemReserva((lido.planejadas ?? []) as ViagemLida[], { hoje, horaAgora, falas });
     const pedidos = semReservaDoMesmoTelefone(lidos, await reservasDoTelefone(c.telefone, lidos), c.telefone);
     const motivos: string[] = lido.motivos ?? [];
     // pediu para reservar com todas as letras, mas a leitura não achou o dia ou o sentido
