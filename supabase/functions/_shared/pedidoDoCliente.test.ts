@@ -612,3 +612,10 @@ Deno.test("#531: 'é pra meu filho' lido como duas passagens iguais é uma só",
   assertEquals(umPassageiroSo([{ ...p, quantidade: 2 }], ["quero duas, uma pra meu filho"])[0].quantidade, 2);
   assertEquals(umPassageiroSo([{ ...p }, { ...p, passageiro_telefone: "98900000000" }], ["é pra meu filho"]).length, 2);
 });
+
+Deno.test("grafia: 'Papirapemas' é lido como Pirapemas", async () => {
+  const { origemEscrita, paradasCorrigidas } = await import("./pedidoDoCliente.ts");
+  assertEquals(paradasCorrigidas("de cantanhede pra papirapemas"), "de cantanhede pra pirapemas");
+  assertEquals(origemEscrita("de Cantanhede pra Papirapemas"), { sentido: "ida", de: "cantanhede", para: "pirapemas" });
+  assertEquals(origemEscrita("saindo de Papirapemas pra São Luís")?.de, "pirapemas");
+});
