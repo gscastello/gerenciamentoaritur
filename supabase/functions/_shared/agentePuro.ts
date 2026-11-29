@@ -5,6 +5,7 @@
 // de reserva, valor total e as travas contra invenção. A parte com I/O fica em
 // agente.ts / agenteFerramentas.ts.
 
+import { horasMaisCedo } from "./feriados.ts";
 import { numerosNaoFundamentados } from "./botGuard.ts";
 import { nomeParecidoNoTexto, povoadoDoCaminho, semLogradouros } from "./grafia.ts";
 import { textoComContatos } from "./chatwootPayload.ts";
@@ -165,6 +166,28 @@ export function ultimaFoiDoCliente(mensagens: MensagemDaConversa[]): boolean {
   return ultima?.quem === "cliente";
 }
 
+// "ok", "obrigado", "valeu", "👍", "tá bom", "beleza", "show", "amém"… e nada mais (com pontuação e emoji).
+// Cumprimento ("bom dia") fica de fora: costuma abrir um pedido novo.
+const CORTESIA =
+  /^(?:(?:ok(?:ay)?|okk+|blz|beleza|valeu|vlw|obrigad[oa]s?|obg|brigad[oa]|muito obrigad[oa]|t[aá] (?:bom|certo|ok)|certo|certinho|combinado|show|perfeito|[oó]timo|top|amém|am[eé]m|deus (?:te )?aben[cç]oe|tchau|at[eé] (?:mais|logo|amanh[aã]))[\s!.,\p{Extended_Pictographic}\u{200D}\u{FE0F}\u{1F3FB}-\u{1F3FF}]*)+$/iu;
+const SO_EMOJI = /^[\p{Extended_Pictographic}\u{200D}\u{FE0F}\u{1F3FB}-\u{1F3FF}\s!.,]+$/u;
+
+/**
+ * O cliente só agradeceu ou concordou e o atendente não tinha perguntado nada (issue #504): não há o que
+ * responder, então nem chama o modelo (era o "nao_responder", pago). "Ok" depois de uma PERGUNTA é resposta
+ * (pode ser o "sim" de uma confirmação) e segue para o modelo, como mensagem sem texto, áudio ou anexo.
+ */
+export function soCortesiaSemPergunta(mensagens: MensagemDaConversa[]): boolean {
+  const ordenadas = [...mensagens].sort((a, b) => a.em.localeCompare(b.em));
+  let i = ordenadas.length - 1;
+  const doCliente: string[] = [];
+  while (i >= 0 && ordenadas[i].quem === "cliente") doCliente.unshift(ordenadas[i--].texto.trim());
+  if (!doCliente.length || i < 0) return false;
+  if (!doCliente.every((t) => t && !t.startsWith("[") && (CORTESIA.test(t) || SO_EMOJI.test(t)))) return false;
+  const antes = ordenadas[i].texto.trim();
+  return !/\?\s*[\p{Extended_Pictographic}\s]*$/u.test(antes);
+}
+
 export type PedidoDeReserva = {
   data?: unknown;
   direcao?: unknown;
@@ -186,6 +209,7 @@ export type PedidoValidado = {
   nomeCliente: string | null;
   bairro: string | null;
   enderecoEmbarque: string | null;
+  /** onde desce; "" = não disse (complementar: reserva com o valor do ponto e pergunta depois) */
   desembarque: string;
   formaPagamento: "dinheiro" | "pix" | "cartao";
 };
@@ -206,13 +230,14 @@ export function validarPedidoDeReserva(
   if (direcao !== "ida" && direcao !== "volta") erros.push("direcao deve ser ida ou volta");
   const ponto = texto(p.ponto);
   if (!ponto) erros.push("falta o ponto de embarque");
-  const quantidade = Number(p.quantidade);
+  // não disse quantas: 1, como a equipe faz (escrita no resumo para ele corrigir) — dono, 23/11
+  const quantidade = p.quantidade == null || texto(p.quantidade) === "" ? 1 : Number(p.quantidade);
   if (!Number.isInteger(quantidade) || quantidade < 1) erros.push("quantidade deve ser um inteiro de 1 em diante");
   else if (quantidade > MAX_PASSAGENS_POR_PEDIDO) {
     erros.push(`mais de ${MAX_PASSAGENS_POR_PEDIDO} passagens num pedido só a equipe resolve (chame o atendente)`);
   }
-  const desembarque = texto(p.desembarque);
-  if (desembarque.length < 2) erros.push("falta o local de desembarque");
+  // onde desce é complementar (dono, 23/11 — issue #504): sem ele, reserva e pergunta depois
+  const desembarque = texto(p.desembarque).length >= 2 ? texto(p.desembarque) : "";
   const pagamento = texto(p.forma_pagamento || "dinheiro").toLowerCase();
   if (pagamento !== "dinheiro" && pagamento !== "pix" && pagamento !== "cartao") {
     erros.push("forma_pagamento deve ser dinheiro, pix ou cartao");
@@ -244,6 +269,21 @@ export function calcularTotal(precoUnitario: number, quantidade: number): number
 
 const RE_AFIRMA_RESERVA =
   /\b(reserva|reservei|reservad[oa]s?|passagem|passagens|vaga)\b[^.!?\n]{0,60}\b(confirmad[oa]s?|garantid[oa]s?|feit[oa]s?|cancelad[oa]s?|remarcad[oa]s?|registrad[oa]s?)\b|\b(confirmei|garanti|cancelei|remarquei|registrei|fiz)\b[^.!?\n]{0,40}\b(reserva|passagem|passagens|vaga)\b/i;
+
+/**
+ * O atendente diz que FEZ algo agora ("cancelei", "reservei", "ficou desmarcada"): só com uma ferramenta de
+ * reserva que deu certo neste turno. Ter só consultado as reservas não basta (issue #524).
+ */
+const RE_FEZ_AGORA =
+  /(?<!\bn[ãa]o )\b(?:cancelei|desmarquei|consegui (?:uma|sua|a sua|duas) vagas?|remarquei|reservei|agendei|registrei|deixei (?:reservad|cancelad|agendad)[oa]|alterei (?:a|sua) reserva|mudei (?:a|sua) (?:reserva|passagem|viagem))\b|\b(?:ficou|est[áa] agora) (?:j[áa] )?(?:desmarcad|cancelad|remarcad|reservad|agendad)[oa]s?\b/i;
+
+/** Horário de um DIA ("hoje a partir das 5h", "segunda às 4:40"): só com os horários daquele dia consultados (issue #524). */
+const RE_HORA_DITA = /\b\d{1,2}(?::\d{2}|\s?h(?:\d{2})?)\b/i;
+const RE_DIA_DITO = /\b(?:hoje|amanh[ãa]|segunda|ter[çc]a|quarta|quinta|sexta|s[áa]bado|domingo|\d{1,2}\/\d{1,2})\b/i;
+
+/** "já avisei/chamei a equipe": só se avisou mesmo. */
+const RE_AVISOU_EQUIPE =
+  /\b(?:avisei|chamei|acionei|repassei|passei|pedi|vou (?:pedir|confirmar|verificar|checar|passar|avisar))\b[^.!?\n]{0,60}\b(?:equipe|motorista|pessoal|atendente)\b/i;
 
 /** A resposta diz que mexeu numa reserva? Só pode se uma ferramenta de escrita deu certo neste turno. */
 export function afirmaTerMexidoEmReserva(textoDaResposta: string): boolean {
@@ -297,7 +337,7 @@ export function converterObservacoes(obs: ObservacaoDoBanco[]): MensagemDaConver
 export function problemasDaResposta(
   texto: string,
   fontes: string[],
-  estado: { mexeuEmReserva: boolean; consultouReservas: boolean },
+  estado: { mexeuEmReserva: boolean; consultouReservas: boolean; avisouEquipe?: boolean; consultouHorario?: boolean },
 ): string[] {
   const problemas: string[] = [];
   const invencionices = numerosNaoFundamentados(texto, fontes);
@@ -310,6 +350,19 @@ export function problemasDaResposta(
     problemas.push(
       "Você afirmou que uma reserva foi confirmada/feita/cancelada/remarcada, mas nenhuma ferramenta de reserva deu certo neste atendimento. Só afirme depois do resultado da ferramenta; se ainda falta confirmação do cliente, peça-a.",
     );
+  }
+  if (RE_FEZ_AGORA.test(texto) && !estado.mexeuEmReserva) {
+    problemas.push(
+      "Você disse que cancelou, reservou ou remarcou agora, mas nenhuma ferramenta de reserva deu certo neste atendimento. Se a reserva não apareceu, use avisar_equipe e diga que avisou a equipe; não diga que está feito.",
+    );
+  }
+  if (estado.consultouHorario === false && RE_HORA_DITA.test(texto) && RE_DIA_DITO.test(texto)) {
+    problemas.push(
+      "Você disse um horário para um dia sem consultar os horários desse dia (a segunda sai mais cedo, a terça não). Use consultar_viagem ou andamento_da_viagem com a data certa e diga só o que voltar, ou tire o horário.",
+    );
+  }
+  if (estado.avisouEquipe === false && RE_AVISOU_EQUIPE.test(texto)) {
+    problemas.push("Você disse que avisou a equipe, mas não usou avisar_equipe nem chamar_atendente. Use a ferramenta antes ou não diga isso.");
   }
   if (contemDadoInterno(texto)) problemas.push("Não escreva identificadores internos (códigos longos) para o cliente.");
   if (texto.length > 1500) problemas.push("Resposta longa demais para o WhatsApp: resuma em poucas frases.");
@@ -409,7 +462,7 @@ export function costumeParaFerramenta(r: {
   };
 }
 
-export type BlocoDoSistema = { type: "text"; text: string; cache_control?: { type: "ephemeral" } };
+export type BlocoDoSistema = { type: "text"; text: string; cache_control?: { type: "ephemeral"; ttl?: "1h" } };
 
 /**
  * Instruções do modelo com cache de prompt. O cache só reaproveita um início idêntico,
@@ -418,7 +471,8 @@ export type BlocoDoSistema = { type: "text"; text: string; cache_control?: { typ
  */
 export function blocosDoSistema(estavel: string[], variavel: string[]): BlocoDoSistema[] {
   const juntar = (partes: string[]) => partes.filter(Boolean).join("\n\n");
-  const blocos: BlocoDoSistema[] = [{ type: "text", text: juntar(estavel), cache_control: { type: "ephemeral" } }];
+  // 1 h (issue #504): entre uma conversa e outra passam de 5 a 60 min; com 5 min o cache era regravado a cada conversa
+  const blocos: BlocoDoSistema[] = [{ type: "text", text: juntar(estavel), cache_control: { type: "ephemeral", ttl: "1h" } }];
   const resto = juntar(variavel);
   if (resto) blocos.push({ type: "text", text: resto });
   return blocos;
@@ -550,10 +604,8 @@ export function cronogramaValido(salvo: unknown): Cronograma {
 }
 
 /** Na segunda-feira a ida sai mais cedo em todos os pontos; a volta não muda. */
-function pontosDoDia(c: Cronograma, direcao: "ida" | "volta", data: string, ajusteSegundaHoras: number) {
-  const [a, m, d] = data.split("-").map(Number);
-  const segunda = new Date(Date.UTC(a, m - 1, d, 12)).getUTCDay() === 1;
-  const atraso = direcao === "ida" && segunda ? -ajusteSegundaHoras * 60 : 0;
+export function pontosDoDia(c: Cronograma, direcao: "ida" | "volta", data: string, ajusteSegundaHoras: number) {
+  const atraso = direcao === "ida" ? -horasMaisCedo(data, ajusteSegundaHoras) * 60 : 0;
   return c[direcao].map((p) => ({
     ...p,
     de: hhmmDe(minutos(p.de) + atraso),
@@ -877,12 +929,14 @@ export function precoDoBairroCadastrado(
  */
 export function comoCobrarAVolta(
   desembarque: string | null | undefined,
-): { tipo: "ponto"; code: "rodoviaria" | "retorno" } | { tipo: "outro" } | { tipo: "bairro"; texto: string } | null {
+): { tipo: "ponto"; code: "rodoviaria" | "retorno" | "postocarone" } | { tipo: "outro" } | { tipo: "bairro"; texto: string } | null {
   const bruto = String(desembarque ?? "").replace(/em casa \(bairro\)/gi, " ").trim();
   const t = ` ${normalizar(bruto)} `;
   if (!t.trim()) return null;
   if (t.includes(" rodoviaria ")) return { tipo: "ponto", code: "rodoviaria" };
   if (t.includes(" retorno ")) return { tipo: "ponto", code: "retorno" };
+  // a Volta espelha a Ida no desembarque (dono, 23/11): Posto Carone tem o valor do ponto dele
+  if (t.includes(" carone ")) return { tipo: "ponto", code: "postocarone" };
   if (/ (aeroporto|br|beira da estrada|rodovia) /.test(t)) return { tipo: "outro" };
   const resto = t.replace(/ (sao luis|sao luiz|slz|ma|em casa|casa|bairro|deixar|deixa|no|na|em|de|do|da) /g, " ").trim();
   return resto ? { tipo: "bairro", texto: bruto } : null;

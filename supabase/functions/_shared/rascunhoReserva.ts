@@ -62,6 +62,7 @@ import {
   validarPedidoExtraido,
   sentidoPeloHabito,
   AVISO_DIA_DA_EQUIPE,
+  AVISO_DIA_ILEGIVEL_PELO_AGENDADO,
   diaDitoPelaEquipe,
   ehMensagemIlegivel,
   localDeOutros,
@@ -101,6 +102,8 @@ import {
   datasSemPedido,
   pedeDeOndeDeixou,
   sentidoEscrito,
+  embarqueNoInteriorEscrito,
+  quantidadeIncerta,
   viagemDeOndeDeixou,
   segundaViagemEhAOutra,
   origemDoPedido,
@@ -122,6 +125,8 @@ import {
 } from "./pedidoDoCliente.ts";
 import { normalizarTexto, semLogradouros } from "./grafia.ts";
 import { embarqueNoCaminhoDe } from "./embarqueNoCaminho.ts";
+import { semCusto, SemLeituraGuardada } from "./semCusto.ts";
+import { BAIRROS_DO_TEXTO } from "./bairrosDoTexto.ts";
 import { completarLugares, enderecoQueFaltou } from "./lugaresDoPedido.ts";
 import { lugaresContraOSentido, paradaDoInterior } from "./ladoDaRota.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
@@ -170,8 +175,6 @@ async function lerConversa(chatwootConversationId: number, mensagemId: number) {
 
 /** Locais de desembarque reconhecidos só em código (`areaDoDesembarque`), fora das instruções do leitor. */
 const AREAS_FORA_DO_TEXTO = new Set(["palmeiral", "povoado_sozinho"]);
-/** Bairros novos da tabela que o código reconhece, fora das instruções do leitor (issue #528). */
-const BAIRROS_FORA_DO_TEXTO = new Set(["Kennedy", "Pindaí"]);
 
 async function contexto() {
   const [ida, volta, { data: areas }, { data: bairros }, { data: locais }] = await Promise.all([
@@ -197,7 +200,7 @@ async function contexto() {
     pontosCompletos: { ida: ativos(ida), volta: ativos(volta) },
     listaPontos,
     desembarques,
-    bairrosSaoLuis: (bairros ?? []).map((b: Bloco) => b.neighborhood).filter((b: string) => !BAIRROS_FORA_DO_TEXTO.has(b)).join(", "),
+    bairrosSaoLuis: BAIRROS_DO_TEXTO,
     bairrosTabela: (bairros ?? []) as { neighborhood: string }[],
     locaisDeOutros: ((locais ?? []) as Bloco[]).map((l) => String(l.local)),
     areaDe: (t: string, d: "ida" | "volta") => areaDoDesembarque(t, porSentido(d)),
@@ -218,6 +221,7 @@ async function lerPedidos(
   conversa: string,
   modelo = MODELO,
 ): Promise<{ pedidos: PedidoExtraido[]; uso?: Bloco }> {
+  if (semCusto()) throw new SemLeituraGuardada(modelo);
   // os modelos 5.5 maiores não aceitam ferramenta forçada: pede pelo texto (tool_choice auto)
   const forcado = modelo === MODELO;
   const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
@@ -287,18 +291,28 @@ async function lerPedidosComConsenso(
 
 /**
  * Avaliação sem gastar API (issue #494): o mesmo texto (modelo, instruções, ferramenta e conversa) já
- * lido devolve a leitura guardada. Mudou uma palavra das instruções, lê de novo. Só na simulação da
- * avaliação: o Agendado de verdade sempre lê.
+ * lido devolve a leitura guardada. Mudou uma palavra das instruções, lê de novo. O Agendado de verdade sempre lê
+ * (`soGravar`) e deixa a leitura guardada: a avaliação da madrugada sai de graça (issue #537).
  */
-async function lerComMemoria(system: Instrucoes, conversa: string, modelo?: string): ReturnType<typeof lerPedidosComConsenso> {
+async function lerComMemoria(
+  system: Instrucoes,
+  conversa: string,
+  modelo?: string,
+  soGravar = false,
+): Promise<{ pedidos: PedidoExtraido[]; uso?: Bloco; divergente: boolean }> {
   const partes = [modelo ?? MODELO, JSON.stringify(FERRAMENTA_PEDIDOS), system.fixa, system.variavel, conversa];
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(partes)));
   const chave = [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
-  const { data } = await supabaseAdmin.from("bot_leituras_memo").select("pedidos, divergente").eq("chave", chave).maybeSingle();
+  const { data } = soGravar
+    ? { data: null }
+    : await supabaseAdmin.from("bot_leituras_memo").select("pedidos, divergente").eq("chave", chave).maybeSingle();
   if (data) return { pedidos: data.pedidos as PedidoExtraido[], divergente: data.divergente === true };
   const lido = await lerPedidosComConsenso(system, conversa, modelo);
   // guarda antes das regras do código, que mudam os pedidos no lugar
-  await supabaseAdmin.from("bot_leituras_memo").upsert({ chave, pedidos: structuredClone(lido.pedidos), divergente: lido.divergente });
+  await supabaseAdmin
+    .from("bot_leituras_memo")
+    .upsert({ chave, pedidos: structuredClone(lido.pedidos), divergente: lido.divergente })
+    .then(() => {}, () => {});
   return lido;
 }
 
@@ -514,7 +528,11 @@ async function lerEGravar(
   const conversa = anteriores.length
     ? `CONVERSAS ANTERIORES (só para saber onde ele costuma embarcar e descer; não são o pedido atual):\n${formatarHistorico(anteriores, 40, 300)}\n\nPEDIDO ATUAL (últimos dias):\n${formatarHistorico(recentes, 60, 2000)}`
     : formatarHistorico(recentes, 60, 2000); // até 60 mensagens de até 2.000 letras (listas grandes inteiras) — issue #303
-  const lidos = simular?.memoria ? await lerComMemoria(system, conversa, opcoes.modelo) : await lerPedidosComConsenso(system, conversa, opcoes.modelo);
+  const lidos = simular?.memoria
+    ? await lerComMemoria(system, conversa, opcoes.modelo)
+    : opcoes.confirmadoPelaEquipe && !simular
+    ? await lerComMemoria(system, conversa, opcoes.modelo, true)
+    : await lerPedidosComConsenso(system, conversa, opcoes.modelo);
   const uso = lidos.uso;
   // mesma viagem do mesmo passageiro = uma reserva só, somando as passagens (issue #345)
   // "marcar uma pesagem" lida como encomenda, sem nada de encomenda na conversa, é passagem (issue #531)
@@ -613,7 +631,11 @@ async function lerEGravar(
     dadosMarca.direcao ??
     origemUnica?.sentido ??
     sentidoEscrito(textosDoCliente) ??
-    (pontoEscrito(textosDoCliente, ctx.pontos.ida) ? "ida" : null);
+    (pontoEscrito(textosDoCliente, ctx.pontos.ida) ? "ida" : null) ??
+    // "Cantanhede rua do cajueiro…": o endereço de onde ele sai no interior (issue #504)
+    (embarqueNoInteriorEscrito(textosDoCliente) ? "volta" : null);
+  // o dia veio da regra "Agendado no dia, antes da viagem sair": a equipe viu a conversa inteira no WhatsApp
+  let diaPeloAgendado = false;
   for (const p of pedidos) {
     // confere cada informação da reserva no que o CLIENTE escreveu: completa o que ficou vazio,
     // avisa o que não bate (issue #303)
@@ -644,6 +666,7 @@ async function lerEGravar(
         }
         evento("bot_dia_pelo_agendado", { conversa: entrada.chatwootConversationId, lido: p.data ?? null });
         p.data = proxima;
+        diaPeloAgendado = true;
       } else if (p.data) {
         evento("bot_dia_nao_escrito", { conversa: entrada.chatwootConversationId, lido: p.data });
         p.data = null;
@@ -1040,6 +1063,11 @@ async function lerEGravar(
       if (diaDitoPelaEquipe(datasDaEquipe, r.trip_date as string | null)) {
         r.notes = [r.notes, AVISO_DIA_DA_EQUIPE].filter(Boolean).join(" ").slice(0, 300);
         evento("bot_dia_da_equipe", { conversa: entrada.chatwootConversationId });
+      } else if (diaPeloAgendado && r.trip_date === hoje) {
+        // a equipe marcou hoje, antes da viagem sair, depois de ver a mensagem que o bot não lê: a de hoje é a
+        // única possível (issue #504, caso 25e85cc1) — lança com aviso para conferir
+        r.notes = [r.notes, AVISO_DIA_ILEGIVEL_PELO_AGENDADO].filter(Boolean).join(" ").slice(0, 300);
+        evento("bot_dia_ilegivel_pelo_agendado", { conversa: entrada.chatwootConversationId });
       } else {
         pendencia ??= {
           motivo: "o cliente não escreveu o dia e mandou uma mensagem (ou um áudio sem transcrição) que o bot não conseguiu ler: confira o dia no WhatsApp",
@@ -1054,6 +1082,11 @@ async function lerEGravar(
       evento("bot_lugar_contra_o_sentido", { conversa: entrada.chatwootConversationId, agendado: opcoes.confirmadoPelaEquipe });
       r.notes = [r.notes, `O lugar não combina com o sentido: ${contraOSentido}.`].filter(Boolean).join(" ").slice(0, 300);
       if (opcoes.confirmadoPelaEquipe) pendencia ??= { motivo: contraOSentido, codigo: "onde_embarca" };
+    }
+    // a quantidade foi falada num áudio, mas veio estragada ("despassar"): não lança com 1 — pergunta (issue #504)
+    if (opcoes.confirmadoPelaEquipe && (r.type ?? "passagem") !== "encomenda" && quantidadeIncerta(textosDoCliente)) {
+      evento("bot_quantidade_incerta", { conversa: entrada.chatwootConversationId });
+      pendencia ??= { motivo: "o cliente falou a quantidade num áudio, mas a transcrição não deixou entender quantas passagens", codigo: "quantidade" };
     }
     // ÚLTIMA trava, com a reserva pronta: as regras acima (dia, cidade, costume) não podem
     // desfazer o que o cliente escreveu sem ninguém ver (issue #309)

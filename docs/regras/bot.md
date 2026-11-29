@@ -97,10 +97,21 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
 - **Contatos internos** (dono, 24/11 — issue #532, `contatos_internos`): taxistas, equipe e família. O bot nunca escreve para eles
   (trava em `chatwootClient.postMessage`), não observa a conversa, não abre pendência e não aprende; o "Agendado ☑️" vale.
   Números só no banco, nunca no GitHub.
-- **Passageiro sem nome** (dono, 25/11 — issue #535, `nomeParaChamar`): "Passageiro (bairro)", lugar ou parentesco não é nome:
-  cumprimenta sem nome ("Olá!"; no modelo da Meta, a saudação da hora).
 - **Embarque no caminho** (issue #533, `embarqueNoCaminho`): Campestre, Matões, Miranda… na confirmação e no lembrete vão com
   o nome do lugar e a hora do cronograma (Campestre 13:00), nunca com os do ponto.
+- **Passageiro sem nome** (dono, 25/11 — issue #535, `nomeParaChamar`): "Passageiro (bairro)", lugar ou parentesco não é nome:
+  cumprimenta sem nome ("Olá!"; no modelo da Meta, a saudação da hora).
+- **Piloto e parada automática** (dono, 25/11 — issue #537, `database/140`, `piloto.ts`): desligado até o dono mandar. Ligado, o
+  atendente responde só aos passageiros de `bot_piloto_clientes`; o resto segue em sombra. Para sozinho (pendência urgente) se
+  a IA falhar 2 vezes em 30 min, passar do teto do dia/mês, o revisor achar erro dele, a equipe corrigir 2 reservas dele em
+  24 h ou ele passar 4 de 6 conversas. A equipe para com a nota "#parar" e religa com "#religar".
+- **Menos custo** (dono, 25/11, `database/141`): o aprendizado roda 1 vez por dia; o revisor segue em 45 s. **A lista de bairros do texto do leitor é fixa** (`bairrosDoTexto.ts`): mexer na
+  tabela de preços não muda mais as leituras. Mudar a lista pede a rodada completa.
+- **Atendente completo** (dono, 25/11 — issue #538): no modo automático ele reserva, altera, cancela, tira dúvida e informa. `alterar_reserva`
+  muda dia, sentido, ponto, endereço, desembarque, quantidade, pagamento e nome com as mesmas conferências de uma reserva nova; endereço
+  antigo nunca sobra no lugar novo; valor combinado pela equipe não muda; viagem que já passou não é mexida; reserva paga avisa a equipe.
+- **Teste sem custo** (dono, 25/11): `avaliar-bot` não chama IA paga nem internet sem `pago: true`, que só o dono autoriza. O
+  Agendado guarda a leitura; a busca de bairro na internet é guardada 30 dias, inclusive o "não achei".
 - **Encomenda precisa de prova** (issue #531): "marcar uma pesagem" sem nada de encomenda na conversa é passagem
   (`passagemSemProvaDeEncomenda`). "Estrada de Pirapemas" (dono) é o trecho entre as
   duas cidades, mais perto de Cantanhede: conta como Cantanhede (`estradaDaCidade`); com outra cidade escrita, fica em dúvida.
@@ -109,6 +120,14 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   o lugar que a equipe repetiu ou o "moro na…", **depois** de decidida a cidade (esse lugar nunca decide Pirapemas ou
   Cantanhede); desembarque igual ao embarque, na Volta, sai. A avaliação compara dia, sentido, ponto, bairro e quantidade:
   embarque e desembarque se conferem à parte (`lido.planejadas`).
+- **Lotado pela equipe** (issue #527, `recusaPura`): se a última palavra da equipe sobre aquele dia e sentido (36 h) foi "não
+  temos mais vaga", o atendente vê 0 vagas (o app pode mostrar o veículo maior): lista de espera ou outro dia.
+- **Disse que fez, tem de ter feito** (issue #524): "cancelei", "reservei", "ficou desmarcada" e "consegui sua vaga" só passam
+  com a ferramenta de reserva no mesmo turno; "avisei a equipe", só com `avisar_equipe`/`chamar_atendente`.
+- **Valor é só informação ao cliente** (dono, 24/11 — issue #528): a tabela (bairros e trechos) é a base. Lugar fora dela: o
+  atendente de IA diz que vai pedir para um atendente confirmar e repassar depois, e isso vira **pendência** (`avisar_equipe`);
+  nunca estima, não transfere a conversa e **reserva assim mesmo** (`a_confirmar: ["valor"]`). Muitos só decidem no dia onde
+  descem: valor em aberto não é erro nem prioridade, porque o app ainda não cobra.
 - **Valor incerto não mexe em valor gravado** (issue #525): desembarque da Volta num bairro fora da tabela (ou achado só na
   internet) devolve `incerto`; o revisor não troca o valor e o atendente não o diz (`VALOR_A_CONFIRMAR`).
 - **Dia só perguntado** (issue #521): "Tem vaga pra hoje?" → "Só amanhã" → "Marca pra amanhã" não é pedido que faltou
@@ -288,7 +307,46 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   dos casos: busca em casa num endereço de Pirapemas/Cantanhede é Volta (escrito ou só conhecido lá; com algo de São
   Luís, pergunta `onde_embarca`); com várias viagens o trecho dito vale para a do dia dele; a viagem que desce onde a
   outra embarca é a Volta; Volta que embarca na BR de São Luís é Ida; ninguém escreveu o dia → sem dia e pergunta
-  `sem_data` (com o "Agendado ☑️" no dia do pedido e a viagem daquele sentido ainda por sair, é a de hoje; já saiu, não vira amanhã — issue #452); "agendar de novo" refaz a reserva cancelada; lugar da cidade em Outros (Pátio Norte) é busca pelo bairro.
+  `sem_data` (com o "Agendado ☑️" no dia do pedido e a viagem daquele sentido ainda por sair, é a de hoje; já saiu, não vira amanhã: o bot pergunta o dia — issue #452, reafirmado pelo dono em 24/11: "o dia da viagem precisa estar definido com clareza"; caso 1a6a7143); "agendar de novo" refaz a reserva cancelada; lugar da cidade em Outros (Pátio Norte) é busca pelo bairro. **Pendências do Agendado** (dono, 23/11 — issue #504): o pedido feito
+  DEPOIS da viagem anterior daquele sentido (ontem, depois da saída) com o Agendado hoje antes da viagem sair também é
+  a de hoje; o endereço de onde ele sai no interior ("Cantanhede rua do cajueiro…", "aqui em Pirapemas";
+  `embarqueNoInteriorEscrito`) é sentido escrito (Volta); a mensagem que o bot não leu não trava o dia que veio dessa
+  regra (a equipe viu e marcou; aviso "Conferir dia"); "para hoje" sem sentido, com o Agendado, quando só uma viagem
+  de hoje ainda sai, é essa; a correção do cliente ("marca só uma") vence a quantidade dita antes.
+- **Prova do atendente de IA** (etapa 2 do bot autônomo — issue #501, `provaDoAtendente.ts`, `provaPura.ts`,
+  `database/133`): `avaliar-bot` com `{"atendente": true, "rodada": "atendente-…"}` refaz cada caso de `bot_casos` com o
+  ATENDENTE (modo `ia`) no lugar da equipe. As mensagens do cliente até a marca entram em turnos (seguidas, sem a equipe
+  no meio e até 3 min entre elas; no máximo os 12 últimos); a cada turno ele lê o que o cliente escreveu e o que ELE
+  respondeu antes, na hora do turno. **Nada é enviado nem gravado**: com `ctx.prova` as ferramentas anotam o que fariam
+  (reserva, remarcar, cancelar, espera, avisar, chamar a equipe) e o contexto vai em sombra como segunda trava.
+  Cadastro, reservas e endereço de costume são os de **antes** da conversa (`fn_endereco_de_costume(p_customer_id, p_antes_de)`;
+  sem ela, nenhum costume) e sem a anotação do cliente, para não vazar a resposta. **Vagas da época**: os passageiros de
+  reservas criadas depois do início da conversa saem da lotação de hoje. **O "sim" da prova**: na conversa real a equipe
+  lançou sem pedir confirmação, então, se o atendente termina só pedindo a confirmação do resumo (`pedeConfirmacao`;
+  pergunta de dado não conta), a prova responde "Sim, pode confirmar." pelo cliente, até 2 vezes, com o turno marcado
+  `sintetico` — o que ele gravar é o que o resumo dizia. Resultado em `bot_avaliacoes`: certo; pendente
+  (chamou a equipe, terminou perguntando, lista de espera, fora da área); faltou; **errado** = dia, sentido, ponto,
+  quantidade, bairro, tipo ou **preço** diferente do que ficou, viagem não pedida, ou mexer numa reserva que já existia
+  (para conferir). Respostas e ações de cada turno em `lido.turnos`/`lido.acoes`; custo em `tokens.custo_usd`
+  (`custoMensal`: média por conversa × 82/dia × 30; teto do dono US$ 120/mês). Meta para a etapa 3: zero errado.
+  **Atendente mais barato** (issue #504, depois do piloto que deu US$ 0,09–0,30 por conversa): Sonnet 5.5 (mesmo preço do
+  Sonnet 5, leitura do cache pela metade) com esforço médio e fallback do servidor para recusa; instruções fixas com
+  cache de **1 h** (entre conversas passam de 5 a 60 min) e a conversa com cache de 5 min dentro do turno (cada volta de
+  ferramenta relia tudo); "ok"/"obrigado"/👍 depois de uma resposta SEM pergunta nem chama o modelo
+  (`soCortesiaSemPergunta`; "ok" depois de pergunta, número, cumprimento e áudio vão para o modelo). Recusa sem reserva →
+  a equipe assume. Toda mudança dessas passa pela prova antes de valer no `ia`.
+  **O que é preciso para reservar** (dono, 23/11 — issue #504: "não deixar nenhum agendamento para trás"): só o
+  ESSENCIAL trava a reserva do atendente — dia, sentido, onde embarca (na Volta, a cidade e a rua/referência; na busca
+  em casa, o endereço ou o bairro), quantidade (não dita = 1, escrita no resumo) e o telefone da conversa. Nome, onde
+  desce (cidade e lugar) e pagamento são COMPLEMENTARES: sem eles a reserva sai (preço do ponto, como a equipe cobra;
+  `extra_data.complementar`) e o atendente pede o que falta numa pergunta, na mensagem que conta que reservou. Nome = o
+  que o cliente escreveu, mesmo só o primeiro; nunca o do perfil do WhatsApp. Base: nos 14 dias até 23/11, 57% das
+  reservas tinham nome de uma palavra, 47% das Voltas e 22% das Idas não tinham desembarque.
+  **Valor só se o cliente perguntar** (dono, 23/11): o atendente não cita preço por conta própria, nem no resumo. A
+  Volta espelha a Ida pelo DESEMBARQUE em São Luís: em casa pelo bairro; Retorno, Rodoviária, BR e Posto Carone pelo
+  ponto; aeroporto o dele (`comoCobrarAVolta`). Cliente da Volta que pergunta o valor sem dizer onde desce: o atendente
+  pergunta primeiro (`calcular_valor` devolve FALTA_DESEMBARQUE). Reserva da Volta sem desembarque entra com o valor do
+  ponto e o revisor acerta pela tabela quando o desembarque chega (`conferirPreco`).
 - **Camadas de segurança do agendamento** (análise do dono, 18/11 — issues #460 a #465):
   **Áudio e localização** (#460): a transcrição do áudio que o Chatwoot manda (`transcribed_text`) entra no texto como
   `[áudio: …]` (sem ela, `[áudio sem transcrição — ouça no WhatsApp]`, que conta como mensagem não lida) e a localização
@@ -305,6 +363,23 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   senão o cache não pega e o custo volta (confira `cache_lido` nos registros). **Leitura guardada na
   avaliação** (issue #494, `database/131`, `bot_leituras_memo`): mesmo texto = não chama o modelo, então mudança só de
   código é avaliada de graça e sem variação; mudou uma palavra das instruções, lê tudo de novo (`{"fresco": true}` força).
+  **Sem certeza, pergunta ao cliente** (dono, 24/11 — issue #504): vale para quantidade, dia, sentido, embarque e todo
+  o resto. Nunca tirar do costume o que o cliente não disse, exceto o recorrente com embarque e desembarque FIXOS
+  (ex.: sempre buscado em casa num lugar e deixado sempre no mesmo ponto na Volta), que manda só "vou amanhã" — esse
+  vai pelo endereço de costume, como já é. Quantidade falada num áudio e estragada pela transcrição ("despassar" =
+  duas passagens; `quantidadeIncerta`) não vira 1: o Agendado deixa a pendência `quantidade` e pergunta "quantas
+  passagens são?"; a resposta só com o número resolve.
+  **Mudança depois da marca** (dono, 24/11 — issue #504, caso 8bfa7860): o esperado do caso é o da HORA do
+  Agendado. Se a reserva mudou depois de uma nova mensagem do cliente, o caso fica marcado (`bot_casos.mudou_depois`,
+  `database/134`, issue #508) e o `avaliar-bot` **sugere** quem mudou (`mudancaDepoisDaMarca.quemMudou`, pelo que o
+  cliente escreveu): escreveu um valor antes e o outro depois (ou "na verdade", "mudei" com o valor novo) = mudou de
+  ideia → vale o da marca; já tinha escrito o valor que ficou (ou "eu disse", "tá errado") = erro de leitura → vale o
+  de agora; sem prova = incerta. **Não regrava o `esperado`** (opção 2 do dono, 24/11: só uma pessoa sabe; o bot não
+  se avalia sozinho): a sugestão fica em `mudou_depois.sugestao` e, até o dono conferir na aba Sistema → Bot ("Casos do
+  bot para conferir", `rpc_conferir_caso_bot`: da marca, de agora ou a sugestão), toda diferença no caso vira
+  "pendente: mudou depois da marca: conferir" (`compararCaso`/`compararProva` com `mudouDepois`), nunca errado nem
+  certo calado. Cada conferência grava se o dono concordou (`conferido.acerto_da_sugestao`); com o placar alto por
+  semanas, o ajuste automático pode voltar, só com o dono pedindo.
   Rodada completa = 1 caso por chamada, ondas de até 80; confira `feitos = ativos`. Diferença → repetir o caso 5 vezes na
   versão nova e na antiga antes de chamar de variação. **Regras de código do leitor** (#494): "mesmo endereço que me
   deixou hoje" = sentido contrário da última viagem (`viagemDeOndeDeixou`); "buscar em casa e deixar em Cantanhede" = Ida;

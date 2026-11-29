@@ -11,6 +11,10 @@
 //
 // As ações passam pelo whatsappService (modo humano, modo sombra, auditoria e as
 // mesmas RPCs de sempre — a capacidade continua decidida pelo banco).
+//
+// Prova (etapa 2 do bot autônomo, issue #501): com `ctx.prova`, NADA é gravado nem enviado
+// (reserva, remarcar, cancelar, espera, avisar, chamar a equipe): o que ele faria vai para
+// `ctx.prova.acoes`. Cadastro, reservas e costume do cliente ficam como estavam antes da conversa.
 
 import { povoadoDoCaminho } from "./grafia.ts";
 import {
@@ -31,14 +35,29 @@ import {
   precoDoBairroCadastrado,
   comoCobrarAVolta,
   perguntaSemResposta,
+  diaPorExtenso,
+  pontosDoDia,
 } from "./agentePuro.ts";
+import { detalhesDaAlteracao, lugaresAMais, montarAlteracao, mudaOValor, type ReservaAtual } from "./alteracaoPura.ts";
+import { lotadaPelaEquipe, viagensLotadasPelaEquipe } from "./recusaPura.ts";
 import { resolverBairro } from "./bairroResolver.ts";
 import { getBotContext } from "./botContext.ts";
 import { ehPostoCarone, type LugarNasCidades, lugarDeOutraCidade, PONTO_POSTO_CARONE, telefoneDoPassageiro } from "./rascunhoPuro.ts";
 import { variantesTelefone } from "./telefone.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
-import { lugaresContraOSentido } from "./ladoDaRota.ts";
+import { cabeEmPe, lugaresContraOSentido, trechoCurto } from "./ladoDaRota.ts";
 import { whatsappService, WhatsappServiceError } from "./whatsappService.ts";
+import { type AcaoDaProva, criadoAntes } from "./provaPura.ts";
+
+/** Prova do atendente com uma conversa real (issue #501): nada é gravado; o que ele faria fica aqui. */
+export type ProvaDoAtendente = {
+  /** cadastro, reservas e costume só como estavam antes deste instante (ISO) */
+  antesDe: string;
+  /** a hora do turno na conversa real */
+  agora: Date;
+  turno: number;
+  acoes: AcaoDaProva[];
+};
 
 export type ContextoDoAgente = {
   conversationId: string;
@@ -60,6 +79,8 @@ export type ContextoDoAgente = {
   clienteCache?: { valor: any | null };
   // biome-ignore lint/suspicious/noExplicitAny: linhas do banco
   reservasCache?: any[];
+  /** prova com uma conversa real: nada é gravado nem enviado (issue #501) */
+  prova?: ProvaDoAtendente;
 };
 
 type Ferramenta = {
@@ -107,10 +128,10 @@ export const FERRAMENTAS: Ferramenta[] = [
         ponto: { type: "string", description: "Código ou nome do ponto de embarque (ex.: rodoviaria, busca)." },
         bairro: { type: "string", description: "Bairro, só para busca em casa." },
         endereco_embarque: { type: "string", description: "Rua ou cidade de onde ele sai, se disse." },
-        desembarque: { type: "string", description: "Onde o cliente vai descer. Se não souber, pergunte antes." },
-        quantidade: { type: "integer", description: "Número de passagens." },
+        desembarque: { type: "string", description: "Onde o cliente vai descer, se disse (a cidade basta). Sem ele, vale o valor do ponto." },
+        quantidade: { type: "integer", description: "Número de passagens (1 se ele não disse)." },
       },
-      required: ["direcao", "ponto", "desembarque", "quantidade"],
+      required: ["direcao", "ponto", "quantidade"],
     },
   },
   {
@@ -138,7 +159,7 @@ export const FERRAMENTAS: Ferramenta[] = [
   {
     name: "criar_reserva",
     description:
-      "Cria a reserva do cliente no app. Só chame depois de: (1) ter todos os dados, (2) ter consultado a viagem (há vaga) e o valor, (3) ter mostrado o resumo ao cliente e ele ter dito sim (cliente_confirmou=true). O preço e a vaga são conferidos pelo sistema. Trajeto fora da área padrão vira 'pendente' para a equipe confirmar. Encomenda NÃO é criada aqui (use chamar_atendente).",
+      "Cria a reserva do cliente no app. Só chame depois de: (1) ter o essencial (dia, sentido, onde ele embarca — na busca em casa, o endereço ou o bairro — e quantas passagens, 1 se ele não disse), (2) ter consultado a viagem (há vaga) e o valor, (3) ter mostrado o resumo ao cliente e ele ter dito sim (cliente_confirmou=true). Nome e onde ele desce são complementares: sem eles a reserva sai, e o resultado diz o que pedir depois. O preço e a vaga são conferidos pelo sistema. Trajeto fora da área padrão vira 'pendente' para a equipe confirmar. Encomenda NÃO é criada aqui (use chamar_atendente).",
     input_schema: {
       type: "object",
       properties: {
@@ -146,10 +167,10 @@ export const FERRAMENTAS: Ferramenta[] = [
         direcao: DIRECAO,
         ponto: { type: "string", description: "Código ou nome do ponto de embarque." },
         quantidade: { type: "integer" },
-        nome_cliente: { type: "string", description: "Nome completo, obrigatório se o cliente ainda não está cadastrado (nunca use o nome do perfil do WhatsApp: pergunte)." },
+        nome_cliente: { type: "string", description: "O nome que o cliente ESCREVEU na conversa, mesmo que só o primeiro (cliente ainda não cadastrado). Nunca o nome do perfil do WhatsApp. Opcional." },
         bairro: { type: "string", description: "Bairro (busca em casa)." },
         endereco_embarque: { type: "string", description: "Rua/ponto de referência onde buscar, ou detalhe do local de embarque." },
-        desembarque: { type: "string", description: "Onde o cliente vai ficar/descer." },
+        desembarque: { type: "string", description: "Onde ele desce: a cidade (São Luís, Pirapemas, Cantanhede ou cidade do caminho) e, se ele disse, o lugar. Opcional." },
         forma_pagamento: { type: "string", enum: ["dinheiro", "pix", "cartao"] },
         cliente_confirmou: { type: "boolean", description: "true só se o cliente confirmou o resumo com um sim claro nesta conversa." },
         telefone_passageiro: {
@@ -161,26 +182,38 @@ export const FERRAMENTAS: Ferramenta[] = [
           type: "boolean",
           description: "Só depois de um CIDADE_A_CONFIRMAR: true se o cliente confirmou a cidade de embarque da Volta.",
         },
+        em_pe: {
+          type: "boolean",
+          description: "Só depois de um SO_EM_PE: true se o cliente aceitou viajar em pé no ônibus.",
+        },
         sentido_confirmado: {
           type: "boolean",
           description: "Só depois de um SENTIDO_NAO_COMBINA: true se o cliente confirmou que embarca e desce mesmo onde está no pedido.",
         },
       },
-      required: ["data", "direcao", "ponto", "quantidade", "desembarque", "cliente_confirmou"],
+      required: ["data", "direcao", "ponto", "quantidade", "cliente_confirmou"],
     },
   },
   {
-    name: "remarcar_reserva",
+    name: "alterar_reserva",
     description:
-      "Muda data, ponto de embarque ou local de desembarque de uma reserva DESTE cliente (use o reserva_id de ver_minhas_reservas). Só depois do 'sim' do cliente.",
+      "Muda o que o cliente pedir numa reserva DELE (use o reserva_id de ver_minhas_reservas): dia, sentido, ponto, bairro, endereço, desembarque, quantidade de passagens (para mais ou para menos), forma de pagamento ou nome. Mande só o que muda; o resto fica como está. O sistema confere vaga, cidade, sentido e valor. Só depois do 'sim' do cliente. Nunca cancele e crie de novo para mudar uma reserva.",
     input_schema: {
       type: "object",
       properties: {
         reserva_id: { type: "string" },
         nova_data: DATA,
-        novo_ponto: { type: "string", description: "Código ou nome do novo ponto de embarque." },
-        novo_desembarque: { type: "string" },
+        nova_direcao: DIRECAO,
+        novo_ponto: { type: "string", description: "Código ou nome do novo ponto de embarque (na Volta, a cidade)." },
+        novo_bairro: { type: "string", description: "Bairro novo da busca em casa." },
+        novo_endereco: { type: "string", description: "Rua, referência ou local novo de embarque." },
+        novo_desembarque: { type: "string", description: "Onde ele desce agora." },
+        nova_quantidade: { type: "integer", description: "Total de passagens que fica na reserva (não a diferença)." },
+        nova_forma_pagamento: { type: "string", enum: ["dinheiro", "pix", "cartao"] },
+        novo_nome: { type: "string", description: "Só se o cliente corrigiu ou completou o nome do passageiro desta reserva." },
         cliente_confirmou: { type: "boolean" },
+        cidade_confirmada: { type: "boolean", description: "Só depois de um CIDADE_A_CONFIRMAR, se o cliente confirmou a cidade." },
+        sentido_confirmado: { type: "boolean", description: "Só depois de um SENTIDO_NAO_COMBINA, se o cliente confirmou." },
       },
       required: ["reserva_id", "cliente_confirmou"],
     },
@@ -259,16 +292,152 @@ const fmtHora = new Intl.DateTimeFormat("pt-BR", {
 // biome-ignore lint/suspicious/noExplicitAny: linhas do banco
 type Linha = any;
 
+/** Na prova, o cliente cadastrado depois da conversa ainda era cliente novo. */
+export async function clienteAntesDe(telefone: string, antesDe: string | null | undefined): Promise<Linha | null> {
+  const cliente = await whatsappService.identifyCustomer(telefone);
+  if (cliente && antesDe && !criadoAntes(cliente.created_at, antesDe)) return null;
+  return cliente;
+}
+
 async function clienteDaConversa(ctx: ContextoDoAgente): Promise<Linha | null> {
-  if (!ctx.clienteCache) ctx.clienteCache = { valor: await whatsappService.identifyCustomer(ctx.telefone) };
+  if (!ctx.clienteCache) ctx.clienteCache = { valor: await clienteAntesDe(ctx.telefone, ctx.prova?.antesDe) };
   return ctx.clienteCache.valor;
+}
+
+/** Na prova, as reservas como estavam: as canceladas ou viajadas depois ainda valiam (issue #524). */
+async function reservasComoEram(customerId: string, prova: ProvaDoAtendente): Promise<Linha[]> {
+  const { data } = await supabaseAdmin
+    .from("reservations")
+    .select("id, status, quantity, total_price, dropoff_location, pickup_neighborhood, pickup_detail, created_at, trip:trips(trip_date, direction), route_point:route_points(code, name)")
+    .eq("customer_id", customerId)
+    .is("deleted_at", null)
+    .lt("created_at", prova.antesDe)
+    .order("created_at", { ascending: false })
+    .limit(30);
+  const linhas = (data ?? []) as Linha[];
+  const canceladas = linhas.filter((r) => r.status === "cancelada").map((r) => r.id);
+  const canceladasAntes = new Set<string>();
+  if (canceladas.length) {
+    const { data: logs } = await supabaseAdmin
+      .from("audit_logs")
+      .select("entity_id, after_data")
+      .eq("entity_table", "reservations")
+      .in("entity_id", canceladas)
+      .lt("performed_at", prova.antesDe);
+    for (const l of (logs ?? []) as Linha[]) if (l.after_data?.status === "cancelada") canceladasAntes.add(l.entity_id);
+  }
+  return linhas
+    .filter((r) => !canceladasAntes.has(r.id))
+    .map((r) => ({ ...r, status: ["confirmada", "pendente", "espera"].includes(r.status) ? r.status : "confirmada" }));
+}
+
+/** Reservas ativas do cliente; na prova, as de antes da conversa mais as que a própria prova "criou". */
+async function reservasDeUmCliente(cliente: Linha | null, prova: ProvaDoAtendente | undefined, daConversa: boolean): Promise<Linha[]> {
+  if (!prova) return cliente ? ((await whatsappService.listCustomerReservations(cliente.id)) ?? []) : [];
+  const antes = cliente ? await reservasComoEram(cliente.id, prova) : [];
+  if (!daConversa) return antes;
+  const daProva = prova.acoes.flatMap((a) =>
+    a.tipo === "criar" && !a.cancelada
+      ? [{
+          id: a.id,
+          status: a.status,
+          quantity: a.quantity,
+          total_price: a.unit_price == null ? null : a.unit_price * a.quantity,
+          unit_price: a.unit_price,
+          dropoff_location: a.dropoff_location,
+          pickup_neighborhood: a.pickup_neighborhood,
+          pickup_detail: a.pickup_detail,
+          trip: { trip_date: a.trip_date, direction: a.direction },
+          route_point: { code: a.route_point_code, name: a.route_point_name ?? a.route_point_code },
+        }]
+      : [],
+  );
+  return [...daProva, ...antes];
 }
 
 async function reservasDoCliente(ctx: ContextoDoAgente, recarregar = false): Promise<Linha[]> {
   if (ctx.reservasCache && !recarregar) return ctx.reservasCache;
   const cliente = await clienteDaConversa(ctx);
-  ctx.reservasCache = cliente ? ((await whatsappService.listCustomerReservations(cliente.id)) ?? []) : [];
+  ctx.reservasCache = await reservasDeUmCliente(cliente, ctx.prova, true);
   return ctx.reservasCache;
+}
+
+/**
+ * Vagas na prova: a lotação de HOJE já conta as reservas feitas depois da conversa (inclusive a do
+ * próprio caso). Devolve as vagas como eram: os passageiros de reservas criadas depois saem da conta.
+ * Cancelamento feito depois não volta (fica mais cheio, nunca mais vazio do que era).
+ */
+async function disponibilidade(data: string, direcao: "ida" | "volta", prova: ProvaDoAtendente | undefined) {
+  const disp = await vagasNoApp(data, direcao, prova);
+  if (!(Number(disp.available ?? 0) > 0) || !(await equipeDisseLotado(data, direcao, prova?.agora ?? new Date()))) return disp;
+  console.log(JSON.stringify({ evento: "bot_lotado_pela_equipe", data, direcao, vagas_no_app: disp.available }));
+  return { ...disp, available: 0, lotado_pela_equipe: true };
+}
+
+/** Passageiros fora das vagas (extras e em pé) já confirmados na viagem; na falha, conta como cheio. */
+async function foraDasVagas(tripId: string | null | undefined): Promise<number> {
+  if (!tripId) return 0;
+  const { data, error } = await supabaseAdmin
+    .from("reservations")
+    .select("quantity")
+    .eq("trip_id", tripId)
+    .is("deleted_at", null)
+    .in("status", ["confirmada", "pendente", "embarcado"])
+    .eq("extra_data->>fora_lotacao", "true");
+  return error ? Number.POSITIVE_INFINITY : ((data ?? []) as Linha[]).reduce((n, r) => n + Number(r.quantity ?? 1), 0);
+}
+
+/**
+ * A equipe já recusou alguém para esta viagem (issue #527)? O app pode mostrar o veículo maior do que o que
+ * vai sair. Na falha da consulta, vale o app.
+ */
+async function equipeDisseLotado(data: string, direcao: "ida" | "volta", agora: Date): Promise<boolean> {
+  try {
+    const desde = new Date(agora.getTime() - 36 * 3600_000).toISOString();
+    const { data: recusas } = await supabaseAdmin
+      .from("bot_observations")
+      .select("chatwoot_conversation_id")
+      .eq("author", "equipe")
+      .gte("created_at", desde)
+      .lte("created_at", agora.toISOString())
+      .or("content.ilike.%vaga%,content.ilike.%lotad%,content.ilike.%lotou%,content.ilike.%temos sim%,content.ilike.%tem sim%")
+      .limit(300);
+    const conversas = [...new Set(((recusas ?? []) as Linha[]).map((r) => r.chatwoot_conversation_id))];
+    if (!conversas.length) return false;
+    const { data: obs } = await supabaseAdmin
+      .from("bot_observations")
+      .select("chatwoot_conversation_id, author, content, created_at")
+      .in("chatwoot_conversation_id", conversas)
+      .in("author", ["cliente", "equipe"])
+      .gte("created_at", desde)
+      .lte("created_at", agora.toISOString())
+      .order("created_at", { ascending: false })
+      .limit(1000);
+    const falas = ((obs ?? []) as Linha[]).map((o) => ({ cw: Number(o.chatwoot_conversation_id), quem: o.author, texto: String(o.content ?? ""), em: new Date(o.created_at).toISOString() }));
+    return lotadaPelaEquipe(viagensLotadasPelaEquipe(falas), data, direcao);
+  } catch {
+    return false;
+  }
+}
+
+async function vagasNoApp(data: string, direcao: "ida" | "volta", prova: ProvaDoAtendente | undefined) {
+  const disp = await whatsappService.checkAvailability(data, direcao);
+  if (!prova || !disp.trip_id || disp.available == null) return disp;
+  const { data: depois } = await supabaseAdmin
+    .from("reservations")
+    .select("id, reservation_passengers(status)")
+    .eq("trip_id", disp.trip_id)
+    .is("deleted_at", null)
+    .gte("created_at", prova.antesDe);
+  const devolver = ((depois ?? []) as Linha[]).reduce(
+    (n, r) => n + ((r.reservation_passengers ?? []) as Linha[]).filter((p) => ["confirmado", "embarcado"].includes(p.status)).length,
+    0,
+  );
+  return { ...disp, occupied: Math.max(0, Number(disp.occupied ?? 0) - devolver), available: Number(disp.available) + devolver };
+}
+
+function anotarNaProva(ctx: ContextoDoAgente, acao: AcaoDaProva) {
+  ctx.prova?.acoes.push(acao);
 }
 
 /** Acha o ponto por código ou nome (sem acento); devolve null se não existir naquela direção. */
@@ -329,7 +498,7 @@ async function precoUnitario(
   }
   return {
     ok: false,
-    erro: { codigo: "SEM_PRECO_NA_TABELA", erro: "Este ponto não tem preço na tabela do sistema. Chame o atendente para combinar o valor." },
+    erro: { codigo: "SEM_PRECO_NA_TABELA", erro: "Este ponto não tem preço na tabela do sistema." },
   };
 }
 
@@ -414,13 +583,13 @@ async function precoDaVoltaPeloDesembarque(
   return preco.ok && incerto ? { ...preco, incerto } : preco;
 }
 
-async function consultarViagem(args: Linha) {
+async function consultarViagem(args: Linha, ctx: ContextoDoAgente) {
   const data = String(args.data ?? "");
   const direcao = String(args.direcao ?? "");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || (direcao !== "ida" && direcao !== "volta")) {
     return { ok: false, erro: "informe data (AAAA-MM-DD) e direcao (ida ou volta)" };
   }
-  const disp = await whatsappService.checkAvailability(data, direcao);
+  const disp = await disponibilidade(data, direcao, ctx.prova);
   const { data: viagem } = await supabaseAdmin
     .from("trips")
     .select("status, started_at, finished_at")
@@ -428,14 +597,23 @@ async function consultarViagem(args: Linha) {
     .eq("direction", direcao)
     .is("deleted_at", null)
     .maybeSingle();
+  const { data: cfgs } = await supabaseAdmin.from("settings").select("key, value").in("key", ["trip_schedule", "monday_adjustment"]);
+  const cfg = (k: string) => (cfgs ?? []).find((c: Linha) => c.key === k)?.value;
+  const ajuste = cfg("monday_adjustment");
   return {
     ok: true,
     data,
+    dia: diaPorExtenso(data),
     direcao,
+    // já com a segunda mais cedo, quando é segunda (issue #524)
+    horarios_deste_dia: pontosDoDia(cronogramaValido(cfg("trip_schedule")), direcao as "ida" | "volta", data, ajuste?.active ? Number(ajuste.hours) || 0 : 0),
     viagem_cadastrada: !!disp.trip_id,
     capacidade: disp.capacity,
     passageiros_confirmados: disp.occupied,
     vagas_disponiveis: disp.available,
+    ...(disp.lotado_pela_equipe
+      ? { aviso: "A equipe já disse a outros clientes que esta viagem está lotada. Diga que está lotada; ofereça a lista de espera ou outro dia." }
+      : {}),
     passagens_extras_fora_das_vagas: disp.extras ?? 0,
     // a equipe quase nunca marca a saída no app: "agendada" não quer dizer que a van não saiu
     status_no_app: viagem?.started_at || viagem?.finished_at ? viagem.status : "sem_registro",
@@ -445,7 +623,7 @@ async function consultarViagem(args: Linha) {
 }
 
 async function andamentoDaViagem(args: Linha, ctx: ContextoDoAgente) {
-  const agora = new Date();
+  const agora = ctx.prova?.agora ?? new Date();
   ctx.consultouReservas = true;
   const cliente = await clienteDaConversa(ctx);
   const reservas = cliente ? await reservasDoCliente(ctx, true) : [];
@@ -514,6 +692,19 @@ async function listarPontosEPrecos(args: Linha) {
   };
 }
 
+const CODIGOS_SEM_VALOR = new Set(["BAIRRO_NAO_ATENDIDO", "BAIRRO_SEM_PRECO", "SEM_PRECO_NA_TABELA", "TRECHO_SEM_VALOR"]);
+/** O lugar não está na tabela nem nos trechos: falta o valor, não o pedido (dono, 24/11 — issue #528). */
+const semValorNaTabela = (erro: Record<string, unknown>) => CODIGOS_SEM_VALOR.has(String(erro.codigo ?? ""));
+
+/** Sem valor na tabela: o atendente confirma e repassa depois; vira pendência e a conversa segue. */
+function valorAConfirmar(lugar: string) {
+  return {
+    ok: false,
+    codigo: "VALOR_A_CONFIRMAR",
+    erro: `Não há valor na tabela nem nos trechos para "${lugar}". Não diga valor nem chame o atendente. Se o cliente perguntou o valor: use avisar_equipe (assunto "Confirmar valor", com o trajeto e o lugar) e diga que vai pedir para um atendente confirmar o valor e passar para ele depois. Siga com o pedido: a reserva pode ser feita sem o valor.`,
+  };
+}
+
 async function calcularValor(args: Linha) {
   const direcao = String(args.direcao ?? "");
   if (direcao !== "ida" && direcao !== "volta") return { ok: false, erro: "direcao deve ser ida ou volta" };
@@ -523,20 +714,25 @@ async function calcularValor(args: Linha) {
   const quantidade = Number(args.quantidade);
   if (!Number.isInteger(quantidade) || quantidade < 1) return { ok: false, erro: "quantidade deve ser um inteiro de 1 em diante" };
   const desembarque = String(args.desembarque ?? "").trim();
-  if (!desembarque) return { ok: false, codigo: "FALTA_DESEMBARQUE", erro: "O valor depende de onde ele desce: pergunte antes de calcular." };
+  // Volta: o valor espelha a Ida pelo lugar onde ele DESCE em São Luís (dono, 23/11): sem isso não há valor
+  if (direcao === "volta" && !desembarque) {
+    return {
+      ok: false,
+      codigo: "FALTA_DESEMBARQUE",
+      erro: "Na Volta o valor depende de onde ele fica em São Luís: em casa (pelo bairro), Retorno, Rodoviária, BR, Posto Carone ou aeroporto. Pergunte onde ele desce e chame de novo.",
+    };
+  }
   const preco = await valorDoPedido(ponto, {
     bairro: String(args.bairro ?? "").trim() || null,
     endereco: String(args.endereco_embarque ?? "").trim() || null,
     desembarque,
   });
-  if (!preco.ok) return { ok: false, ...preco.erro };
-  if (preco.incerto) {
-    return {
-      ok: false,
-      codigo: "VALOR_A_CONFIRMAR",
-      erro: `O lugar "${desembarque}" não está na tabela de bairros. Não diga valor: pergunte o bairro; se já é o bairro, avise a equipe (avisar_equipe) e diga que o valor dele vai ser confirmado. A reserva pode ser feita mesmo assim.`,
-    };
+  if (!preco.ok) {
+    // busca em casa só com a rua e sem achar o bairro: primeiro pergunta o bairro
+    const faltaBairro = preco.erro.codigo === "BAIRRO_NAO_ATENDIDO" && !String(args.bairro ?? "").trim();
+    return semValorNaTabela(preco.erro) && !faltaBairro ? { ...preco.erro, ...valorAConfirmar([args.bairro, args.endereco_embarque, desembarque].filter(Boolean).join(", ")) } : { ok: false, ...preco.erro };
   }
+  if (preco.incerto) return valorAConfirmar(desembarque);
   return {
     ok: true,
     ponto: ponto.name,
@@ -544,14 +740,15 @@ async function calcularValor(args: Linha) {
     preco_por_passagem: preco.preco,
     quantidade,
     total: calcularTotal(preco.preco, quantidade),
+    ...(desembarque ? {} : { observacao: "Valor do embarque, sem saber onde ele desce. Se descer numa cidade do caminho, o valor pode mudar." }),
   };
 }
 
 async function verMinhasReservas(ctx: ContextoDoAgente) {
   ctx.consultouReservas = true;
   const cliente = await clienteDaConversa(ctx);
-  if (!cliente) return { ok: true, cliente_cadastrado: false, reservas: [] };
   const reservas = await reservasDoCliente(ctx, true);
+  if (!cliente && !reservas.length) return { ok: true, cliente_cadastrado: false, reservas: [] };
   const saida = [];
   for (const r of reservas.slice(0, 10)) {
     const pgtos = (await whatsappService.checkPaymentStatus(r.id).catch(() => [])) ?? [];
@@ -567,35 +764,30 @@ async function verMinhasReservas(ctx: ContextoDoAgente) {
       pagamento: pgtos[0] ? { forma: pgtos[0].method, status: pgtos[0].status, comprovante_recebido: !!pgtos[0].proof_received } : null,
     });
   }
-  return { ok: true, cliente_cadastrado: true, nome_cadastrado: cliente.name, reservas: saida };
+  return { ok: true, cliente_cadastrado: !!cliente, nome_cadastrado: cliente?.name ?? null, reservas: saida };
 }
 
 async function enderecoDeCostume(ctx: ContextoDoAgente) {
   const cliente = await clienteDaConversa(ctx);
   if (!cliente) return { ok: true, cliente_cadastrado: false, tem_endereco_de_costume: false };
-  const { data, error } = await supabaseAdmin.rpc("rpc_endereco_de_costume", { p_customer_id: cliente.id });
+  // na prova, o costume de antes da conversa (database/133); sem a migração, nenhum — nunca o de hoje
+  const { data, error } = ctx.prova
+    ? await supabaseAdmin.rpc("fn_endereco_de_costume", { p_customer_id: cliente.id, p_antes_de: ctx.prova.antesDe })
+    : await supabaseAdmin.rpc("rpc_endereco_de_costume", { p_customer_id: cliente.id });
+  if (error && ctx.prova) return { ok: true, cliente_cadastrado: true, tem_endereco_de_costume: false };
   if (error || !data?.success) throw new Error(`rpc_endereco_de_costume: ${error?.message ?? data?.message}`);
   return costumeParaFerramenta(data);
 }
 
-async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
-  const valido = validarPedidoDeReserva(args, ctx.hoje);
-  if (!valido.ok) return { ok: false, codigo: "PEDIDO_INCOMPLETO", problemas: valido.erros };
-  const pedido: PedidoValidado = valido.pedido;
-
-  const pontos = (await whatsappService.listRoutePoints(pedido.direcao)) ?? [];
-  let ponto = acharPonto(pontos, pedido.ponto);
-  // "Outros · Posto Carone": o posto voltou a ser ponto próprio, com o horário dele (issue #486)
-  const carone = pontos.find((p) => p.code === PONTO_POSTO_CARONE);
-  if (carone && pedido.direcao === "ida" && (!ponto || ponto.code === "outro") && ehPostoCarone(pedido.enderecoEmbarque)) {
-    ponto = carone;
-    pedido.enderecoEmbarque = null;
-  }
-  if (!ponto) return { ok: false, codigo: "PONTO_NAO_EXISTE", erro: "Ponto de embarque desconhecido.", pontos_validos: resumoDosPontos(pontos) };
-
+/** Cidade da Volta e sentido conferidos com os lugares ditos; null = tudo certo. Vale para reservar e para alterar. */
+async function conferirLugares(
+  lugar: { direcao: "ida" | "volta"; bairro: string | null; endereco: string | null; desembarque: string | null },
+  ponto: Linha,
+  args: Linha,
+): Promise<Linha | null> {
   // Volta: o lugar citado (rua, referência, casa) só é conhecido na outra cidade? confirma com o cliente (issue #274)
-  if (pedido.direcao === "volta" && pedido.enderecoEmbarque && args.cidade_confirmada !== true) {
-    const outra = lugarDeOutraCidade(await lugaresNasCidades(pedido.enderecoEmbarque), String(ponto.code));
+  if (lugar.direcao === "volta" && lugar.endereco && args.cidade_confirmada !== true) {
+    const outra = lugarDeOutraCidade(await lugaresNasCidades(lugar.endereco), String(ponto.code));
     if (outra) {
       const junto = outra.junto ? ` (junto da ${outra.junto})` : "";
       return {
@@ -614,11 +806,11 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
     ]);
     const contra = lugaresContraOSentido(
       {
-        direction: pedido.direcao,
+        direction: lugar.direcao,
         route_point_code: String(ponto.code),
-        pickup_detail: pedido.enderecoEmbarque,
-        pickup_neighborhood: pedido.bairro,
-        dropoff_location: pedido.desembarque,
+        pickup_detail: lugar.endereco,
+        pickup_neighborhood: lugar.bairro,
+        dropoff_location: lugar.desembarque,
       },
       {
         bairros: (bairrosSl ?? []) as { neighborhood: string }[],
@@ -633,23 +825,80 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
       };
     }
   }
+  return null;
+}
+
+async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
+  const valido = validarPedidoDeReserva(args, ctx.hoje);
+  if (!valido.ok) return { ok: false, codigo: "PEDIDO_INCOMPLETO", problemas: valido.erros };
+  const pedido: PedidoValidado = valido.pedido;
+
+  const pontos = (await whatsappService.listRoutePoints(pedido.direcao)) ?? [];
+  let ponto = acharPonto(pontos, pedido.ponto);
+  // "Outros · Posto Carone": o posto voltou a ser ponto próprio, com o horário dele (issue #486)
+  const carone = pontos.find((p) => p.code === PONTO_POSTO_CARONE);
+  if (carone && pedido.direcao === "ida" && (!ponto || ponto.code === "outro") && ehPostoCarone(pedido.enderecoEmbarque)) {
+    ponto = carone;
+    pedido.enderecoEmbarque = null;
+  }
+  if (!ponto) return { ok: false, codigo: "PONTO_NAO_EXISTE", erro: "Ponto de embarque desconhecido.", pontos_validos: resumoDosPontos(pontos) };
+
+  const lugarErrado = await conferirLugares(
+    { direcao: pedido.direcao, bairro: pedido.bairro, endereco: pedido.enderecoEmbarque, desembarque: pedido.desembarque },
+    ponto,
+    args,
+  );
+  if (lugarErrado) return lugarErrado;
 
   // marcando para outra pessoa (issue #268): a reserva vai para o passageiro, não para quem conversa
   const telPassageiro = telefoneDoPassageiro(args.telefone_passageiro);
   const outro = !!telPassageiro && !variantesTelefone(ctx.telefone).includes(telPassageiro);
-  const cliente = outro ? await whatsappService.identifyCustomer(telPassageiro as string) : await clienteDaConversa(ctx);
-  const nome = cliente?.name ?? (outro ? String(args.nome_passageiro ?? "").trim() || null : pedido.nomeCliente);
-  if (!nome) return { ok: false, codigo: "FALTA_NOME", erro: "Pergunte o nome completo do passageiro antes de reservar." };
+  const cliente = outro ? await clienteAntesDe(telPassageiro as string, ctx.prova?.antesDe) : await clienteDaConversa(ctx);
+  // nome é complementar (dono, 23/11 — issue #504): o que o cliente escreveu, mesmo só o primeiro; sem
+  // nenhum, a reserva sai pelo telefone e o nome vem depois. Nunca o do perfil do WhatsApp.
+  const nome = cliente?.name || (outro ? String(args.nome_passageiro ?? "").trim() || null : pedido.nomeCliente) || "";
+  const complementar = [...(nome ? [] : ["nome"]), ...(pedido.desembarque ? [] : ["destino"])];
+  const faltaCompletar = complementar.length
+    ? {
+        falta_completar: complementar.map((c) =>
+          c === "nome"
+            ? "o nome do passageiro"
+            : pedido.direcao === "volta"
+              ? "onde ele desce em São Luís (em casa — o bairro —, Retorno, Rodoviária, BR, Posto Carone ou aeroporto) ou numa cidade do caminho"
+              : "a cidade onde ele desce (Pirapemas, Cantanhede ou cidade do caminho)"
+        ),
+        proximo_passo: "A reserva está feita. Conte isso ao cliente e, na mesma mensagem, peça o que falta em UMA pergunta. Não diga que a reserva depende disso.",
+      }
+    : {};
 
   const preco = await valorDoPedido(ponto, {
     bairro: pedido.bairro,
     endereco: pedido.enderecoEmbarque,
     desembarque: pedido.desembarque,
   });
-  if (!preco.ok) return { ok: false, ...preco.erro };
+  // sem valor na tabela a reserva sai assim mesmo, com o valor a confirmar (dono, 24/11 — issue #528)
+  if (!preco.ok && !semValorNaTabela(preco.erro)) return { ok: false, ...preco.erro };
+  const valorUnitario = preco.ok ? preco.preco : 0;
+  const valorFalta = !preco.ok || preco.incerto === true;
 
-  const disp = await whatsappService.checkAvailability(pedido.data, pedido.direcao);
-  if (disp.available != null && disp.available < pedido.quantidade) {
+  // na prova, as vagas como eram antes da conversa (a lotação de hoje conta reservas feitas depois)
+  const disp = await disponibilidade(pedido.data, pedido.direcao, ctx.prova);
+  // trecho curto: Pirapemas → Cantanhede não ocupa vaga; Matões e Miranda podem ir em pé no ônibus (issue #530)
+  const curto = trechoCurto(
+    { direction: pedido.direcao, route_point_code: String(ponto.code), pickup_detail: pedido.enderecoEmbarque, dropoff_location: pedido.desembarque },
+    disp.capacity == null ? null : Number(disp.capacity),
+  );
+  const semLugar = disp.available != null && disp.available < pedido.quantidade && !curto.extra;
+  if (semLugar && curto.emPe && !cabeEmPe(await foraDasVagas(disp.trip_id), pedido.quantidade)) curto.emPe = false;
+  if (semLugar && curto.emPe && args.em_pe !== true) {
+    return {
+      ok: false,
+      codigo: "SO_EM_PE",
+      erro: "Não há lugar sentado, mas nesse trecho dá para ir em pé no ônibus. Pergunte se ele aceita e, com o sim, chame de novo com em_pe=true; senão, ofereça outro dia ou a lista de espera.",
+    };
+  }
+  const vaiEmPe = semLugar && curto.emPe;
+  if (semLugar && !vaiEmPe) {
     return {
       ok: false,
       codigo: "SEM_VAGAS",
@@ -661,9 +910,7 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
 
   // o bot é isento da checagem de duplicidade do banco (é idempotente por mensagem),
   // então a checagem do cliente com ele mesmo é feita aqui
-  const existentes = outro
-    ? (cliente ? ((await whatsappService.listCustomerReservations(cliente.id)) ?? []) : [])
-    : await reservasDoCliente(ctx, true);
+  const existentes = outro ? await reservasDeUmCliente(cliente, ctx.prova, false) : await reservasDoCliente(ctx, true);
   const duplicada = existentes.find(
     (r) => r.trip?.trip_date === pedido.data && r.trip?.direction === pedido.direcao && ["confirmada", "pendente"].includes(r.status),
   );
@@ -685,7 +932,7 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
     const { data: cfg } = await supabaseAdmin.from("settings").select("value").eq("key", "intermediate_review").maybeSingle();
     const regra = regraDoTrecho(cfg?.value);
     const conferido = trechoPrecisaDeConfirmacao({
-      preco: preco.preco,
+      preco: valorUnitario,
       vagasDepois: disp.available == null ? null : disp.available - pedido.quantidade,
       ...regra,
     });
@@ -697,6 +944,43 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
   const areas = await whatsappService.listDropoffAreas(pedido.direcao).catch(() => []);
   const dropoffArea = areaDoDesembarque(pedido.desembarque, areas);
 
+  if (ctx.prova) {
+    const id = `prova-${ctx.prova.acoes.length + 1}`;
+    anotarNaProva(ctx, {
+      tipo: "criar",
+      id,
+      trip_date: pedido.data,
+      direction: pedido.direcao,
+      route_point_code: String(ponto.code),
+      route_point_name: ponto.name ?? null,
+      quantity: pedido.quantidade,
+      pickup_neighborhood: pedido.bairro,
+      pickup_detail: pedido.enderecoEmbarque,
+      dropoff_location: pedido.desembarque || null,
+      unit_price: valorFalta ? null : valorUnitario,
+      status: fora ? "pendente" : "confirmada",
+      turno: ctx.prova.turno,
+    });
+    ctx.escrita.criou = true;
+    ctx.reservasCache = undefined;
+    const pix = pedido.formaPagamento === "pix" ? await whatsappService.getPix() : null;
+    return {
+      ok: true,
+      situacao: fora ? "pendente (fora da área padrão; a equipe confirma e avisa)" : "confirmada",
+      data: pedido.data,
+      direcao: pedido.direcao,
+      ponto: ponto.name,
+      quantidade: pedido.quantidade,
+      ...(valorFalta
+        ? { valor: "a confirmar por um atendente: não diga valor" }
+        : { preco_por_passagem: valorUnitario, total: calcularTotal(valorUnitario, pedido.quantidade) }),
+      forma_pagamento: pedido.formaPagamento,
+      chave_pix: pix ? { chave: pix.key, titular: pix.name ?? null } : null,
+      lembrete: pix ? "Se pagar por Pix, o cliente envia o comprovante aqui mesmo." : null,
+      ...faltaCompletar,
+    };
+  }
+
   try {
     const r = await whatsappService.createReservation(ctx.conversationId, {
       tripDate: pedido.data,
@@ -705,14 +989,15 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
       customerPhone: outro ? telPassageiro : ctx.telefone,
       routePointCode: ponto.code,
       quantity: pedido.quantidade,
-      unitPrice: preco.preco,
+      unitPrice: valorUnitario,
       paymentMethod: pedido.formaPagamento,
       pickupNeighborhood: pedido.bairro,
       pickupDetail: pedido.enderecoEmbarque,
-      dropoffLocation: pedido.desembarque,
+      dropoffLocation: pedido.desembarque || null,
       dropoffArea,
       status: fora ? "pendente" : "confirmada",
       pendingReason: motivoPendente,
+      extraData: { origem: "agente", ...(complementar.length ? { complementar } : {}), ...(valorFalta ? { a_confirmar: ["valor"] } : {}), ...(vaiEmPe ? { fora_lotacao: true, em_pe: true } : {}) },
       waMessageId: `cw-${ctx.mensagemId}-agente`,
     });
     ctx.escrita.criou = true;
@@ -740,12 +1025,14 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
       direcao: pedido.direcao,
       ponto: ponto.name,
       quantidade: pedido.quantidade,
-      preco_por_passagem: preco.preco,
-      total: calcularTotal(preco.preco, pedido.quantidade),
+      ...(valorFalta
+        ? { valor: "a confirmar por um atendente: não diga valor" }
+        : { preco_por_passagem: valorUnitario, total: calcularTotal(valorUnitario, pedido.quantidade) }),
       forma_pagamento: pedido.formaPagamento,
       chave_pix: pix ? { chave: pix.key, titular: pix.name ?? null } : null,
       lembrete: pix ? "Se pagar por Pix, o cliente envia o comprovante aqui mesmo." : null,
       simulado: getBotContext()?.shadow === true,
+      ...faltaCompletar,
     };
   } catch (err) {
     if (err instanceof WhatsappServiceError && err.code === "RESERVATION_REJECTED") {
@@ -760,34 +1047,190 @@ async function acharReservaDoCliente(ctx: ContextoDoAgente, id: unknown): Promis
   return reservas.find((r) => r.id === String(id ?? "")) ?? null;
 }
 
-async function remarcarReserva(args: Linha, ctx: ContextoDoAgente) {
+/** Viagem que já passou não é alterada nem cancelada pelo atendente. */
+function viagemJaPassou(reserva: Linha, ctx: ContextoDoAgente): Linha | null {
+  const dia = String(reserva.trip?.trip_date ?? "");
+  return dia && dia < ctx.hoje
+    ? { ok: false, codigo: "VIAGEM_JA_PASSOU", erro: "Essa viagem já passou. Se o cliente quer outra, é uma reserva nova." }
+    : null;
+}
+
+async function alterarReserva(args: Linha, ctx: ContextoDoAgente) {
   if (args.cliente_confirmou !== true) return { ok: false, codigo: "FALTA_CONFIRMACAO", erro: "O cliente ainda não confirmou a mudança." };
   const reserva = await acharReservaDoCliente(ctx, args.reserva_id);
   if (!reserva) return { ok: false, codigo: "RESERVA_NAO_E_DESTE_CLIENTE", erro: "Reserva não encontrada entre as reservas ativas deste cliente." };
-  const novaData = String(args.nova_data ?? "").trim();
-  const novoPonto = String(args.novo_ponto ?? "").trim();
-  const novoDesembarque = String(args.novo_desembarque ?? "").trim();
-  if (!novaData && !novoPonto && !novoDesembarque) return { ok: false, erro: "Diga o que mudar: nova_data, novo_ponto ou novo_desembarque." };
-  if (novaData && (!/^\d{4}-\d{2}-\d{2}$/.test(novaData) || novaData < ctx.hoje)) return { ok: false, erro: "nova_data inválida ou já passou" };
+  const passou = viagemJaPassou(reserva, ctx);
+  if (passou) return passou;
+  if (reserva.type && reserva.type !== "passagem") {
+    return { ok: false, codigo: "NAO_E_PASSAGEM", erro: "Encomenda ou frete só a equipe muda: use chamar_atendente com o que o cliente quer." };
+  }
 
-  try {
-    if (novaData || novoPonto) {
-      const direcao = reserva.trip?.direction;
-      const pontos = (await whatsappService.listRoutePoints(direcao)) ?? [];
-      const ponto = novoPonto ? acharPonto(pontos, novoPonto) : acharPonto(pontos, reserva.route_point?.code);
-      if (!ponto) return { ok: false, codigo: "PONTO_NAO_EXISTE", erro: "Ponto de embarque desconhecido.", pontos_validos: resumoDosPontos(pontos) };
-      await whatsappService.moveReservation(ctx.conversationId, reserva.id, {
-        tripDate: novaData || reserva.trip?.trip_date,
-        direction: direcao,
-        routePointCode: ponto.code,
-      });
+  const direcaoAtual = (reserva.trip?.direction === "volta" ? "volta" : "ida") as "ida" | "volta";
+  const direcaoNova = (["ida", "volta"].includes(String(args.nova_direcao)) ? args.nova_direcao : direcaoAtual) as "ida" | "volta";
+  const pontosAntigos = (await whatsappService.listRoutePoints(direcaoAtual)) ?? [];
+  const pontos = direcaoNova === direcaoAtual ? pontosAntigos : ((await whatsappService.listRoutePoints(direcaoNova)) ?? []);
+  // "Outros · Posto Carone" é ponto próprio, com o horário dele (issue #486)
+  const pedido = { ...args };
+  const pedidoPonto = pedido.novo_ponto ? acharPonto(pontos, String(pedido.novo_ponto)) : null;
+  if (
+    direcaoNova === "ida" && pedidoPonto?.code === "outro" && ehPostoCarone(String(pedido.novo_endereco ?? "")) &&
+    pontos.some((p) => p.code === PONTO_POSTO_CARONE)
+  ) {
+    pedido.novo_ponto = PONTO_POSTO_CARONE;
+    pedido.novo_endereco = "";
+  }
+  const atual: ReservaAtual = {
+    data: String(reserva.trip?.trip_date ?? ""),
+    direcao: direcaoAtual,
+    ponto: String(reserva.route_point?.code ?? ""),
+    bairro: reserva.pickup_neighborhood ?? null,
+    endereco: reserva.pickup_detail ?? null,
+    desembarque: reserva.dropoff_location ?? null,
+    quantidade: Number(reserva.quantity ?? 1),
+    pagamento: reserva.payment_method ?? null,
+  };
+  const montada = montarAlteracao(atual, pedido, ctx.hoje, (nome) => {
+    const p = acharPonto(pontos, nome);
+    return p ? String(p.code) : null;
+  });
+  if (!montada.ok) {
+    return montada.codigo === "PONTO_NAO_EXISTE"
+      ? { ok: false, codigo: montada.codigo, erro: montada.erro, pontos_validos: resumoDosPontos(pontos) }
+      : { ok: false, codigo: montada.codigo, erro: montada.erro };
+  }
+  const a = montada.alteracao;
+  const ponto = acharPonto(pontos, a.ponto);
+  if (!ponto) return { ok: false, codigo: "PONTO_NAO_EXISTE", erro: "Ponto de embarque desconhecido.", pontos_validos: resumoDosPontos(pontos) };
+
+  if (a.mudou.ponto || a.mudou.embarque || a.mudou.desembarque) {
+    const lugarErrado = await conferirLugares(a, ponto, args);
+    if (lugarErrado) return lugarErrado;
+  }
+
+  const emEspera = reserva.status === "espera";
+  if (a.mudou.viagem) {
+    const outra = (await reservasDoCliente(ctx)).find(
+      (r) => r.id !== reserva.id && r.trip?.trip_date === a.data && r.trip?.direction === a.direcao && ["confirmada", "pendente"].includes(r.status),
+    );
+    if (outra) {
+      return {
+        ok: false,
+        codigo: "JA_TEM_RESERVA",
+        erro: "O cliente já tem outra reserva ativa nessa viagem. Mostre as duas e pergunte o que ele prefere.",
+        reserva_existente: { reserva_id: outra.id, quantidade: outra.quantity, status: outra.status, ponto: outra.route_point?.name ?? null },
+      };
     }
-    if (novoDesembarque) await whatsappService.setDropoffLocation(ctx.conversationId, reserva.id, novoDesembarque);
+  }
+  const precisa = lugaresAMais(atual, a);
+  if (precisa > 0 && !emEspera && reserva.extra_data?.fora_lotacao !== true) {
+    const disp = await disponibilidade(a.data, a.direcao, ctx.prova);
+    const curto = trechoCurto(
+      { direction: a.direcao, route_point_code: a.ponto, pickup_detail: a.endereco, dropoff_location: a.desembarque },
+      disp.capacity == null ? null : Number(disp.capacity),
+    );
+    if (!curto.extra && disp.available != null && disp.available < precisa) {
+      return {
+        ok: false,
+        codigo: "SEM_VAGAS",
+        erro: "Não há vagas para essa mudança. A reserva continua como estava: diga isso ao cliente.",
+        vagas_disponiveis: Math.max(0, disp.available),
+        sugestao: "Ofereça outro dia ou a lista de espera.",
+      };
+    }
+  }
+
+  // valor: só muda quando muda o lugar, e só se o valor de agora veio da tabela (o que a equipe combinou fica)
+  const valor: { novo?: number; aConfirmar?: boolean } = {};
+  if (mudaOValor(a)) {
+    const preco = await valorDoPedido(ponto, { bairro: a.bairro, endereco: a.endereco, desembarque: a.desembarque ?? "" });
+    if (!preco.ok && !semValorNaTabela(preco.erro)) return { ok: false, ...preco.erro };
+    const pontoAntigo = acharPonto(pontosAntigos, atual.ponto);
+    const antes = pontoAntigo
+      ? await valorDoPedido(pontoAntigo, { bairro: atual.bairro, endereco: atual.endereco, desembarque: atual.desembarque ?? "" })
+      : null;
+    const gravado = Number(reserva.unit_price ?? 0);
+    const daTabela = gravado <= 0 || (antes?.ok === true && antes.preco === gravado);
+    if (daTabela) {
+      valor.aConfirmar = !preco.ok || preco.incerto === true;
+      if (preco.ok && preco.incerto !== true) valor.novo = preco.preco;
+      else if (!preco.ok) valor.novo = 0;
+    }
+  }
+
+  const mudancas = Object.entries(a.mudou).filter(([, v]) => v).map(([k]) => k);
+  const comoFicou = {
+    data: a.data,
+    direcao: a.direcao,
+    ponto: ponto.name,
+    ...(a.bairro ? { bairro: a.bairro } : {}),
+    ...(a.endereco ? { endereco: a.endereco } : {}),
+    desembarque: a.desembarque ?? "(não informado)",
+    quantidade: a.quantidade,
+    ...(valor.aConfirmar ? { valor: "a confirmar por um atendente: não diga valor" } : {}),
+    ...(valor.novo ? { preco_por_passagem: valor.novo, total: calcularTotal(valor.novo, a.quantidade) } : {}),
+  };
+
+  if (ctx.prova) {
+    const daProva = ctx.prova.acoes.find((x) => x.tipo === "criar" && x.id === reserva.id);
+    if (daProva && daProva.tipo === "criar") {
+      daProva.trip_date = a.data;
+      daProva.direction = a.direcao;
+      daProva.route_point_code = a.ponto;
+      daProva.route_point_name = ponto.name ?? null;
+      daProva.pickup_neighborhood = a.bairro;
+      daProva.pickup_detail = a.endereco;
+      daProva.dropoff_location = a.desembarque;
+      daProva.quantity = a.quantidade;
+      if (valor.novo != null) daProva.unit_price = valor.novo || null;
+    }
+    anotarNaProva(ctx, { tipo: "remarcar", reserva_id: reserva.id, da_prova: !!daProva, detalhe: { mudancas, ...comoFicou }, turno: ctx.prova.turno });
     ctx.escrita.alterou = true;
     ctx.reservasCache = undefined;
-    return { ok: true, remarcada: true, simulado: getBotContext()?.shadow === true };
+    return { ok: true, alterada: true, mudou: mudancas, como_ficou: comoFicou };
+  }
+
+  const areas = await whatsappService.listDropoffAreas(a.direcao).catch(() => []);
+  const detalhes = detalhesDaAlteracao(a, areaDoDesembarque(a.desembarque ?? "", areas) ?? null);
+  if (valor.novo != null) detalhes.unit_price = valor.novo;
+  const pendentes = ((reserva.extra_data?.a_confirmar ?? []) as string[]).filter((x) => x !== "valor");
+  try {
+    await whatsappService.alterarReserva(ctx.conversationId, reserva.id, {
+      detalhes,
+      mover: a.mudou.viagem || a.mudou.ponto ? { trip_date: a.data, direction: a.direcao, route_point_code: a.ponto } : null,
+      quantidade: a.mudou.quantidade ? a.quantidade : null,
+      extra: valor.aConfirmar == null ? null : { a_confirmar: valor.aConfirmar ? [...pendentes, "valor"] : pendentes },
+      resumo: mudancas,
+    });
+    ctx.escrita.alterou = true;
+    ctx.reservasCache = undefined;
+    if (a.mudou.nome && a.nome) {
+      const cliente = await clienteDaConversa(ctx);
+      if (cliente) {
+        await whatsappService
+          .completarNomeDoCliente(reserva.id, cliente.id, a.nome)
+          .catch((e) => console.error("Falha ao mudar o nome do cliente:", String(e).slice(0, 200)));
+      }
+    }
+    const pagos = a.mudou.quantidade || valor.novo != null
+      ? ((await whatsappService.checkPaymentStatus(reserva.id).catch(() => [])) ?? []).some((p: Linha) => p.status === "pago")
+      : false;
+    return {
+      ok: true,
+      alterada: true,
+      mudou: mudancas,
+      como_ficou: comoFicou,
+      ...(pagos ? { aviso: "Essa reserva já estava paga e a quantidade ou o lugar mudou: use avisar_equipe para conferir a diferença." } : {}),
+      simulado: getBotContext()?.shadow === true,
+    };
   } catch (err) {
-    if (err instanceof WhatsappServiceError && err.code === "MOVE_REJECTED") return { ok: false, codigo: "SEM_VAGA_NO_DESTINO", erro: err.message };
+    if (err instanceof WhatsappServiceError && err.code === "QUANTITY_REJECTED") {
+      ctx.escrita.alterou = true;
+      ctx.reservasCache = undefined;
+      return { ok: false, codigo: "QUANTIDADE_RECUSADA", erro: `A viagem foi mudada, mas a quantidade não: ${err.message} Conte as duas coisas ao cliente.`, como_ficou: { ...comoFicou, quantidade: atual.quantidade } };
+    }
+    if (err instanceof WhatsappServiceError && err.code === "MOVE_REJECTED") {
+      return { ok: false, codigo: "RECUSADA_PELO_SISTEMA", erro: `${err.message} A reserva continua como estava: diga isso ao cliente.` };
+    }
     throw err;
   }
 }
@@ -796,6 +1239,16 @@ async function cancelarReserva(args: Linha, ctx: ContextoDoAgente) {
   if (args.cliente_confirmou !== true) return { ok: false, codigo: "FALTA_CONFIRMACAO", erro: "O cliente ainda não confirmou o cancelamento." };
   const reserva = await acharReservaDoCliente(ctx, args.reserva_id);
   if (!reserva) return { ok: false, codigo: "RESERVA_NAO_E_DESTE_CLIENTE", erro: "Reserva não encontrada entre as reservas ativas deste cliente." };
+  const passou = viagemJaPassou(reserva, ctx);
+  if (passou) return passou;
+  if (ctx.prova) {
+    const daProva = ctx.prova.acoes.find((a) => a.tipo === "criar" && a.id === reserva.id);
+    if (daProva && daProva.tipo === "criar") daProva.cancelada = true;
+    anotarNaProva(ctx, { tipo: "cancelar", reserva_id: reserva.id, da_prova: !!daProva, turno: ctx.prova.turno });
+    ctx.escrita.cancelou = true;
+    ctx.reservasCache = undefined;
+    return { ok: true, cancelada: true };
+  }
   await whatsappService.cancelReservation(ctx.conversationId, reserva.id);
   ctx.escrita.cancelou = true;
   ctx.reservasCache = undefined;
@@ -810,8 +1263,13 @@ async function entrarNaListaDeEspera(args: Linha, ctx: ContextoDoAgente) {
   if (direcao !== "ida" && direcao !== "volta") return { ok: false, erro: "direcao deve ser ida ou volta" };
   if (!Number.isInteger(quantidade) || quantidade < 1) return { ok: false, erro: "quantidade inválida" };
   const cliente = await clienteDaConversa(ctx);
-  const nome = cliente?.name ?? String(args.nome_cliente ?? "").trim();
-  if (!nome) return { ok: false, codigo: "FALTA_NOME", erro: "Cliente novo: pergunte o nome completo." };
+  // nome é complementar (issue #504): a espera vale pelo telefone
+  const nome = cliente?.name || String(args.nome_cliente ?? "").trim() || "";
+  if (ctx.prova) {
+    anotarNaProva(ctx, { tipo: "espera", trip_date: data, direction: direcao, quantity: quantidade, turno: ctx.prova.turno });
+    ctx.escrita.esperou = true;
+    return { ok: true, na_lista_de_espera: true };
+  }
   await whatsappService.createReservation(ctx.conversationId, {
     tripDate: data,
     direction: direcao,
@@ -833,7 +1291,7 @@ export async function executarFerramenta(nome: string, args: Linha, ctx: Context
   try {
     switch (nome) {
       case "consultar_viagem":
-        return await consultarViagem(args);
+        return await consultarViagem(args, ctx);
       case "andamento_da_viagem":
         return await andamentoDaViagem(args, ctx);
       case "listar_pontos_e_precos":
@@ -848,16 +1306,25 @@ export async function executarFerramenta(nome: string, args: Linha, ctx: Context
         return await ondeFica(args);
       case "criar_reserva":
         return await criarReserva(args, ctx);
-      case "remarcar_reserva":
-        return await remarcarReserva(args, ctx);
+      case "alterar_reserva":
+        return await alterarReserva(args, ctx);
       case "cancelar_reserva":
         return await cancelarReserva(args, ctx);
       case "entrar_na_lista_de_espera":
         return await entrarNaListaDeEspera(args, ctx);
       case "avisar_equipe":
+        if (ctx.prova) {
+          anotarNaProva(ctx, { tipo: "avisar_equipe", texto: `${String(args.assunto ?? "").trim()}: ${String(args.detalhe ?? "").trim()}`.slice(0, 500), turno: ctx.prova.turno });
+          return { ok: true, equipe_avisada: true };
+        }
         await whatsappService.avisarEquipe(ctx.conversationId, `${String(args.assunto ?? "").trim()}: ${String(args.detalhe ?? "").trim()}`);
         return { ok: true, equipe_avisada: true };
       case "chamar_atendente":
+        if (ctx.prova) {
+          anotarNaProva(ctx, { tipo: "chamar_atendente", texto: `${String(args.motivo ?? "").trim()} — ${String(args.resumo_para_equipe ?? "").trim()}`.slice(0, 500), turno: ctx.prova.turno });
+          ctx.transferiu = true;
+          return { ok: true, transferido: true, proximo_passo: "Avise o cliente, em uma frase, que a equipe vai assumir." };
+        }
         await whatsappService.transferToHuman(
           ctx.conversationId,
           `${String(args.motivo ?? "").trim()} — ${String(args.resumo_para_equipe ?? "").trim()}`.slice(0, 900),
