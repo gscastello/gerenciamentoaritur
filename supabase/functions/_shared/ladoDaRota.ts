@@ -9,7 +9,7 @@
 // Embarque/desembarque que não combinam com o sentido nunca são lançados calados.
 
 import { normalizarTexto, povoadoDoCaminho, semLogradouros } from "./grafia.ts";
-import { ORDEM_DA_IDA, sentidoDoTrecho } from "./pedidoDoCliente.ts";
+import { ORDEM_DA_IDA, pontoEscrito, sentidoDoTrecho } from "./pedidoDoCliente.ts";
 
 export type Lado = "sao_luis" | "interior";
 type Parada = (typeof ORDEM_DA_IDA)[number];
@@ -115,7 +115,7 @@ export function lugaresContraOSentido(
     ladoDoDesembarque?: Lado | null;
   } = {},
 ): string | null {
-  if ((r.type ?? "passagem") === "encomenda") return null;
+  // encomenda segue a mesma regra (issue #545): na Volta coleta no interior e entrega em São Luís; na Ida, o inverso
   // Para TRAVAR só valem sinais fortes (Retorno, aeroporto, BR, "São Luís", nome da cidade): nome de
   // bairro de São Luís também existe no interior ("Bairro São Francisco", em Pirapemas) — issue #426
   const fortes = { locaisDeOutros: ctx.locaisDeOutros };
@@ -154,6 +154,36 @@ export function lugaresContraOSentido(
     return null;
   }
   return null;
+}
+
+// rua/travessa/avenida/quadra… com número, bloco ou apartamento: endereço de casa
+const RE_CASA = / (?:rua|r|travessa|trav|tv|avenida|av|quadra|qd|conjunto|cj|residencial|condominio) (?:[a-z0-9]+ ){0,6}?(?:\d+|bloco|bl|apto?|apartamento) /;
+const RE_FALA_DE_DESCER = / (desco|desce|descer|deixa|deixar|deixe|desembarc\w*|destino|fico|ficar) /;
+
+/**
+ * Ida com ponto Rodoviária/Retorno (issue #545): o cliente escreveu um endereço de casa em São Luís (rua +
+ * número/bloco/ap) e não disse o ponto → barra. "Retorno do Maracanã" (local de Outros, na BR) não é o ponto
+ * Retorno → barra. Devolve o motivo ou null.
+ */
+export function pontoFixoContraOEndereco(
+  r: { direction: string; route_point_code?: string | null },
+  textosDoCliente: string[],
+  locaisDeOutros: string[],
+): string | null {
+  const ponto = String(r.route_point_code ?? "");
+  if (r.direction !== "ida" || (ponto !== "rodoviaria" && ponto !== "retorno")) return null;
+  const ns = textosDoCliente.map((t) => ` ${normalizarTexto(t)} `);
+  if (ponto === "retorno") {
+    const local = locaisDeOutros.find((l) => {
+      const n = normalizarTexto(l);
+      return n.length >= 3 && ns.some((t) => new RegExp(` retorno (?:d[aeo] |no |na |em )?${n} `).test(t));
+    });
+    if (local) return `"retorno ${local}" é o local da BR (Outros), não o ponto Retorno`;
+  }
+  if (pontoEscrito(textosDoCliente, [ponto]) === ponto) return null;
+  // o endereço do interior (ou de onde desce) é o desembarque da Ida, não conta
+  const casa = textosDoCliente.find((t, i) => RE_CASA.test(ns[i]) && !RE_FALA_DE_DESCER.test(ns[i]) && !paradasNoTexto(t).size);
+  return casa ? `o cliente escreveu o endereço de casa ("${casa.slice(0, 80)}") e a reserva ficou no ponto ${ponto}` : null;
 }
 
 /** A linha de raciocínio, para os prompts (leitor, atendente, revisor, Assistente). */
