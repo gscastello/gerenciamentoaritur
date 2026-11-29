@@ -39,12 +39,18 @@ Leia a conversa de cada um (`bot_observations`) e separe: **erro do bot**, mudan
 - Reserva que ainda vai viajar e está errada: corrija **primeiro** (skill `agendar`) e diga ao dono.
 - Causa comum a vários casos = uma regra em código. Não mude as instruções do leitor do Agendado; lembre que
   `dropoff_areas`, `route_points` e bairros entram no texto dele.
-- Todo erro de leitura vira caso em `bot_casos` e teste no módulo puro. Uma Issue e um PR por lote (`Closes #N`).
+- Cada correção de leitura vira caso em `bot_casos` com `verificado = true` e o esperado CERTO (não o estado da
+  reserva: o caso automático das 03:00 copia o erro que ninguém consertou), pela RPC de `database/142`:
+  `select rpc_caso_da_correcao('<id da correção>', '[{"trip_date":"AAAA-MM-DD","direction":"ida|volta",
+  "route_point_code":"<code>","quantity":1,"type":"passagem","pickup_neighborhood":null,"pickup_detail":"<embarque, com a
+  cidade>","dropoff_location":"<desembarque, com a cidade>"}]'::jsonb);` (`[]` = não lançar nada; marca achada pela
+  reserva ou pelo telefone, ou passe `p_mensagem_id`). E teste no módulo puro. Uma Issue e um PR por lote (`Closes #N`).
 
 ## 3. Avaliar e publicar
 
 Siga `docs/regras/bot.md` e a memória `avaliacao-pesa-no-banco`: **uma** rodada completa por lote, só à noite (22h–5h) e
-devagar (~4 casos por minuto). Sem erro novo, publique de um commit que tenha tudo o que já está no ar.
+devagar (~4 casos por minuto). Só os casos verificados provam ("feitos = ativos" e "sem erro novo"
+sobre eles); os não verificados saem à parte, "a conferir". Sem erro novo, publique de um commit que tenha tudo o que já está no ar.
 
 ## 4. Fechar a fila
 
