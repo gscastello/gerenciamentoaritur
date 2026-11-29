@@ -425,6 +425,10 @@ Deno.test("#490 desistência: cancela sozinho só quando é claro; qualquer dúv
   for (const t of ["Pode cancelar, não conseguirei ir", "Olá\nBoa noite\nPreciso cancelar a passagem", "Eu não vou mais amanhã não viu", "Gostaria de cancelar minha reserva de passagem, não vou poder ir amanhã", "Boa noite, não vou poder ir amanhã mais não, minha filha não ta bem!", "Eu não vou mais", "Cancela"]) {
     assertEquals(cancela({ texto: t, em: "2026-11-22T20:00:00.000Z" }), ["r1"], t);
   }
+  // "despachar" o agendamento/a passagem também é desistir
+  for (const t of ["Pode despachar o agendamento", "Bom dia, pode despachar a passagem, não vou mais"]) {
+    assertEquals(cancela({ texto: t, em: "2026-11-22T20:00:00.000Z" }), ["r1"], t);
+  }
   vira({ texto: "boa noite, tem como desmarcar" }, "pergunta");
   vira({ texto: "Desculpa aí a menina que ia comigo não vai mais" }, "outra pessoa");
   vira({ texto: "Minha mãe não vai mais" }, "outra pessoa");
