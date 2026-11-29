@@ -435,6 +435,9 @@ Deno.test("#490 desistência: cancela sozinho só quando é claro; qualquer dúv
   assertEquals(cancela({ texto: "Não vou mais amanhã", em: "2026-11-23T02:52:00.000Z" }), ["r1"]);
   // "Atualizado ☑️" da equipe: certeza média basta
   assertEquals(cancela({ certeza: "media", equipe: true }), ["r1"]);
+  // mesmo com a marca da equipe, a frase tem de apontar esta reserva
+  vira({ equipe: true, texto: "Não vou mais na ida" }, "não aponta só para esta reserva");
+  vira({ equipe: true, reservas: duas, texto: "Não vou mais" }, "não aponta só para esta reserva");
   assertEquals(
     mensagemDeCancelamento([reserva()], { hoje: "2026-11-22", nome: "Maria Souza" }),
     "Maria, cancelei a passagem da Volta de amanhã (23/11), como você pediu. Se foi engano ou quiser remarcar, é só responder aqui.",
@@ -512,6 +515,43 @@ Deno.test("#548 desistência: frases reais que faltavam cancelam; encomenda, ter
   const s = decide([{ texto: "Posso cancelar?" }, { texto: "obrigado" }], { evidencia: "Posso cancelar?" });
   assertEquals(s.cancelar, []);
   assertStringIncludes(s.pendencias[0], "pergunta");
+  // "não dá pra ir" com complemento é outro pedido, não desistência; terceiro pelo nome, condição, incerteza e data distante
+  for (const t of [
+    "Não dá pra ir cedo",
+    "Não dá pra ir mais cedo",
+    "Não dá pra ir às 5, pode ser às 14h",
+    "Não consigo ir no primeiro carro",
+    "Não consigo ir no ponto, me busca em casa",
+    "Não dá pra ir lá no posto",
+    "Não dá pra ir pra rodoviária",
+    "Não consigo ir sozinha, vou com minha filha",
+    "Não tem como eu ir pra casa buscar a bolsa",
+    "A Maria não vai mais",
+    "Se chover não vou mais",
+    "Acho que não vou poder ir",
+    "Talvez eu cancele",
+    "Pode ser que eu não vá, cancela se eu não avisar",
+    "Mês que vem não vou poder ir",
+    "Semana que vem não dá pra ir",
+  ]) assertEquals(cancela(t), [], t);
+  // o cliente falou depois da desistência (além de "ok"/"obrigado"): não cancela, nem pela segunda tentativa
+  for (const depois of [
+    "pensando bem vou",
+    "consegui, vou",
+    "deu certo, vou viajar",
+    "pode manter minha vaga",
+    "deixa minha vaga",
+    "mantém a reserva",
+    "vou viajar sim",
+    "me espera que eu vou",
+    "esquece o que eu falei",
+  ]) {
+    assertEquals(decide([{ texto: "Não vou mais" }, { texto: depois }]).cancelar, [], depois);
+    assertEquals(decide([{ texto: "Posso cancelar?" }, { texto: "Não vou mais" }, { texto: depois }], { evidencia: "Posso cancelar?" }).cancelar, [], depois);
+  }
+  for (const depois of ["ok", "Obrigada", "ta bom obrigado", "👍"]) {
+    assertEquals(decide([{ texto: "Não vou mais" }, { texto: depois }]).cancelar.length, 1, depois);
+  }
   // a fala de antes da reserva não serve de reserva
   const t = decide([{ texto: "Posso cancelar?" }, { texto: "Não vou mais", em: "2026-11-20T10:00:00.000Z" }], { evidencia: "Posso cancelar?" });
   assertEquals(t.cancelar, []);
