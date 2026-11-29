@@ -8,6 +8,7 @@
 // lotado, ou o cliente disse que era só consulta / desistiu? Então não é pedido vivo.
 
 import { ehMarcaDeAgendado, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
+import { variantesTelefone } from "./telefone.ts";
 
 /** Viagem lida pela simulação (formato de `simularAgendado().planejadas`). */
 export type ViagemLida = {
@@ -43,6 +44,26 @@ export function pedidosSemReserva(
     out.push({ data, direcao, quantidade: Math.max(1, Number(p.quantity ?? 1) || 1), tipo: p.type === "encomenda" ? "encomenda" : "passagem" });
   }
   return out;
+}
+
+/** Reserva já lançada (de `reservations`, com o telefone do cliente). */
+export type ReservaExistente = { telefone: string | null; data: string; direcao: string; status: string };
+
+/**
+ * Tira os pedidos que já têm reserva não cancelada do MESMO telefone (com ou sem o nono dígito) para o
+ * mesmo dia e sentido: lançada por outra conversa ou pela equipe, não é pedido sem reserva.
+ */
+export function semReservaDoMesmoTelefone(
+  pedidos: PedidoSemReserva[],
+  reservas: ReservaExistente[],
+  telefone: string | null | undefined,
+): PedidoSemReserva[] {
+  const formas = new Set(variantesTelefone(telefone).filter(Boolean));
+  if (!formas.size) return pedidos;
+  const dele = (reservas ?? []).filter(
+    (r) => r.status !== "cancelada" && variantesTelefone(r.telefone).some((v) => formas.has(v)),
+  );
+  return pedidos.filter((p) => !dele.some((r) => r.data === p.data && r.direcao === p.direcao));
 }
 
 const norm = (t: string) =>

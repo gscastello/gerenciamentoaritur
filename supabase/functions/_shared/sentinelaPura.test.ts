@@ -1,6 +1,6 @@
 import { assertEquals, assertStringIncludes } from "jsr:@std/assert";
 import { ehMarcaDeAgendado } from "./rascunhoPuro.ts";
-import { notaDaSentinela, pedidoEncerrado, pedidosSemReserva, resumoDosPedidos } from "./sentinelaPura.ts";
+import { notaDaSentinela, pedidoEncerrado, pedidosSemReserva, resumoDosPedidos, semReservaDoMesmoTelefone } from "./sentinelaPura.ts";
 
 // Issue #461: sentinela de pedido sem reserva (dados fictícios). 18/11/2026 é quarta.
 
@@ -104,4 +104,27 @@ Deno.test("#482 pedido novo depois do 'lotado' não é pedido encerrado", () => 
   assertEquals(pedidoEncerrado(falas), null);
   // o lotado depois do pedido continua encerrando
   assertEquals(pedidoEncerrado(falas.slice(0, 2)), "a equipe disse que não há vaga");
+});
+
+Deno.test("sentinela: pedido que já tem reserva do mesmo telefone (com ou sem o nono dígito) não vira pendência", () => {
+  const pedidos = [
+    { data: "2026-12-01", direcao: "ida" as const, quantidade: 1, tipo: "passagem" },
+    { data: "2026-12-02", direcao: "volta" as const, quantidade: 1, tipo: "passagem" },
+  ];
+  const reservas = [
+    // mesmo celular sem o 9 e com o 55: a Ida do dia 1 já está lançada
+    { telefone: "559881234567", data: "2026-12-01", direcao: "ida", status: "confirmada" },
+    // Volta do dia 2 cancelada: continua sem reserva
+    { telefone: "98981234567", data: "2026-12-02", direcao: "volta", status: "cancelada" },
+    // outro telefone, mesmo dia e sentido: não conta
+    { telefone: "98990000000", data: "2026-12-02", direcao: "volta", status: "confirmada" },
+  ];
+  assertEquals(semReservaDoMesmoTelefone(pedidos, reservas, "+5598981234567"), [pedidos[1]]);
+  // outro sentido no mesmo dia não cobre o pedido
+  assertEquals(
+    semReservaDoMesmoTelefone(pedidos, [{ telefone: "98981234567", data: "2026-12-01", direcao: "volta", status: "pendente" }], "98981234567"),
+    pedidos,
+  );
+  // sem telefone, não tira nada
+  assertEquals(semReservaDoMesmoTelefone(pedidos, reservas, null), pedidos);
 });
