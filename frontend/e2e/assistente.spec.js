@@ -72,6 +72,55 @@ test("Assistente: propõe a reserva e só grava depois do Confirmar", async ({ p
   expect(gravou[0].acao.id).toBe("acao-1");
 });
 
+test("Assistente: viagem lotada oferece lançar como extra, com confirmação (#547)", async ({
+  page,
+}) => {
+  await mockSupabase(page, { role: "admin" });
+  const execucoes = [];
+  await page.route("**/functions/v1/assistente", async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.modo === "executar") {
+      execucoes.push(body.acao);
+      const extra = body.acao.fora_lotacao === true;
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(
+          extra
+            ? { success: true, message: "Reserva lançada na Agenda como extra." }
+            : {
+                success: false,
+                message: "CAPACIDADE_EXCEDIDA: viagem x já tem 15 de 15 lugares ocupados",
+              },
+        ),
+      });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        success: true,
+        texto: "Preparei a reserva.",
+        acoes: [{ id: "acao-lotada", tipo: "criar", descricao: "Volta 11/11 · Zequinha" }],
+      }),
+    });
+  });
+
+  await abrirAssistente(page);
+  await page.getByLabel("Pedido para o assistente").fill("agende o Zequinha");
+  await page.getByRole("button", { name: "Enviar" }).click();
+  await page.getByRole("button", { name: "Confirmar" }).click();
+  await expect(page.getByText(/15 de 15 lugares/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Lançar como extra" }).click();
+  expect(execucoes).toHaveLength(1); // o primeiro toque só pergunta
+  await page.getByRole("button", { name: "Sim, lançar como extra" }).click();
+  await expect(page.getByText("Reserva lançada na Agenda como extra.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Lançar como extra" })).toHaveCount(0);
+  expect(execucoes).toHaveLength(2);
+  expect(execucoes[1]).toMatchObject({ id: "acao-lotada", fora_lotacao: true });
+});
+
 test("Assistente: erro do servidor aparece e Descartar não grava", async ({ page }) => {
   await mockSupabase(page, { role: "atendente" });
   let chamadas = 0;

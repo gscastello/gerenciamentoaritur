@@ -97,10 +97,16 @@ export function useAssistente() {
   }, []);
 
   const confirmar = useCallback(
-    async (acao) => {
-      mudarAcao(acao.id, { estado: "gravando", resultado: null });
+    async (acao, { comoExtra = false } = {}) => {
+      // extra (#547): a viagem lotou; lança fora da lotação e a marca fica no cartão
+      const gravar = comoExtra ? { ...acao, fora_lotacao: true } : acao;
+      mudarAcao(acao.id, {
+        estado: "gravando",
+        resultado: null,
+        fora_lotacao: gravar.fora_lotacao,
+      });
       try {
-        const resultado = await assistenteService.executar(acao);
+        const resultado = await assistenteService.executar(gravar);
         mudarAcao(acao.id, { estado: "feita", resultado });
       } catch (err) {
         mudarAcao(acao.id, {
