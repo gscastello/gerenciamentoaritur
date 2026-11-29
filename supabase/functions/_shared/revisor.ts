@@ -27,6 +27,7 @@ import {
   instrucoesDoRevisor,
   mensagemDeCancelamento,
   type MudancaAuditada,
+  observacaoDeReservaIndevida,
   pendenciaDeDiaOuSentido,
   precoRevisado,
   type ReservaRevisada,
@@ -551,8 +552,12 @@ export async function revisarCliente(
       for (const a of decisao.pendencias) {
         pendenciasTexto.push(`${a.campo}: está "${a.valor_atual ?? "—"}", parece "${a.valor_correto ?? "—"}" (${a.certeza}) — "${a.evidencia}". ${a.explicacao}`);
       }
-      if (observacoes) pendenciasTexto.push(`Observação do revisor: ${observacoes}`);
-      urgente = pendenciaDeDiaOuSentido(decisao.pendencias, ativas, hoje);
+      // reserva do bot que o revisor acha indevida, com o trecho da conversa: faixa vermelha, nunca cancela sozinho (#548)
+      const indevida = observacaoDeReservaIndevida(observacoes, restantes, conversa.prova);
+      if (observacoes) {
+        pendenciasTexto.push(`${indevida ? "Reserva do bot que parece indevida — confira com o cliente" : "Observação do revisor"}: ${observacoes}`);
+      }
+      urgente = pendenciaDeDiaOuSentido(decisao.pendencias, ativas, hoje) || indevida;
     }
 
     // 3) preço pela tabela, com os dados já corrigidos
