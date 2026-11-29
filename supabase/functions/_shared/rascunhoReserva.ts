@@ -88,6 +88,7 @@ import {
   bairroTemProva,
   bairroForaDoNomeComposto,
   A_CONFIRMAR,
+  nomePareceEndereco,
 } from "./rascunhoPuro.ts";
 import { horarioDoEmbarque, mensagemDeConfirmacao, type ReservaParaConfirmar } from "./confirmacaoAoCliente.ts";
 import { aplicarDadosDaMarca, dadosDaMarca } from "./marcaDaEquipe.ts";
@@ -122,13 +123,18 @@ import {
   diasSoPerguntados,
   passagemSemProvaDeEncomenda,
   umPassageiroSo,
+  buscaNoDesembarqueDaVolta,
+  rotuloContraALeitura,
+  umaReservaPorPassageiro,
+  sentidoConfirmado,
+  diaSoDeCompromisso,
 } from "./pedidoDoCliente.ts";
 import { normalizarTexto, semLogradouros } from "./grafia.ts";
 import { embarqueNoCaminhoDe } from "./embarqueNoCaminho.ts";
 import { semCusto, SemLeituraGuardada } from "./semCusto.ts";
 import { BAIRROS_DO_TEXTO } from "./bairrosDoTexto.ts";
 import { completarLugares, enderecoQueFaltou } from "./lugaresDoPedido.ts";
-import { lugaresContraOSentido, paradaDoInterior } from "./ladoDaRota.ts";
+import { lugaresContraOSentido, paradaDoInterior, pontoFixoContraOEndereco } from "./ladoDaRota.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 import { normalizarTelefone, variantesTelefone } from "./telefone.ts";
 import { whatsappService } from "./whatsappService.ts";
@@ -867,6 +873,7 @@ async function lerEGravar(
         }
       }
     }
+    const sentidoDoHabito = p.direcao ? null : sentidoPeloHabito(p.data, viagensDoPassageiro, costume);
     const v = validarPedidoExtraido(p, {
       hoje,
       pontos: ctx.pontos,
@@ -878,7 +885,7 @@ async function lerEGravar(
       sentidoDito: sentidoEscrito(textosDoCliente),
       costume,
       // passageiro recorrente sem sentido dito: o sentido pelo hábito (issue #416)
-      sentidoDoHabito: p.direcao ? null : sentidoPeloHabito(p.data, viagensDoPassageiro, costume),
+      sentidoDoHabito,
       agendado: opcoes.confirmadoPelaEquipe,
     });
     if (!v.ok) {
@@ -1082,6 +1089,27 @@ async function lerEGravar(
       evento("bot_lugar_contra_o_sentido", { conversa: entrada.chatwootConversationId, agendado: opcoes.confirmadoPelaEquipe });
       r.notes = [r.notes, `O lugar não combina com o sentido: ${contraOSentido}.`].filter(Boolean).join(" ").slice(0, 300);
       if (opcoes.confirmadoPelaEquipe) pendencia ??= { motivo: contraOSentido, codigo: "onde_embarca" };
+    }
+    // travas pós-leitura (issue #545): só barram — nota sempre; no Agendado, pendência
+    const travas: { motivo: string; codigo: string }[] = [];
+    const lugar = buscaNoDesembarqueDaVolta(r, textosDoCliente) ?? rotuloContraALeitura(r, textosDoCliente) ??
+      pontoFixoContraOEndereco(r, textosDoCliente, ctx.locaisDeOutros);
+    if (lugar) travas.push({ motivo: lugar, codigo: "conferir" });
+    const nomeLancado = dono?.name ?? r.customer_name;
+    if (nomePareceEndereco(nomeLancado)) travas.push({ motivo: `o nome do passageiro ("${nomeLancado}") parece endereço`, codigo: "conferir" });
+    const porPassageiro = umaReservaPorPassageiro(pedidos, r, textosDoCliente);
+    if (porPassageiro) travas.push({ motivo: porPassageiro, codigo: "conferir" });
+    // viagem tirada só do costume/hábito, sem fala de pedido do sentido (escrita ou confirmada com "sim")
+    const sentidoSoPeloCostume = (sentidoDoHabito === r.direction || /Embarque pelo endereço de costume/.test(r.notes ?? "")) &&
+      !sentidoComprovado && !sentidoConfirmado(falasDoPedido);
+    if (sentidoSoPeloCostume) travas.push({ motivo: "o sentido saiu só do costume do passageiro: ele não pediu Ida nem Volta", codigo: "onde_embarca" });
+    if (!confirmadas.includes(r.trip_date) && diaSoDeCompromisso(mensagensDoCliente, r.trip_date)) {
+      travas.push({ motivo: `o dia ${r.trip_date.split("-").reverse().slice(0, 2).join("/")} só aparece num compromisso do cliente, não num pedido de viagem`, codigo: "sem_data" });
+    }
+    for (const t of travas) {
+      evento("bot_trava_pos_leitura", { conversa: entrada.chatwootConversationId, agendado: opcoes.confirmadoPelaEquipe, codigo: t.codigo });
+      r.notes = [r.notes, `Barrado: ${t.motivo}.`].filter(Boolean).join(" ").slice(0, 300);
+      if (opcoes.confirmadoPelaEquipe) pendencia ??= t;
     }
     // a quantidade foi falada num áudio, mas veio estragada ("despassar"): não lança com 1 — pergunta (issue #504)
     if (opcoes.confirmadoPelaEquipe && (r.type ?? "passagem") !== "encomenda" && quantidadeIncerta(textosDoCliente)) {

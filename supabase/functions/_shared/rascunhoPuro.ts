@@ -160,6 +160,12 @@ export function telefoneDoPassageiro(bruto: unknown): string | null {
   return d.length === 10 || d.length === 11 ? d : null;
 }
 
+/** Nome de passageiro que é endereço ("Rua do Sol 12", "Travessa…", "Bairro…", com número): não é nome (issue #545). */
+export function nomePareceEndereco(nome: string | null | undefined): boolean {
+  const n = normalizarTexto(nome);
+  return /^(rua|travessa|trav|tv|av|avenida|bairro|conjunto|residencial|quadra|qd)\b/.test(n) || /\d/.test(n);
+}
+
 /** O que é gravado em reservation_drafts. */
 export type Rascunho = {
   type: "passagem" | "encomenda";

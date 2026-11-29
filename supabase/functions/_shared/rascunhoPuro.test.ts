@@ -3,6 +3,7 @@ import {
   type MensagemDaConversa,
 } from "./agentePuro.ts";
 import {
+  nomePareceEndereco,
   ehMarcaDeAgendado,
   notaDoAgendadoQueNaoLancou,
   perguntaAoCliente,
@@ -1269,4 +1270,9 @@ Deno.test("#488: a parte fixa da leitura não muda com o dia nem com o passageir
   assertEquals(blocos[0].cache_control, { type: "ephemeral", ttl: "1h" });
   assertEquals(blocos.length, 2);
   assertEquals(sistemaComCache(a.fixa, "").length, 1);
+});
+
+Deno.test("#545 nome do passageiro que parece endereço", () => {
+  for (const n of ["Rua do Sol 12", "Travessa Exemplo", "Av. Central", "Bairro Novo", "Conjunto Exemplo", "Maria nº 30"]) assert(nomePareceEndereco(n), n);
+  for (const n of ["Maria Ruana", "Avelino Souza", "Bia", "", null]) assertEquals(nomePareceEndereco(n), false);
 });
