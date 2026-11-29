@@ -30,6 +30,7 @@ import {
   bairroEscritoNoEndereco,
   bairroPelosLugares,
   type LugarDeSaoLuis,
+  regraDoTrecho,
 } from "./agentePuro.ts";
 import { chatwootClient } from "./chatwootClient.ts";
 import { mensagensComTranscricoesDoBot } from "./transcricao.ts";
@@ -139,6 +140,7 @@ import { lugaresContraOSentido, paradaDoInterior, pontoFixoContraOEndereco } fro
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 import { normalizarTelefone, variantesTelefone } from "./telefone.ts";
 import { whatsappService } from "./whatsappService.ts";
+import { nomeEscritoNaConversa, notaDoBot } from "./sentinelaPura.ts";
 
 const MODELO = Deno.env.get("BOT_RASCUNHO_MODELO") ?? "claude-haiku-5-5";
 const ESPERA_MS = Number(Deno.env.get("BOT_RASCUNHO_ESPERA_MS") ?? "20000");
@@ -497,9 +499,12 @@ async function ajusteDaSegunda() {
 async function lerEGravar(
   entrada: Entrada,
   mensagens: MensagemDaConversa[],
-  opcoes: { confirmadoPelaEquipe: boolean; modelo?: string; simular?: SimulacaoDaLeitura },
+  opcoes: { confirmadoPelaEquipe: boolean; modelo?: string; simular?: SimulacaoDaLeitura; lancar?: boolean },
 ) {
   const simular = opcoes.simular ?? null;
+  // vai virar reserva: as travas barram (pendência). Com a marca da equipe ou o bot sozinho (issue #554);
+  // o bot sem a marca não ganha o que só a marca libera (cidade pela base, dia pela marca, véspera…)
+  const barra = opcoes.confirmadoPelaEquipe || !!opcoes.lancar;
   const planejadas: (Bloco & { pendencia: { motivo: string; codigo: string } | null; a_confirmar: ItemAConfirmar[] })[] = [];
   const agora = simular?.agora ?? new Date();
   const hoje = diaCivil(agora);
@@ -1040,13 +1045,13 @@ async function lerEGravar(
       r.notes = [r.notes, "Já tem reserva no mesmo sentido na véspera: confira se não é repetida."].filter(Boolean).join(" ").slice(0, 300);
       pendencia = { motivo: "o cliente já tem reserva no mesmo sentido na véspera (confira se não é repetida)", codigo: "vespera" };
     }
-    if (ondeEmbarca.has(p) && opcoes.confirmadoPelaEquipe) {
+    if (ondeEmbarca.has(p) && barra) {
       pendencia ??= {
         motivo: "não dá para ter certeza se embarca em São Luís (Ida) ou em Pirapemas/Cantanhede (Volta): perguntei ao passageiro",
         codigo: "onde_embarca",
       };
     }
-    if (qualViagem.has(p) && opcoes.confirmadoPelaEquipe) {
+    if (qualViagem.has(p) && barra) {
       pendencia ??= {
         motivo: "a Ida de hoje já saiu e o endereço existe em São Luís e em Pirapemas/Cantanhede (Volta de hoje ou Ida de amanhã?)",
         codigo: "qual_viagem",
@@ -1058,17 +1063,17 @@ async function lerEGravar(
     // o que foi lido contradiz o que o cliente escreveu (issue #303): na 1ª leitura, faz o Agendado reler
     // com o modelo capaz. Na releitura o que sobrou de embarque/bairro vai como "Conferir" na reserva e
     // na confirmação ao cliente; dia, sentido, quantidade e cidade continuam na trava final (issue #401)
-    if (opcoes.confirmadoPelaEquipe && avisosDoCliente.length && !opcoes.modelo) {
+    if (barra && avisosDoCliente.length && !opcoes.modelo) {
       pendencia ??= { motivo: `o que foi lido não bate com o que o cliente escreveu: ${avisosDoCliente.join("; ")}`, codigo: "conferir" };
     }
     // o cliente não escreveu o dia e mandou uma mensagem que o bot não lê (editada, enquete…): o dia
     // pode estar nela — não lança na próxima viagem por suposição (issue #417)
     if (
-      opcoes.confirmadoPelaEquipe && !datasEscritas(mensagensDoCliente).length && !confirmadas.length &&
+      barra && !datasEscritas(mensagensDoCliente).length && !confirmadas.length &&
       doCliente.some((m) => ehMensagemIlegivel(m.texto))
     ) {
       // a equipe disse UM dia ("só teremos vaga pra amanhã") e marcou depois de ouvir: lança com aviso (issue #478)
-      if (diaDitoPelaEquipe(datasDaEquipe, r.trip_date as string | null)) {
+      if (opcoes.confirmadoPelaEquipe && diaDitoPelaEquipe(datasDaEquipe, r.trip_date as string | null)) {
         r.notes = [r.notes, AVISO_DIA_DA_EQUIPE].filter(Boolean).join(" ").slice(0, 300);
         evento("bot_dia_da_equipe", { conversa: entrada.chatwootConversationId });
       } else if (diaPeloAgendado && r.trip_date === hoje) {
@@ -1089,7 +1094,7 @@ async function lerEGravar(
     if (contraOSentido) {
       evento("bot_lugar_contra_o_sentido", { conversa: entrada.chatwootConversationId, agendado: opcoes.confirmadoPelaEquipe });
       r.notes = [r.notes, `O lugar não combina com o sentido: ${contraOSentido}.`].filter(Boolean).join(" ").slice(0, 300);
-      if (opcoes.confirmadoPelaEquipe) pendencia ??= { motivo: contraOSentido, codigo: "onde_embarca" };
+      if (barra) pendencia ??= { motivo: contraOSentido, codigo: "onde_embarca" };
     }
     // travas pós-leitura (issue #545): só barram — nota sempre; no Agendado, pendência
     const travas: { motivo: string; codigo: string }[] = [];
@@ -1118,10 +1123,10 @@ async function lerEGravar(
     for (const t of travas) {
       evento("bot_trava_pos_leitura", { conversa: entrada.chatwootConversationId, agendado: opcoes.confirmadoPelaEquipe, codigo: t.codigo });
       r.notes = [r.notes, `Barrado: ${t.motivo}.`].filter(Boolean).join(" ").slice(0, 300);
-      if (opcoes.confirmadoPelaEquipe) pendencia ??= t;
+      if (barra) pendencia ??= t;
     }
     // a quantidade foi falada num áudio, mas veio estragada ("despassar"): não lança com 1 — pergunta (issue #504)
-    if (opcoes.confirmadoPelaEquipe && (r.type ?? "passagem") !== "encomenda" && quantidadeIncerta(textosDoCliente)) {
+    if (barra && (r.type ?? "passagem") !== "encomenda" && quantidadeIncerta(textosDoCliente)) {
       evento("bot_quantidade_incerta", { conversa: entrada.chatwootConversationId });
       pendencia ??= { motivo: "o cliente falou a quantidade num áudio, mas a transcrição não deixou entender quantas passagens", codigo: "quantidade" };
     }
@@ -1138,7 +1143,7 @@ async function lerEGravar(
     if (naoBate.length) {
       evento("bot_conferencia_final", { conversa: entrada.chatwootConversationId, agendado: opcoes.confirmadoPelaEquipe, nao_bate: naoBate.length });
       r.notes = [r.notes, `Não bate com o cliente: ${naoBate.join("; ")}.`].filter(Boolean).join(" ").slice(0, 300);
-      if (opcoes.confirmadoPelaEquipe) {
+      if (barra) {
         pendencia ??= { motivo: `a reserva pronta não bate com o que o cliente escreveu: ${naoBate.join("; ")}`, codigo: "conferir" };
       }
     }
@@ -1241,14 +1246,34 @@ async function anotarPendencia(draftId: string, motivo: string) {
  * preparadas desta conversa. Idempotente pela mensagem da equipe.
  */
 /** Chave idempotente da reserva lançada pelo Agendado: a de quem conversa mantém o formato antigo. */
-function chaveDoAgendado(mensagemId: number, direcao: string, telefoneDoRascunho: string | null, telefoneDaConversa: string) {
-  const base = `cw-${mensagemId}-agendado-${direcao}`;
+function chaveDoAgendado(
+  mensagemId: number,
+  direcao: string,
+  telefoneDoRascunho: string | null,
+  telefoneDaConversa: string,
+  autor: "equipe" | "bot" = "equipe",
+) {
+  const base = `cw-${mensagemId}-${autor === "bot" ? "bot" : "agendado"}-${direcao}`;
   const fone = normalizarTelefone(telefoneDoRascunho ?? "");
   return fone && !variantesTelefone(telefoneDaConversa).includes(fone) ? `${base}-${fone}` : base;
 }
 
-export async function lancarPeloAgendado(entrada: Entrada, segundaRodada = false) {
+/**
+ * Lança o pedido da conversa. `autor = "equipe"`: o "Agendado ☑️" (comportamento de sempre). `autor = "bot"`
+ * (issue #554): a sentinela lança sozinha o pedido que a equipe não lançou — lê sem a marca, encomenda e poucas
+ * vagas viram pendência, nome só se escrito na conversa e NADA vai ao cliente (a sentinela abre a pendência
+ * do que não lançou). Devolve o que lançou e o que ficou pendente.
+ */
+export async function lancarPeloAgendado(
+  entrada: Entrada,
+  segundaRodada = false,
+  autor: "equipe" | "bot" = "equipe",
+): Promise<{ lancadas: string[]; pendentes: string[]; erro: string | null; resumo: string[] }> {
   const conversa = entrada.chatwootConversationId;
+  const peloBot = autor === "bot";
+  const confirmadoPelaEquipe = !peloBot;
+  /** o que o bot lançou sozinho, para a nota privada */
+  const resumo: string[] = [];
   // o cliente pode escrever enquanto esta leitura roda (issue #337): no fim, isso é conferido
   const inicioDaLeitura = new Date().toISOString();
   const lancadas: string[] = [];
@@ -1262,7 +1287,7 @@ export async function lancarPeloAgendado(entrada: Entrada, segundaRodada = false
   let erro: string | null = null;
   try {
     const { mensagens } = await lerConversa(conversa, Number.MAX_SAFE_INTEGER);
-    let lido = await lerEGravar(entrada, mensagens, { confirmadoPelaEquipe: true });
+    let lido = await lerEGravar(entrada, mensagens, { confirmadoPelaEquipe, lancar: true });
     // ia ficar pendente por falta de leitura? relê com o modelo mais capaz antes de desistir (issue #301)
     if (
       // leituras sem maioria (issue #465): relê com o modelo capaz
@@ -1275,7 +1300,7 @@ export async function lancarPeloAgendado(entrada: Entrada, segundaRodada = false
       })
     ) {
       evento("bot_agendado_releitura", { conversa, motivos: lido.motivos, pendentes: [...lido.incertos.values()].map((i) => i.codigo) });
-      lido = await lerEGravar(entrada, mensagens, { confirmadoPelaEquipe: true, modelo: MODELO_CAPAZ });
+      lido = await lerEGravar(entrada, mensagens, { confirmadoPelaEquipe, lancar: true, modelo: MODELO_CAPAZ });
     }
     lidos = lido.pedidos.length;
     motivosLidos = lido.motivos;
@@ -1291,13 +1316,14 @@ export async function lancarPeloAgendado(entrada: Entrada, segundaRodada = false
       .eq("status", "pronta")
       .gte("trip_date", lido.hoje);
     if (!prontos?.length) {
-      evento("bot_agendado_lancado", { conversa, lancadas: 0, pendentes: ["sem_rascunho"], motivos: lido.motivos });
+      evento("bot_agendado_lancado", { conversa, lancadas: 0, pendentes: ["sem_rascunho"], motivos: lido.motivos, autor });
+      if (peloBot) return { lancadas, pendentes: ["sem_rascunho"], erro, resumo };
       // nenhum rascunho (ex.: ninguém escreveu o dia): pergunta ao passageiro o que só ele sabe (issue #457)
       await avisarAgendadoQueFalhou(entrada, avisoDoAgendado({ lancadas: 0, pedidos: lidos, motivos: motivosLidos, pendentes: [] }), {
         pendentes: duvidasDoPassageiro(motivosLidos, []),
         nome: nomeDoCliente,
       });
-      return;
+      return { lancadas, pendentes: ["sem_rascunho"], erro, resumo };
     }
 
     // só o que a leitura FINAL confirmou; o que sobrou de uma leitura anterior vira pendência (issue #387)
@@ -1307,6 +1333,11 @@ export async function lancarPeloAgendado(entrada: Entrada, segundaRodada = false
       pendentes.push("nao_confirmado");
     }
     const { data: bot } = await supabaseAdmin.from("users").select("id").eq("name", "Bot WhatsApp").maybeSingle();
+    // o bot sozinho: lugar só com folga (settings.intermediate_review.vagas_minimas) e nome só se escrito
+    const vagasMinimas = peloBot
+      ? regraDoTrecho((await supabaseAdmin.from("settings").select("value").eq("key", "intermediate_review").maybeSingle()).data?.value).vagasMinimas
+      : 0;
+    const textosDaConversa = mensagens.filter((m) => m.quem !== "bot").map((m) => m.texto);
     for (const d of lancar) {
       const direcao = d.direction as "ida" | "volta";
       const encomenda = d.type === "encomenda";
@@ -1318,6 +1349,19 @@ export async function lancarPeloAgendado(entrada: Entrada, segundaRodada = false
         await anotarPendencia(d.id, pendencia.motivo);
         pendentes.push(pendencia.codigo);
         continue;
+      }
+      // encomenda sempre com uma pessoa (§10): o bot sozinho nunca lança
+      if (peloBot && encomenda) {
+        pendentes.push("encomenda");
+        continue;
+      }
+      if (peloBot) {
+        const disp = await whatsappService.checkAvailability(d.trip_date, direcao);
+        if (disp.available == null || Number(disp.available) - Number(d.quantity ?? 1) < vagasMinimas) {
+          await anotarPendencia(d.id, "poucas vagas: a equipe confirma antes de lançar");
+          pendentes.push("vagas");
+          continue;
+        }
       }
       if (!encomenda) {
         ponto = acharPonto(lido.ctx.pontosCompletos[direcao], d.route_point_code);
@@ -1353,7 +1397,9 @@ export async function lancarPeloAgendado(entrada: Entrada, segundaRodada = false
       const { data: res, error } = await supabaseAdmin.rpc("rpc_create_reservation", {
         p_trip_date: d.trip_date,
         p_direction: direcao,
-        p_customer_name: existente?.name ?? d.customer_name ?? "",
+        // o bot sozinho cadastra sem nome o que não foi escrito na conversa (nunca o perfil do WhatsApp)
+        p_customer_name: existente?.name ??
+          (peloBot && !nomeEscritoNaConversa(d.customer_name, textosDaConversa) ? "" : d.customer_name ?? ""),
         p_customer_phone: existente?.phone ?? d.phone,
         p_type: encomenda ? "encomenda" : "passagem",
         p_route_point_code: ponto?.code ?? null,
@@ -1365,9 +1411,14 @@ export async function lancarPeloAgendado(entrada: Entrada, segundaRodada = false
         p_dropoff_location: d.dropoff_location,
         p_dropoff_area: d.dropoff_area,
         p_status: "confirmada",
-        p_extra_data: { origem: "agendado_equipe", rascunho_id: d.id, ...(falta.length ? { a_confirmar: falta } : {}) },
+        p_extra_data: {
+          origem: peloBot ? "bot_autonomo" : "agendado_equipe",
+          ...(peloBot ? { mensagem_id: entrada.mensagemId } : {}),
+          rascunho_id: d.id,
+          ...(falta.length ? { a_confirmar: falta } : {}),
+        },
         // idempotente pela mensagem do Agendado; o 2º passageiro da mesma viagem ganha a própria chave
-        p_whatsapp_source_message_id: chaveDoAgendado(entrada.mensagemId, direcao, d.phone, entrada.telefone),
+        p_whatsapp_source_message_id: chaveDoAgendado(entrada.mensagemId, direcao, d.phone, entrada.telefone, autor),
         p_created_by: bot?.id ?? null,
       });
       if (error || !res?.success) {
@@ -1378,6 +1429,9 @@ export async function lancarPeloAgendado(entrada: Entrada, segundaRodada = false
       }
       // o gatilho do banco fecha o rascunho; aqui só conta
       lancadas.push(res.reservation_id);
+      if (peloBot && res.message === "created") {
+        resumo.push(`${direcao === "ida" ? "Ida" : "Volta"} ${d.trip_date.split("-").reverse().slice(0, 2).join("/")}, ${d.quantity ?? 1} passagem(ns)`);
+      }
       if (res.message === "created") {
         const outraPessoa = d.phone && !variantesTelefone(entrada.telefone).includes(normalizarTelefone(d.phone));
         // embarque numa cidade do caminho: o lugar e a hora do cronograma (issue #533)
@@ -1410,10 +1464,21 @@ export async function lancarPeloAgendado(entrada: Entrada, segundaRodada = false
       saida: lido.uso?.output_tokens ?? null,
       cache_lido: lido.uso?.cache_read_input_tokens ?? null,
       cache_gravado: lido.uso?.cache_creation_input_tokens ?? null,
+      autor,
     });
   } catch (err) {
     erro = String(err);
     evento("bot_aviso", { aviso: "agendado_falhou", conversa, erro: erro.slice(0, 300) });
+  }
+  if (peloBot) {
+    // sem mensagem ao cliente: só a nota privada para a equipe; o que não lançou a sentinela transforma em pendência
+    if (resumo.length) {
+      await chatwootClient
+        .postMessage(conversa, notaDoBot("lançou", resumo.join("; ")), { private: true })
+        .catch((err) => evento("bot_aviso", { aviso: "nota_do_bot", conversa, erro: String(err).slice(0, 200) }));
+    }
+    await situacaoDaIa(erro);
+    return { lancadas, pendentes, erro, resumo };
   }
   // o cliente confere o que foi reservado (issue #310): é ele quem mais sabe o que pediu
   if (paraConfirmar.length) await confirmarAoCliente(entrada, paraConfirmar, { hoje: hojeDoAgendado, nome: nomeDoCliente });
@@ -1441,6 +1506,7 @@ export async function lancarPeloAgendado(entrada: Entrada, segundaRodada = false
       await lancarPeloAgendado(entrada, true);
     }
   }
+  return { lancadas, pendentes, erro, resumo };
 }
 
 /**
@@ -1836,7 +1902,10 @@ export async function simularAgendado(c: {
   modelo?: string;
   /** avaliação: usa a leitura guardada quando o texto é o mesmo (issue #494) */
   memoria?: boolean;
+  /** false: simula o bot lançando sozinho, sem a marca da equipe (issue #554) */
+  confirmadoPelaEquipe?: boolean;
 }) {
+  const confirmadoPelaEquipe = c.confirmadoPelaEquipe ?? true;
   // o Agendado lê alguns segundos depois da marca
   const ate = Date.parse(c.marcaEm) + 30_000;
   let mensagens: MensagemDaConversa[];
@@ -1861,7 +1930,7 @@ export async function simularAgendado(c: {
   };
   const simular: SimulacaoDaLeitura = { agora: new Date(ate), reservasAntesDe: c.marcaEm, memoria: c.memoria };
   // c.modelo: avaliar a primeira leitura com outro modelo (issue #421)
-  let lido = await lerEGravar(entrada, mensagens, { confirmadoPelaEquipe: true, simular, ...(c.modelo ? { modelo: c.modelo } : {}) });
+  let lido = await lerEGravar(entrada, mensagens, { confirmadoPelaEquipe, lancar: true, simular, ...(c.modelo ? { modelo: c.modelo } : {}) });
   let releu = false;
   if (
     lido.divergente ||
@@ -1873,7 +1942,7 @@ export async function simularAgendado(c: {
     })
   ) {
     releu = true;
-    lido = await lerEGravar(entrada, mensagens, { confirmadoPelaEquipe: true, modelo: MODELO_CAPAZ, simular });
+    lido = await lerEGravar(entrada, mensagens, { confirmadoPelaEquipe, lancar: true, modelo: MODELO_CAPAZ, simular });
   }
   return {
     planejadas: lido.planejadas,

@@ -196,3 +196,49 @@ function parteDeUmaPergunta(f: { texto: string; em: string }, doCliente: { texto
   );
   return vizinhas.some((v) => /^\s*\?+\s*$/.test(v.texto) || RE_PERGUNTA_DE_PRECO.test(norm(v.texto)));
 }
+
+/**
+ * O bot pode lançar sozinho o pedido sem "Agendado ☑️" (issue #554)? Só quando o pedido está parado há
+ * `esperaMin` minutos, a conversa não espera o cliente, nenhuma viagem pedida já saiu, não há encomenda
+ * (§10: sempre humano) e o cliente não tem NENHUMA reserva (inclusive cancelada) criada depois do início do
+ * pedido — o que a equipe lançou ou cancelou não é refeito pelo bot.
+ */
+export function deveReservarSozinho(p: {
+  agora: Date;
+  falas: { quem: string; texto: string; em: string }[];
+  esperaMin: number;
+  pedidos: PedidoSemReserva[];
+  /** criada em (ISO) de cada reserva do mesmo telefone, de qualquer status */
+  reservasCriadasEm: string[];
+  aguardaCliente: boolean;
+  hoje: string;
+  horaAgora: string;
+}): { ok: true } | { ok: false; motivo: string } {
+  if (!p.pedidos.length) return { ok: false, motivo: "sem_pedido" };
+  if (p.pedidos.some((x) => x.tipo === "encomenda")) return { ok: false, motivo: "encomenda" };
+  if (p.pedidos.some((x) => x.data < p.hoje || (x.data === p.hoje && viagemDeHojeJaSaiu(x.direcao, p.horaAgora)))) {
+    return { ok: false, motivo: "viagem_saiu" };
+  }
+  if (p.aguardaCliente) return { ok: false, motivo: "aguarda_cliente" };
+  const tempos = p.falas.map((f) => Date.parse(f.em)).filter(Number.isFinite);
+  if (!tempos.length || p.agora.getTime() - Math.max(...tempos) < Math.max(0, p.esperaMin) * 60_000) return { ok: false, motivo: "recente" };
+  // o pedido atual começa na primeira fala do cliente depois do último "Agendado ☑️" da equipe
+  const marca = p.falas.reduce((m, f) => (f.quem === "equipe" && ehMarcaDeAgendado(f.texto) ? Math.max(m, Date.parse(f.em)) : m), -Infinity);
+  const doPedido = p.falas.filter((f) => f.quem === "cliente" && Date.parse(f.em) > marca).map((f) => Date.parse(f.em));
+  if (!doPedido.length) return { ok: false, motivo: "sem_pedido" };
+  const inicio = Math.min(...doPedido);
+  if (p.reservasCriadasEm.some((c) => Date.parse(c) >= inicio)) return { ok: false, motivo: "reserva_depois_do_pedido" };
+  return { ok: true };
+}
+
+/** O nome está escrito na conversa (cliente ou equipe)? Senão o bot cadastra sem nome (nunca o perfil do WhatsApp). */
+export function nomeEscritoNaConversa(nome: string | null | undefined, textos: string[]): boolean {
+  const n = norm(String(nome ?? "")).trim();
+  if (n.length < 2) return false;
+  return textos.some((t) => norm(t).includes(` ${n} `));
+}
+
+/** Nota privada no Chatwoot depois de uma ação do bot (só a equipe vê). */
+export function notaDoBot(acao: "lançou" | "alterou" | "cancelou", resumo: string): string {
+  return `🤖 Bot ${acao}: ${resumo} — para desfazer, mude na Agenda.`;
+}

@@ -224,7 +224,20 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   sozinho quando o CLIENTE desmarca com todas as letras, depois da reserva, com certeza alta, e a reserva é a única que
   a frase pode querer dizer; avisa o cliente (`mensagemDeCancelamento`, mesma chave da confirmação). Pergunta, mudança de
   dia, só uma de várias passagens, encomenda, reserva paga, cliente que voltou atrás, equipe que marcou ou mexeu depois →
-  pendência, nunca cancela. Próxima etapa (lançar pedidos claros sem a marca) só depois do banco de casos.
+  pendência, nunca cancela.
+  **O bot lança sozinho o que a equipe não lançou** (dono, 29/11 — issue #554, `database/143`): chave
+  `settings.bot_autonomia.reservar_sem_marca` = `{ligado, gravar, espera_min}`, desligada por padrão. Ligada sem
+  `gravar`, a sentinela lê a conversa como o bot (sem a marca) e só guarda o que faria (`meta.faria`, log
+  `sentinela_faria`). Com `gravar`, pedido parado há `espera_min` min (30) vira reserva pelo leitor do Agendado
+  (`lancarPeloAgendado(..., "bot")`, origem `bot_autonomo`, chave `cw-<mensagem>-bot-<sentido>`, evento
+  `bot_reserva_autonoma`). Travas (`deveReservarSozinho` e a leitura): todas as travas do Agendado barram, sem o que
+  só a marca libera (cidade pela base, dia pela marca, véspera); cliente com qualquer reserva (inclusive cancelada)
+  criada depois do pedido, conversa esperando o cliente, viagem que saiu, encomenda e vagas abaixo de
+  `intermediate_review.vagas_minimas` → não lança; nome só se escrito na conversa. O que não lançou vira "Pedido sem
+  reserva" como antes. Nada novo vai ao cliente; a equipe vê a nota privada "🤖 Bot lançou/alterou/cancelou" (também
+  nas correções e cancelamentos do revisor). **Desfazer**: mude ou cancele na Agenda. **Parada**: 2 reservas do bot
+  canceladas ou com dia/sentido/ponto/quantidade mudados por pessoa em 24 h → `gravar=false` + pendência urgente
+  (`fn_parada_reserva_sem_marca`); religar é um admin voltar `gravar` para true.
   **Volta sem desembarque não é pendência** (dono, 23/11 — issue #497, `soFaltaDesembarqueDaVolta`): é São Luís. Só conta
   o lugar que o cliente escreveu e a reserva não tem.
   Duplicada do bot na mesma viagem → cancela a mais nova. Tudo auditado (`revisoes_reservas`, `audit_logs`,
