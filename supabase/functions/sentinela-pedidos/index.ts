@@ -22,8 +22,10 @@ import {
   pedidoEncerrado,
   pedidosSemReserva,
   resumoDosPedidos,
+  semReservaDoMesmoTelefone,
   type ViagemLida,
 } from "../_shared/sentinelaPura.ts";
+import { variantesTelefone } from "../_shared/telefone.ts";
 import { supabaseAdmin } from "../_shared/supabaseAdmin.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -32,6 +34,26 @@ const fmtHora = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Fortaleza"
 
 // deno-lint-ignore no-explicit-any
 type Linha = Record<string, any>;
+
+/** Reservas não canceladas do telefone (com e sem o nono dígito) nos dias pedidos. */
+async function reservasDoTelefone(telefone: unknown, pedidos: { data: string }[]) {
+  const formas = variantesTelefone(String(telefone ?? "")).filter(Boolean);
+  if (!formas.length || !pedidos.length) return [];
+  const { data, error } = await supabaseAdmin
+    .from("reservations")
+    .select("status, customers!inner(phone), trips!inner(trip_date, direction)")
+    .is("deleted_at", null)
+    .neq("status", "cancelada")
+    .in("customers.phone", formas)
+    .in("trips.trip_date", [...new Set(pedidos.map((p) => p.data))]);
+  if (error) throw error;
+  return ((data ?? []) as Linha[]).map((r) => ({
+    telefone: r.customers?.phone ?? null,
+    data: String(r.trips?.trip_date ?? ""),
+    direcao: String(r.trips?.direction ?? ""),
+    status: String(r.status ?? ""),
+  }));
+}
 
 async function verificar(c: Linha, simular: boolean, quando?: Date) {
   // `quando`: simular como se fosse num momento passado (validar com casos reais)
@@ -83,10 +105,11 @@ async function verificar(c: Linha, simular: boolean, quando?: Date) {
       telefone: String(c.telefone ?? ""),
       marcaEm: agora.toISOString(),
     });
-    const pedidos = pedidosSemReserva((lido.planejadas ?? []) as ViagemLida[], { hoje, horaAgora });
+    const lidos = pedidosSemReserva((lido.planejadas ?? []) as ViagemLida[], { hoje, horaAgora });
+    const pedidos = semReservaDoMesmoTelefone(lidos, await reservasDoTelefone(c.telefone, lidos), c.telefone);
     const motivos: string[] = lido.motivos ?? [];
     // pediu para reservar com todas as letras, mas a leitura não achou o dia ou o sentido
-    const semDia = !pedidos.length && motivos.some((m) => m === "sem_data" || m === "sem_sentido") ? pedidoDeReservaSemDia(falas) : null;
+    const semDia = !lidos.length && motivos.some((m) => m === "sem_data" || m === "sem_sentido") ? pedidoDeReservaSemDia(falas) : null;
     if (pedidos.length || semDia) {
       resultado = pedidos.length ? "pedido_sem_reserva" : "pedido_sem_dia";
       const resumo = pedidos.length ? resumoDosPedidos(pedidos, hoje) : `uma viagem sem o dia (ou o sentido) claro: "${semDia}"`;
