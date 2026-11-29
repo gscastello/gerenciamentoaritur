@@ -459,3 +459,94 @@ Deno.test("#497: Volta sem desembarque não é pendência; lugar escrito pelo cl
   assertEquals(soFaltaDesembarqueDaVolta(achado("São Luís"), reserva("volta", "Rodoviária")), false);
   assertEquals(soFaltaDesembarqueDaVolta(achado(null), reserva("ida", null)), false);
 });
+
+Deno.test("#548 desistência: frases reais que faltavam cancelam; encomenda, terceiro e pergunta real não", async () => {
+  const { decidirCancelamentos, cancelamentosValidos } = await import("./revisaoPura.ts");
+  const reserva = (x: Record<string, unknown> = {}) => ({
+    id: "r1", data: "2026-11-23", direcao: "volta" as const, trip_id: "t1", ponto: "pirapemas", bairro: null, embarque: "Rua A",
+    desembarque: null, quantidade: 1, valor: 60, tipo: "passagem" as const, status: "confirmada", criada_pelo_bot: true,
+    criada_em: "2026-11-21T15:05:00+00:00", ...x,
+  });
+  const decide = (falas: { texto: string; em?: string }[], o: { evidencia?: string; quantidade?: number } = {}) => {
+    const lista = falas.map((f, i) => ({ em: f.em ?? `2026-11-22T2${i}:00:00.000Z`, texto: f.texto, quem: "cliente" as const }));
+    return decidirCancelamentos(
+      cancelamentosValidos([{ reserva_id: "r1", evidencia: o.evidencia ?? lista[0].texto, certeza: "alta" }]),
+      // deno-lint-ignore no-explicit-any
+      { reservas: [reserva({ quantidade: o.quantidade ?? 1 })] as any, conversa: lista.map((f) => f.texto).join("\n"), falas: lista },
+    );
+  };
+  const cancela = (texto: string, quantidade = 1) => decide([{ texto }], { quantidade }).cancelar.map((c) => c.reserva_id);
+  for (const t of [
+    "Boa tarde, não tem como eu ir",
+    "Não dá pra ir amanhã",
+    "não dá para viajar",
+    "Não poderei ir",
+    "Não consigo viajar amanhã",
+    "Pode despachar a passagem",
+    "Despacha a viagem de amanhã",
+    "Amanhã tá despachado",
+    "Não vou mais, viu?",
+    "Não dá pra ir não, tá?",
+    "Cancela, ok?",
+    "Não vou mais entendeu?",
+  ]) assertEquals(cancela(t), ["r1"], t);
+  // a reserva inteira com mais de uma passagem
+  for (const t of ["Cancela as duas passagens", "Não vamos mais, cancela os dois", "Pode cancelar ambas", "Cancela as 3 passagens"]) {
+    assertEquals(cancela(t, t.includes("3") ? 3 : 2), ["r1"], t);
+  }
+  assertEquals(cancela("Cancela a das duas horas", 2), [], "duas horas não é 'as duas'");
+  // negativos: viram pendência
+  for (const t of [
+    "Vou despachar uma encomenda amanhã",
+    "A encomenda de amanhã tá despachada",
+    "Minha irmã não vai mais",
+    "Se for de ônibus não quero",
+    "Não tem como eu ir mais cedo?",
+    "Posso cancelar?",
+  ]) assertEquals(cancela(t), [], t);
+  // a frase do modelo falha numa trava, mas a fala mais recente do cliente passa em todas: cancela com ela
+  const r = decide([{ texto: "Pode cancelar?" }, { texto: "Não vou mais, pode tirar meu nome" }], { evidencia: "Pode cancelar?" });
+  assertEquals(r.cancelar, [{ reserva_id: "r1", evidencia: "Não vou mais, pode tirar meu nome" }]);
+  assertEquals(r.pendencias, []);
+  // nenhuma fala passa: pendência com o motivo da frase do modelo
+  const s = decide([{ texto: "Posso cancelar?" }, { texto: "obrigado" }], { evidencia: "Posso cancelar?" });
+  assertEquals(s.cancelar, []);
+  assertStringIncludes(s.pendencias[0], "pergunta");
+  // a fala de antes da reserva não serve de reserva
+  const t = decide([{ texto: "Posso cancelar?" }, { texto: "Não vou mais", em: "2026-11-20T10:00:00.000Z" }], { evidencia: "Posso cancelar?" });
+  assertEquals(t.cancelar, []);
+});
+
+Deno.test("#548 quantidade: 'mais 1 vaga' ou outro trecho não soma na reserva existente", async () => {
+  const { outroPedidoNaProva } = await import("./revisaoPura.ts");
+  const volta = { ...base, direcao: "volta" as const, ponto: "cantanhede", embarque: "Miranda", desembarque: "São Luís", bairro: null };
+  assertEquals(outroPedidoNaProva("quero mais 1 vaga de Miranda pro Entroncamento", volta), true);
+  assertEquals(outroPedidoNaProva("Mais uma passagem por favor", volta), true);
+  assertEquals(outroPedidoNaProva("são 2 de Miranda pro Entroncamento", volta), true);
+  assertEquals(outroPedidoNaProva("são 2 de Miranda pra São Luís", volta), false);
+  assertEquals(outroPedidoNaProva("na verdade são 2 pessoas", volta), false);
+  const conversaV = "[22/11 10:00] CLIENTE: quero mais 1 vaga de Miranda pro Entroncamento";
+  const achados = achadosValidos([
+    { reserva_id: "r1", campo: "quantidade", valor_atual: "1", valor_correto: "2", evidencia: "quero mais 1 vaga de Miranda pro Entroncamento", certeza: "alta" },
+  ]);
+  const r = decidirRevisao(achados, { reservas: [volta], conversa: conversaV, hoje: "2026-11-12", pontos });
+  assertEquals(r.correcoes, []);
+  assertEquals(r.pendencias.length, 1);
+  // a correção de quantidade de sempre continua sozinha
+  assertEquals(decidirRevisao(achadosValidos([
+    { reserva_id: "r1", campo: "quantidade", valor_atual: "1", valor_correto: "2", evidencia: "na verdade são 2 pessoas", certeza: "alta" },
+  ]), ctx).correcoes[0].quantidade, 2);
+});
+
+Deno.test("#548 reserva do bot indevida com prova literal vai para a faixa vermelha", async () => {
+  const { observacaoDeReservaIndevida } = await import("./revisaoPura.ts");
+  const conversaI = "[22/11 10:00] CLIENTE: só queria saber o horário\n[22/11 10:05] BOT: Agendado";
+  const obs = 'A reserva parece indevida: o cliente não pediu passagem, só perguntou "só queria saber o horário".';
+  assertEquals(observacaoDeReservaIndevida(obs, [base], conversaI), true);
+  // sem trecho literal, trecho que não está na conversa, ou reserva da equipe: segue observação comum
+  assertEquals(observacaoDeReservaIndevida("A reserva parece indevida.", [base], conversaI), false);
+  assertEquals(observacaoDeReservaIndevida('Reserva por engano: "quero ir sexta"', [base], conversaI), false);
+  assertEquals(observacaoDeReservaIndevida(obs, [{ ...base, criada_pelo_bot: false }], conversaI), false);
+  assertEquals(observacaoDeReservaIndevida('Pedido sem reserva: "só queria saber o horário"', [base], conversaI), false);
+  assertEquals(observacaoDeReservaIndevida(null, [base], conversaI), false);
+});
