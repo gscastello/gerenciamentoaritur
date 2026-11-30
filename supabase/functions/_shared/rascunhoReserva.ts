@@ -922,6 +922,18 @@ async function lerEGravar(
         .slice(0, 300);
       r.pickup_neighborhood = parecido.bairro.neighborhood;
     }
+    // o leitor não achou bairro da tabela, mas o cliente escreveu um com erro ("alonco. Costa" = Alonso
+    // Costa): vale o escrito pelo cliente, com aviso (issue #568)
+    if (r.route_point_code === "busca" && !bairroDaTabela(r.pickup_neighborhood, ctx.bairrosTabela) && r.client_excerpt) {
+      const doCliente = bairroDaTabela(r.client_excerpt, ctx.bairrosTabela) ?? bairroParecido(r.client_excerpt, ctx.bairrosTabela)?.bairro ?? null;
+      if (doCliente) {
+        r.notes = [r.notes, `Bairro pelo que o cliente escreveu: ${doCliente.neighborhood}${r.pickup_neighborhood ? ` (não ${r.pickup_neighborhood})` : ""}. Confira.`]
+          .filter(Boolean)
+          .join(" ")
+          .slice(0, 300);
+        r.pickup_neighborhood = doCliente.neighborhood;
+      }
+    }
     // o endereço do cliente cita outro bairro da tabela que o leitor não usou: vale o escrito (issue #297)
     if (r.route_point_code === "busca") {
       const escrito = bairroEscritoNoEndereco(r.pickup_neighborhood, r.pickup_detail, r.client_excerpt, ctx.bairrosTabela);
