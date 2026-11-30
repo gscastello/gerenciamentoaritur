@@ -17,6 +17,7 @@
 // nem certo calado — até o dono conferir na aba Sistema → Bot.
 
 import { normalizarTexto } from "./grafia.ts";
+import { type Lado, ladoEscrito } from "./ladoDaRota.ts";
 
 export type ViagemDoCaso = {
   trip_date: string;
@@ -25,6 +26,10 @@ export type ViagemDoCaso = {
   quantity: number;
   pickup_neighborhood?: string | null;
   type?: string | null;
+  /** onde embarca (endereço, ponto, cidade): o lado da rota é comparado (issue #546) */
+  pickup_detail?: string | null;
+  /** onde desce */
+  dropoff_location?: string | null;
 };
 
 export type ViagemPlanejada = ViagemDoCaso & { pendencia?: { motivo: string; codigo: string } | null };
@@ -40,6 +45,11 @@ export const MUDOU_DEPOIS = "mudou depois da marca: conferir";
 const ddmm = (d: string) => d.split("-").reverse().slice(0, 2).join("/");
 const rotulo = (v: ViagemDoCaso) => `${v.direction === "volta" ? "Volta" : "Ida"} ${ddmm(v.trip_date)}`;
 const mesmoTexto = (a: unknown, b: unknown) => normalizarTexto(String(a ?? "")) === normalizarTexto(String(b ?? ""));
+
+const NOME_DO_LADO: Record<Lado, string> = { sao_luis: "São Luís", interior: "interior" };
+/** Lado do embarque: o endereço escrito; na busca em casa, também o bairro. */
+const ladoDoEmbarque = (v: ViagemDoCaso) =>
+  ladoEscrito(v.pickup_detail) ?? (v.route_point_code === "busca" ? ladoEscrito(v.pickup_neighborhood) : null);
 
 /** Campos que, errados, fazem o passageiro perder a viagem ou pagar errado. */
 function camposDiferentes(esperada: ViagemDoCaso, lida: ViagemDoCaso, naTabela?: (bairro: string) => string | null): string[] {
@@ -59,6 +69,14 @@ function camposDiferentes(esperada: ViagemDoCaso, lida: ViagemDoCaso, naTabela?:
     // bairro vazio = "endereço a confirmar" (o bot pergunta ao passageiro), não bairro errado
     esperada.pickup_neighborhood && lida.pickup_neighborhood && !mesmoBairro(esperada.pickup_neighborhood, lida.pickup_neighborhood)) {
     out.push(`bairro: ${lida.pickup_neighborhood ?? "—"} ≠ ${esperada.pickup_neighborhood}`);
+  }
+  // embarque e desembarque trocados (issue #546): só reprova com o lado dos dois escrito e diferente
+  const lados: [string, Lado | null, Lado | null][] = [
+    ["embarque", ladoDoEmbarque(esperada), ladoDoEmbarque(lida)],
+    ["desembarque", ladoEscrito(esperada.dropoff_location), ladoEscrito(lida.dropoff_location)],
+  ];
+  for (const [campo, e, l] of lados) {
+    if (e && l && e !== l) out.push(`${campo}: ${NOME_DO_LADO[l]} ≠ ${NOME_DO_LADO[e]}`);
   }
   return out;
 }
@@ -133,8 +151,10 @@ export function compararCaso(
   return { resultado, diferencas };
 }
 
-/** Resumo de uma rodada: acerto = certos ÷ casos; erros graves = casos "errado". */
-export function resumoDaRodada(resultados: ResultadoDoCaso["resultado"][]) {
+/** Um caso avaliado na rodada: só o caso conferido por uma pessoa (`verificado`) prova algo (issue #546). */
+export type ItemDaRodada = { resultado: ResultadoDoCaso["resultado"] | "erro"; verificado: boolean };
+
+function contar(resultados: ItemDaRodada["resultado"][]) {
   const total = resultados.length;
   const conta = (r: string) => resultados.filter((x) => x === r).length;
   const certos = conta("certo");
@@ -147,5 +167,18 @@ export function resumoDaRodada(resultados: ResultadoDoCaso["resultado"][]) {
     acerto: total ? Math.round((certos / total) * 1000) / 10 : 0,
     // o que nunca pode acontecer: lançar errado
     semErroGrave: total ? Math.round(((total - conta("errado")) / total) * 1000) / 10 : 0,
+  };
+}
+
+/**
+ * Resumo de uma rodada: acerto = certos ÷ casos; erros graves = casos "errado". Os números de cima
+ * (e o "sem erro novo" da publicação) valem só sobre os casos VERIFICADOS: o caso automático grava
+ * como esperado a reserva como ficou, e um erro do bot que ninguém consertou daria "certo" (issue
+ * #546). Os não verificados aparecem à parte, em `aConferir`.
+ */
+export function resumoDaRodada(itens: ItemDaRodada[]) {
+  return {
+    ...contar(itens.filter((i) => i.verificado).map((i) => i.resultado)),
+    aConferir: contar(itens.filter((i) => !i.verificado).map((i) => i.resultado)),
   };
 }
