@@ -1,6 +1,13 @@
 import { assert, assertEquals } from "jsr:@std/assert";
 import { buscaNoPontoFixo, pontoFixoContraOEndereco } from "./ladoDaRota.ts";
-import { buscaNoDesembarqueDaVolta, diaSoDeCompromisso, umaReservaPorPassageiro, viagemSemPedidoDoCliente } from "./pedidoDoCliente.ts";
+import {
+  buscaNoDesembarqueDaVolta,
+  codigoDaViagemSemPedido,
+  diaSoDeCompromisso,
+  pendenciaDaConversaToda,
+  umaReservaPorPassageiro,
+  viagemSemPedidoDoCliente,
+} from "./pedidoDoCliente.ts";
 import { cancelamentosValidos, decidirCancelamentos } from "./revisaoPura.ts";
 import { clienteConcretizou, pedidoComDiaESentido } from "./sentinelaPura.ts";
 
@@ -79,6 +86,21 @@ Deno.test("4 viagemSemPedidoDoCliente: dia e sentido de cada viagem do bot vêm 
   assertEquals(viagemSemPedidoDoCliente(v("2026-11-27", "volta"), [v("2026-11-27", "volta")], msgs("tem vaga pra São Luís? rua do sol 10")), null);
   // dia confirmado com "sim" à equipe vale
   assertEquals(viagemSemPedidoDoCliente(v("2026-11-29", "volta"), [v("2026-11-29", "volta")], msgs("amanhã não, depois"), ["2026-11-29"]), null);
+});
+
+Deno.test("4b viagem a mais inventada barra a conversa inteira; os outros motivos, só a viagem (issue #556)", () => {
+  const v = (trip_date: string, direction: string, x: Record<string, string> = {}) => ({ trip_date, direction, ...x });
+  const so = msgs("deixa uma vaga pra mim segunda de manhã cedo, aqui em frente ao mercado");
+  const extra = [v("2026-11-30", "ida", { pickup_detail: "Em frente ao mercado" }), v("2026-11-30", "volta", { pickup_detail: "<UNKNOWN>" })];
+  const motivo = viagemSemPedidoDoCliente(extra[1], extra, so)!;
+  assertEquals(codigoDaViagemSemPedido(motivo), "viagem_a_mais");
+  // a Ida (sem trava própria) também fica pendente
+  const pendencias = [null, { motivo, codigo: codigoDaViagemSemPedido(motivo) }];
+  assertEquals(pendenciaDaConversaToda(pendencias)?.codigo, "viagem_a_mais");
+  // dia que o cliente não escreveu: pendência só daquela viagem
+  const outroDia = viagemSemPedidoDoCliente(v("2026-11-29", "volta"), [v("2026-11-29", "volta")], msgs("marca uma vaga amanhã pra São Luís"))!;
+  assertEquals(codigoDaViagemSemPedido(outroDia), "conferir");
+  assertEquals(pendenciaDaConversaToda([null, { motivo: outroDia, codigo: "conferir" }]), null);
 });
 
 Deno.test("5 diaSoDeCompromisso: 3ª pessoa e 'precisa/tem que estar'", () => {

@@ -1589,3 +1589,16 @@ export function viagemSemPedidoDoCliente(
   }
   return null;
 }
+
+/** Código da pendência de `viagemSemPedidoDoCliente` quando a leitura inventou uma viagem (lugar desconhecido). */
+export function codigoDaViagemSemPedido(motivo: string): "viagem_a_mais" | "conferir" {
+  return /^viagem a mais /.test(motivo) ? "viagem_a_mais" : "conferir";
+}
+
+/**
+ * Viagem a mais inventada pela leitura (issue #556): a leitura inteira fica suspeita, então nenhuma viagem da
+ * conversa lança sozinha. Devolve a pendência a pôr nas outras, ou null. Os outros motivos seguem por viagem.
+ */
+export function pendenciaDaConversaToda<P extends { codigo: string }>(pendencias: (P | null | undefined)[]): P | null {
+  return pendencias.find((p) => p?.codigo === "viagem_a_mais") ?? null;
+}

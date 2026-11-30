@@ -131,6 +131,8 @@ import {
   umaReservaPorPassageiro,
   sentidoConfirmado,
   cidadeConfirmada,
+  codigoDaViagemSemPedido,
+  pendenciaDaConversaToda,
   diaSoDeCompromisso,
   viagemSemPedidoDoCliente,
 } from "./pedidoDoCliente.ts";
@@ -1127,7 +1129,7 @@ async function lerEGravar(
     const semPedido = opcoes.lancar && !opcoes.confirmadoPelaEquipe
       ? viagemSemPedidoDoCliente(r as Parameters<typeof viagemSemPedidoDoCliente>[0], pedidos.map((x) => ({ trip_date: String(x.data ?? ""), direction: String(x.direcao ?? "") })), mensagensDoCliente, confirmadas)
       : null;
-    if (semPedido) travas.push({ motivo: semPedido, codigo: "conferir" });
+    if (semPedido) travas.push({ motivo: semPedido, codigo: codigoDaViagemSemPedido(semPedido) });
     const semEndereco = opcoes.lancar && !opcoes.confirmadoPelaEquipe ? buscaSemEndereco(r) : null;
     if (semEndereco) travas.push({ motivo: semEndereco, codigo: "endereco" });
     const nomeLancado = dono?.name ?? r.customer_name;
@@ -1221,6 +1223,13 @@ async function lerEGravar(
       if (pendencia) incertos.set(salvo.id, pendencia);
       if (v.aConfirmar.length) aConfirmar.set(salvo.id, [...v.aConfirmar]);
     }
+  }
+  // viagem a mais inventada: a leitura inteira fica suspeita, nenhuma viagem lança sozinha (issue #556)
+  const daConversa = pendenciaDaConversaToda([...incertos.values()]);
+  if (daConversa) {
+    evento("bot_viagem_a_mais_barra_a_conversa", { conversa: entrada.chatwootConversationId, viagens: gravados.length });
+    for (const id of gravados) if (!incertos.has(id)) incertos.set(id, daConversa);
+    for (const p of planejadas) p.pendencia ??= daConversa;
   }
   // dia que o cliente pediu e a leitura não trouxe nem já está reservado: pedido de fora (issue #335)
   const soPerguntados = diasSoPerguntados(mensagensDoCliente, pedidos.map((p) => p.data));
