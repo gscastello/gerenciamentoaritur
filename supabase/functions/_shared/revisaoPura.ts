@@ -10,7 +10,7 @@
 //   - preço NUNCA vem do modelo: é recalculado pela tabela (precoRevisado);
 //   - duplicada na mesma viagem criada pelo bot: cancela a mais nova (fica no histórico).
 
-import { normalizarTexto } from "./grafia.ts";
+import { normalizarTexto, TAG_FINAL } from "./grafia.ts";
 import { lugaresContraOSentido, REGRA_DO_LUGAR } from "./ladoDaRota.ts";
 import { ehMarcaDeAgendado, ehMarcaDeCorrecao, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
 
@@ -638,8 +638,6 @@ const dizQueDesiste = (texto: string) => {
   const oracoes = (texto.match(/[^.!?,;\n]+/g) ?? []).map((o) => ` ${normalizarTexto(o)} `.replace(/^ (\w+ ){0,8}?(?=nao )/, " "));
   return RE_DESISTENCIA.test(n) || oracoes.some((o) => RE_NAO_DA_PRA_IR.test(o)) || (RE_DESPACHO.test(n) && !RE_CARGA.test(n));
 };
-/** "…viu?", "tá?", "ok?" no fim não fazem da frase uma pergunta. */
-const TAG_FINAL = /(^|[\s,.!])(viu|t[aá]|entendeu|ok|certo|blz|beleza|n[eé]|sabe|tudo bem|combinado)\s*\?+/gi;
 /** A oração da desistência termina em "?" ("posso cancelar?", "não tem como eu ir mais cedo?"). */
 function desistenciaPerguntada(texto: string): boolean {
   const oracoes = texto.replace(TAG_FINAL, "$1.").match(/[^.!?\n]+[.!?\n]*/g) ?? [];
@@ -741,18 +739,21 @@ export function decidirCancelamentos(
     if (vistos.has(p.reserva_id)) continue;
     vistos.add(p.reserva_id);
     const r = ctx.reservas.find((x) => x.id === p.reserva_id);
-    if (!r || !evidenciaNaConversa(p.evidencia, ctx.conversa)) continue;
-    const quando = `${r.direcao === "ida" ? "Ida" : "Volta"} ${r.data.split("-").reverse().slice(0, 2).join("/")}`;
-    const pendencia = (motivo: string) =>
-      pendencias.push(`O cliente parece ter desistido da ${quando}: "${p.evidencia}" — ${motivo}. Confira e cancele pela Agenda.`);
-    const parte = partesDaEvidencia(p.evidencia).at(-1) ?? "";
-    const falaDele = [...ctx.falas]
-      .filter((f) => f.quem === "cliente" && ` ${normalizarTexto(f.texto)} `.includes(parte))
-      .sort((a, b) => b.em.localeCompare(a.em))[0];
-    const motivo = falaDele ? travaDaDesistencia(falaDele, r, p, ctx) : "a frase não é do cliente";
-    if (!motivo) {
-      cancelar.push({ reserva_id: r.id, evidencia: p.evidencia });
-      continue;
+    if (!r) continue;
+    // frase do modelo fora da conversa: não vale, mas a fala real do cliente ainda pode valer (#556)
+    const naConversa = evidenciaNaConversa(p.evidencia, ctx.conversa);
+    let falaDele: FalaDaRevisao | undefined;
+    let motivo: string | null = "a frase não está na conversa";
+    if (naConversa) {
+      const parte = partesDaEvidencia(p.evidencia).at(-1) ?? "";
+      falaDele = [...ctx.falas]
+        .filter((f) => f.quem === "cliente" && ` ${normalizarTexto(f.texto)} `.includes(parte))
+        .sort((a, b) => b.em.localeCompare(a.em))[0];
+      motivo = falaDele ? travaDaDesistencia(falaDele, r, p, ctx) : "a frase não é do cliente";
+      if (!motivo) {
+        cancelar.push({ reserva_id: r.id, evidencia: p.evidencia });
+        continue;
+      }
     }
     // a frase do modelo falhou: vale a fala do cliente mais recente, depois da reserva, que passe em TODAS as travas (#548)
     const outra = ctx.falas
@@ -760,7 +761,10 @@ export function decidirCancelamentos(
       .sort((a, b) => b.em.localeCompare(a.em))
       .find((f) => !travaDaDesistencia(f, r, p, ctx));
     if (outra) cancelar.push({ reserva_id: r.id, evidencia: outra.texto });
-    else pendencia(motivo);
+    else if (naConversa) {
+      const quando = `${r.direcao === "ida" ? "Ida" : "Volta"} ${r.data.split("-").reverse().slice(0, 2).join("/")}`;
+      pendencias.push(`O cliente parece ter desistido da ${quando}: "${p.evidencia}" — ${motivo}. Confira e cancele pela Agenda.`);
+    }
   }
   return { cancelar, pendencias };
 }

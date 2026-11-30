@@ -959,6 +959,8 @@ export function pontoEscrito(textos: string[], pontos: string[]): string | null 
     if (/ (ficar|fico|fica|ficarei|ficaremos|ficamos|ficam|ate (o|a|no|na|ao)) /.test(n) && !/ (esper|aguard)\w* /.test(n)) continue;
     // "De Pirapemas a São Luís! Ficaremos no retorno": indo PARA São Luís, o ponto é onde desce (issue #419)
     if (origemEscrita(t)?.sentido === "volta" || RE_IR_PARA_SAO_LUIS.test(n)) continue;
+    // "pra São Luís no retorno" / "até São Luís até o retorno": o Retorno é o destino, não o embarque (issue #556)
+    if (/ (pra|para|ate) (sao luis|slz|s luis|sao luiz) (no|na|ate o) retorno /.test(n)) continue;
     if (/ (rodoviaria|rodovaria|rodoviria|rodov|terminal) /.test(n)) achados.push("rodoviaria");
     // "parada das vans" é o Retorno das Vans, não a rodoviária (dono, 11/11 — issue #333)
     // "e retorno segunda-feira de manhã" é a viagem de volta, não o ponto Retorno (issue #419)
@@ -1506,6 +1508,56 @@ export function sentidoConfirmado(falas: FalaDoPedido[]): "ida" | "volta" | null
   return unico(out);
 }
 
+const RE_CIDADE_PERGUNTADA = / (?:(pirapemas|cantanhede) (?:certo|ne|correto|ok)|e (?:em|de|pra|para) (pirapemas|cantanhede)) /;
+
+/**
+ * A cidade de uma pergunta da equipe que o cliente confirmou ("Pirapemas, certo?" / "É em Cantanhede?" → "Sim"),
+ * no molde de `sentidoConfirmado` (issue #556). Cidades diferentes = null.
+ */
+export function cidadeConfirmada(falas: FalaDoPedido[]): "pirapemas" | "cantanhede" | null {
+  const out: ("pirapemas" | "cantanhede")[] = [];
+  for (let i = 0; i < falas.length; i++) {
+    const m = falas[i];
+    if (m.quem !== "equipe" || !m.texto.includes("?")) continue;
+    const achou = ` ${normalizarTexto(m.texto)} `.match(RE_CIDADE_PERGUNTADA);
+    const cidade = (achou?.[1] ?? achou?.[2]) as "pirapemas" | "cantanhede" | undefined;
+    if (!cidade) continue;
+    for (let k = i + 1; k < falas.length && k <= i + 3; k++) {
+      const r = falas[k];
+      if (r.quem === "equipe") break;
+      if (r.quem !== "cliente") continue;
+      if (RESPOSTA_SIM.test(normalizarTexto(r.texto))) out.push(cidade);
+      break;
+    }
+  }
+  return unico(out);
+}
+
+// "Você se refere ao Retorno?", "É na rodoviária?" — "retorno do <lugar>" é local da BR, não o ponto
+const RE_PONTO_PERGUNTADO = / (retorno|rodoviaria)(?! d[aeo] (?!vans ))/;
+
+/**
+ * O ponto fixo de uma pergunta da equipe que o cliente confirmou ("Você se refere ao Retorno?" → "Sim!"),
+ * no molde de `cidadeConfirmada` (simulação 29/11, caso "Duas reservas!"). Pontos diferentes = null.
+ */
+export function pontoConfirmado(falas: FalaDoPedido[]): "retorno" | "rodoviaria" | null {
+  const out: ("retorno" | "rodoviaria")[] = [];
+  for (let i = 0; i < falas.length; i++) {
+    const m = falas[i];
+    if (m.quem !== "equipe" || !m.texto.includes("?")) continue;
+    const ponto = ` ${normalizarTexto(m.texto)} `.match(RE_PONTO_PERGUNTADO)?.[1] as "retorno" | "rodoviaria" | undefined;
+    if (!ponto) continue;
+    for (let k = i + 1; k < falas.length && k <= i + 3; k++) {
+      const r = falas[k];
+      if (r.quem === "equipe") break;
+      if (r.quem !== "cliente") continue;
+      if (RESPOSTA_SIM.test(normalizarTexto(r.texto))) out.push(ponto);
+      break;
+    }
+  }
+  return unico(out);
+}
+
 // também na 3ª pessoa: "ela precisa estar lá segunda", "ele tem que estar", "ela tem consulta"
 const RE_COMPROMISSO = / (?:precis[ao] (?:estar|chegar)|(?:tenho|tem) (?:que|de) (?:estar|chegar)|compromisso|consulta|audiencia|exame|entrevista|prova) /;
 const RE_PEDIDO_DA_VIAGEM =
@@ -1561,4 +1613,17 @@ export function viagemSemPedidoDoCliente(
     return `o cliente pediu ida e volta e a leitura pôs as ${viagens.length} viagens na ${nome(r.direction)}`;
   }
   return null;
+}
+
+/** Código da pendência de `viagemSemPedidoDoCliente` quando a leitura inventou uma viagem (lugar desconhecido). */
+export function codigoDaViagemSemPedido(motivo: string): "viagem_a_mais" | "conferir" {
+  return /^viagem a mais /.test(motivo) ? "viagem_a_mais" : "conferir";
+}
+
+/**
+ * Viagem a mais inventada pela leitura (issue #556): a leitura inteira fica suspeita, então nenhuma viagem da
+ * conversa lança sozinha. Devolve a pendência a pôr nas outras, ou null. Os outros motivos seguem por viagem.
+ */
+export function pendenciaDaConversaToda<P extends { codigo: string }>(pendencias: (P | null | undefined)[]): P | null {
+  return pendencias.find((p) => p?.codigo === "viagem_a_mais") ?? null;
 }

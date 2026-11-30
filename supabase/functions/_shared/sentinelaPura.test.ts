@@ -140,3 +140,46 @@ Deno.test("sentinela: pedido que já tem reserva do mesmo telefone (com ou sem o
   // sem telefone, não tira nada
   assertEquals(semReservaDoMesmoTelefone(pedidos, reservas, null), pedidos);
 });
+
+Deno.test("#556 portão da sentinela: pedido real sem marca concretiza; pergunta continua sem concretizar", async () => {
+  const { clienteConcretizou } = await import("./sentinelaPura.ts");
+  const f = (quem: string, texto: string, min: number) => ({ quem, texto, em: new Date(Date.UTC(2026, 10, 18, 13, min)).toISOString() });
+  const sim = (...falas: [string, string][]) => clienteConcretizou(falas.map(([q, t], i) => f(q, t, i * 5)));
+  // R1: "viu?", "tá?", "tá bom?" no fim não fazem da fala uma pergunta
+  assertEquals(sim(["cliente", "Fico na rua das flores, casa 10, viu?"]), true);
+  assertEquals(sim(["cliente", "Pode marcar, tá bom?"]), true);
+  assertEquals(sim(["cliente", "Confirmado, ok?"]), true);
+  // R2: resposta à pergunta do endereço feita sem "?"
+  assertEquals(sim(["cliente", "Tem vaga amanhã?"], ["equipe", "Qual o endereço pra lhe buscar"], ["cliente", "Cohatrac 4"]), true);
+  assertEquals(sim(["cliente", "Tem vaga amanhã?"], ["equipe", "Pra lhe buscar"], ["cliente", "é no cohatrac"]), true);
+  // R3: pedidos que valem mesmo com "?" e os que valem só sem "?"
+  assertEquals(sim(["cliente", "Tem uma vaguinha pra mim amanhã?"]), true);
+  assertEquals(sim(["cliente", "Marca mais duas?"]), true);
+  assertEquals(sim(["cliente", "Queria que o senhor reservasse a ida de amanhã"]), true);
+  assertEquals(sim(["cliente", "Preciso ir amanhã cedo pra São Luís"]), true);
+  assertEquals(sim(["cliente", "Volto com vocês sexta"]), true);
+  assertEquals(sim(["cliente", "São 2 passagens pra amanhã"]), true);
+  assertEquals(sim(["cliente", "Uma passagem pra amanhã por favor"]), true);
+  // R4: a equipe afirma o embarque ou resume e o cliente concorda
+  assertEquals(sim(["equipe", "Vamos buscar na Aurora amanhã às 5h"], ["cliente", "Isso"]), true);
+  assertEquals(sim(["equipe", "2 passagens pra amanhã. Certo?"], ["cliente", "Correto"]), true);
+  // R5: formulário preenchido
+  assertEquals(sim(["cliente", "Nome: Fulano\nData da viagem: 20/11\nLocal de embarque: Centro"]), true);
+  // oração que não é pergunta dá o embarque mesmo com "?" na fala
+  assertEquals(sim(["cliente", "Tem vaga amanhã? Moro na rua do sol, 12"]), true);
+  // negativos: continuam sem concretizar
+  assertEquals(sim(["cliente", "quanto é pra me buscar na rua do sol?"]), false);
+  assertEquals(sim(["cliente", "tem vaga amanhã? qual o valor?"]), false);
+  assertEquals(sim(["cliente", "duas passagens quanto fica?"]), false);
+  assertEquals(sim(["cliente", "vou ver e te falo"]), false);
+  assertEquals(sim(["cliente", "se tiver vaga me avisa?"]), false);
+  assertEquals(sim(["cliente", "Tem vaga amanhã?"], ["equipe", "Qual o endereço pra lhe buscar"], ["cliente", "Ok"]), false);
+  assertEquals(sim(["cliente", "Tem vaga amanhã?"], ["equipe", "Qual o endereço pra lhe buscar?"], ["cliente", "Ok"]), false);
+  assertEquals(sim(["cliente", "minha mãe vai amanhã?"]), false);
+  assertEquals(sim(["cliente", "é no cohatrac"]), false);
+  // desistiu na resposta ao endereço; "quero ir" sem dia é consulta; link encaminhado e "número" com "tá?" não são embarque
+  assertEquals(sim(["equipe", "Qual o endereço pra lhe buscar"], ["cliente", "a pessoa desistiu"]), false);
+  assertEquals(sim(["cliente", "quero ir só até Miranda"]), false);
+  assertEquals(sim(["cliente", "https://exemplo.com/v?x=1 Boa noite, que nada falte na minha casa"]), false);
+  assertEquals(sim(["cliente", "Me mande o número do motorista, tá?"]), false);
+});
