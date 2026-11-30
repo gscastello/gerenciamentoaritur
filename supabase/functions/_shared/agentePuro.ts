@@ -863,6 +863,20 @@ export function bairroEscritoNoEndereco<T extends { neighborhood: string }>(
 }
 
 /**
+ * Bairro vazio, mas o detalhe do embarque COMEÇA (antes da 1ª vírgula) com o nome de um bairro conhecido
+ * ("Planalto Pingão, Estrada…"): vale o nome canônico. Sem acento/maiúscula; rua ou nome desconhecido = null.
+ */
+export function bairroDoInicioDoDetalhe(
+  bairro: string | null | undefined,
+  detalhe: string | null | undefined,
+  conhecidos: string[],
+): string | null {
+  if (String(bairro ?? "").trim()) return null;
+  const primeiro = normalizar(String(detalhe ?? "").split(",")[0]);
+  return primeiro ? conhecidos.find((b) => normalizar(b) === primeiro) ?? null : null;
+}
+
+/**
  * Trecho com cidade intermediária (issue #326, dono 11/11): R$ 50 ou mais é reserva normal;
  * abaixo disso só pede confirmação em dia cheio — para não faltar lugar a quem vai até São
  * Luís (R$ 60). "Dia cheio" = sobram menos de `vagasMinimas` depois desta reserva.

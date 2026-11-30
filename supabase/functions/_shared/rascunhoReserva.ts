@@ -31,6 +31,7 @@ import {
   bairroPelosLugares,
   type LugarDeSaoLuis,
   regraDoTrecho,
+  bairroDoInicioDoDetalhe,
 } from "./agentePuro.ts";
 import { chatwootClient } from "./chatwootClient.ts";
 import { mensagensComTranscricoesDoBot } from "./transcricao.ts";
@@ -1187,6 +1188,17 @@ async function lerEGravar(
       r.notes = [r.notes, `Não bate com o cliente: ${naoBate.join("; ")}.`].filter(Boolean).join(" ").slice(0, 300);
       if (barra) {
         pendencia ??= { motivo: `a reserva pronta não bate com o que o cliente escreveu: ${naoBate.join("; ")}`, codigo: "conferir" };
+      }
+    }
+    // bairro vazio, mas o endereço começa pelo nome de um bairro conhecido: preenche (sem inventar)
+    if (r.route_point_code === "busca" && r.direction === "ida") {
+      const doDetalhe = bairroDoInicioDoDetalhe(r.pickup_neighborhood, r.pickup_detail, [
+        ...ctx.bairrosTabela.map((b) => b.neighborhood),
+        ...ctx.bairrosSaoLuis.split(", "),
+      ]);
+      if (doDetalhe) {
+        r.pickup_neighborhood = doDetalhe;
+        r.notes = [r.notes, `Bairro pelo início do endereço: ${doDetalhe}.`].filter(Boolean).join(" ").slice(0, 300);
       }
     }
     const linha = {

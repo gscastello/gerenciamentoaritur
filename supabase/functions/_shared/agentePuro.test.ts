@@ -8,6 +8,7 @@ import {
   cronogramaValido,
   lugarNoCronograma,
   bairroDaTabela,
+  bairroDoInicioDoDetalhe,
   bairroPorApelido,
   trechoDoPedido,
   calcularTotal,
@@ -773,4 +774,12 @@ Deno.test("#524: horário de um dia só com os horários daquele dia consultados
   assertEquals(n("Amanhã, terça, passamos às 5:40.", true), 0);
   assertEquals(n("Amanhã temos vaga sim.", false), 0);
   assertEquals(n("A van sai do Retorno a partir das 6h.", false), 0);
+});
+
+Deno.test("bairroDoInicioDoDetalhe: bairro vazio e detalhe começando por bairro conhecido", () => {
+  const conhecidos = ["Planalto Pingão", "Turu"];
+  assertEquals(bairroDoInicioDoDetalhe(null, "planalto pingao, Estrada de Ribamar, km 01", conhecidos), "Planalto Pingão");
+  assertEquals(bairroDoInicioDoDetalhe("Turu", "Planalto Pingão, Estrada", conhecidos), null);
+  assertEquals(bairroDoInicioDoDetalhe(null, "Rua das Flores, Planalto Pingão", conhecidos), null);
+  assertEquals(bairroDoInicioDoDetalhe(null, null, conhecidos), null);
 });
