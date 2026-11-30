@@ -640,6 +640,10 @@ Deno.test("#301 regressão: a cidade escrita em QUALQUER mensagem do cliente val
   assertEquals(cidadeEscritaPeloCliente(["moro em Pirapemas", "mas vou embarcar em Cantanhede"]), null);
   assertEquals(cidadeEscritaPeloCliente(["descida da Inês"]), null);
   assertEquals(cidadeEscritaPeloCliente([]), null);
+  // #556 "vindo de"/"venho de" é a origem anterior, não o embarque; "saindo de" continua contando
+  assertEquals(cidadeEscritaPeloCliente(["tô vindo de Cantanhede", "embarco em Pirapemas"]), "pirapemas");
+  assertEquals(cidadeEscritaPeloCliente(["venho de Catanhede amanhã"]), null);
+  assertEquals(cidadeEscritaPeloCliente(["saindo de Pirapemas"]), "pirapemas");
 });
 
 Deno.test("#301: o Agendado relê com o modelo capaz antes de ficar pendente por falta de leitura", () => {

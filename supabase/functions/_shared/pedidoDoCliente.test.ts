@@ -512,6 +512,39 @@ Deno.test("#454 conferência final: 'Ficar no retorno' numa Volta é onde desce,
   assertEquals(conferenciaFinal({ ...volta, route_point_code: null }, espera, ctx).length, 1);
 });
 
+Deno.test("#556 'pra São Luís no retorno' é destino, não o ponto Retorno", async () => {
+  const { conferenciaFinal, pontoEscrito } = await import("./pedidoDoCliente.ts");
+  const pontos = ["busca", "rodoviaria", "retorno", "outro"];
+  assertEquals(pontoEscrito(["Amanhã pra São Luís no retorno"], pontos), null);
+  assertEquals(pontoEscrito(["É para São Luís na retorno"], pontos), null);
+  // esperando no retorno continua sendo o ponto
+  assertEquals(pontoEscrito(["fico esperando no retorno, vou pra Pirapemas"], pontos), "retorno");
+  const ctx = { hoje: "2026-11-17", pedidosLidos: 1 };
+  const volta = { trip_date: "2026-11-18", direction: "volta", quantity: 1, route_point_code: null };
+  // Volta de Campestre (caso fictício)
+  const msgs = [
+    { texto: "Tem vaga amanhã? Moro em Campestre", em: "2026-11-17T23:39:00Z" },
+    { texto: "Amanhã pra São Luís no retorno", em: "2026-11-17T23:40:00Z" },
+  ];
+  assertEquals(conferenciaFinal(volta, msgs, ctx), []);
+});
+
+Deno.test("#556 cidade confirmada com 'sim'", async () => {
+  const { cidadeConfirmada } = await import("./pedidoDoCliente.ts");
+  const f = (quem: string, texto: string) => ({ quem, texto, em: QUARTA });
+  assertEquals(cidadeConfirmada([f("equipe", "Pirapemas, certo?"), f("cliente", "sim")]), "pirapemas");
+  assertEquals(cidadeConfirmada([f("equipe", "É em Cantanhede?"), f("cliente", "Isso")]), "cantanhede");
+  assertEquals(cidadeConfirmada([f("equipe", "Cantanhede certo?"), f("cliente", "correto")]), "cantanhede");
+  // "não", outra resposta, sem pergunta ou cidades diferentes: null
+  assertEquals(cidadeConfirmada([f("equipe", "Pirapemas, certo?"), f("cliente", "não")]), null);
+  assertEquals(cidadeConfirmada([f("equipe", "Pirapemas, certo?"), f("cliente", "é em Cantanhede")]), null);
+  assertEquals(cidadeConfirmada([f("equipe", "Pirapemas, certo."), f("cliente", "sim")]), null);
+  assertEquals(
+    cidadeConfirmada([f("equipe", "Pirapemas, certo?"), f("cliente", "sim"), f("equipe", "É em Cantanhede?"), f("cliente", "sim")]),
+    null,
+  );
+});
+
 Deno.test("#465 origem com o nome da parada escrito errado", async () => {
   const { origemEscrita, origemDoPedido, paradasCorrigidas } = await import("./pedidoDoCliente.ts");
   assertEquals(origemEscrita("Qual o valor da passagem de entrocamento a Pirapemas?")?.de, "entroncamento");

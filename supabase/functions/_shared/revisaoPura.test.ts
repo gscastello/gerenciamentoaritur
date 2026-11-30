@@ -392,8 +392,9 @@ Deno.test("#490 desistência: cancela sozinho só quando é claro; qualquer dúv
   const cancela = (o?: Parameters<typeof caso>[0]) => caso(o).cancelar.map((c) => c.reserva_id);
   assertEquals(cancela(), ["r1"]);
   assertEquals(caso().pendencias, []);
-  // sem a frase na conversa: descartado, nem pendência
-  assertEquals(caso({ evidencia: "não quero mais viajar com vocês" }), { cancelar: [], pendencias: [] });
+  // sem a frase na conversa: vale a fala real do cliente que passa em todas as travas (#556); se nenhuma passa, descartado, nem pendência
+  assertEquals(caso({ evidencia: "não quero mais viajar com vocês" }), { cancelar: [{ reserva_id: "r1", evidencia: frase }], pendencias: [] });
+  assertEquals(caso({ evidencia: "não quero mais viajar com vocês", texto: "Posso desmarcar?" }), { cancelar: [], pendencias: [] });
   const vira = (o: Parameters<typeof caso>[0], motivo: string) => {
     const r = caso(o);
     assertEquals(r.cancelar, [], motivo);
@@ -559,6 +560,28 @@ Deno.test("#548 desistência: frases reais que faltavam cancelam; encomenda, ter
   // a fala de antes da reserva não serve de reserva
   const t = decide([{ texto: "Posso cancelar?" }, { texto: "Não vou mais", em: "2026-11-20T10:00:00.000Z" }], { evidencia: "Posso cancelar?" });
   assertEquals(t.cancelar, []);
+  // #556 a frase do modelo não está na conversa: a fala real do cliente ainda vale, se passar em todas as travas
+  const inventada = "frase que o modelo inventou";
+  const u = decide([{ texto: "quero cancelar, consegui uma carona" }], { evidencia: inventada });
+  assertEquals(u.cancelar, [{ reserva_id: "r1", evidencia: "quero cancelar, consegui uma carona" }]);
+  for (const falas of [
+    ["Não dá pra ir cedo"],
+    ["Não vou mais de manhã"],
+    ["Não vou mais", "pensando bem vou"],
+    ["Minha irmã não vai mais"],
+    ["Se chover não vou mais"],
+    ["Acho que não vou poder ir"],
+    ["Posso cancelar?"],
+    ["Não vou mais, passa pra sexta"],
+    ["Vou despachar uma encomenda amanhã"],
+    ["Pode despachar"],
+    ["obrigado"],
+  ]) {
+    const v = decide(falas.map((texto) => ({ texto })), { evidencia: inventada });
+    assertEquals(v.cancelar, [], falas.join(" / "));
+    assertEquals(v.pendencias, [], "sem prova na conversa não vira pendência");
+  }
+  assertEquals(decide([{ texto: "Não vou mais" }], { evidencia: inventada, quantidade: 2 }).cancelar, [], "só uma de duas");
 });
 
 Deno.test("#548 quantidade: 'mais 1 vaga' ou outro trecho não soma na reserva existente", async () => {
