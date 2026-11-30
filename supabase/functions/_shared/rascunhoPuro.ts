@@ -1567,3 +1567,15 @@ export const AVISO_DIA_DA_EQUIPE =
 export function naoPerguntarPorAudioNaoLido(textosDoCliente: string[]): boolean {
   return (textosDoCliente ?? []).some((t) => ehMensagemIlegivel(String(t ?? "")));
 }
+
+/**
+ * Palavras do endereço lido que o cliente não escreveu (issue #568): "alonco. Costa" lido como
+ * "alongo Costa". O que vem entre parênteses é nota do leitor ("localização enviada") e fica de fora;
+ * palavras curtas (rua, casa, nº) e nomes da tabela também.
+ */
+export function palavrasInventadas(detalhe: string | null | undefined, textosDoCliente: string[], conhecidas: string[] = []): string[] {
+  const semNota = String(detalhe ?? "").replace(/\([^)]*\)/g, " ");
+  const ditas = new Set(normalizarTexto([...textosDoCliente, ...conhecidas].join(" ")).split(/[^a-z0-9]+/));
+  const palavras = normalizarTexto(semNota).split(/[^a-z0-9]+/).filter((p) => p.length >= 4 && !/^\d+$/.test(p));
+  return [...new Set(palavras.filter((p) => !ditas.has(p)))];
+}

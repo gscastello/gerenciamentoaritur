@@ -31,6 +31,7 @@ import {
   pendenciasAtuais,
   planejarAtualizacao,
   semMarcaDoDia,
+  palavrasInventadas,
 } from "./rascunhoPuro.ts";
 
 const pontos = { ida: ["busca", "rodoviaria", "postocarone", "retorno", "br", "outro"], volta: ["pirapemas", "cantanhede"] };
@@ -1269,4 +1270,12 @@ Deno.test("#488: a parte fixa da leitura não muda com o dia nem com o passageir
   assertEquals(blocos[0].cache_control, { type: "ephemeral", ttl: "1h" });
   assertEquals(blocos.length, 2);
   assertEquals(sistemaComCache(a.fixa, "").length, 1);
+});
+
+Deno.test("#568: endereço com palavra que o cliente não escreveu", () => {
+  const cliente = ["Rua das flores q a casa 18  alonco. Costa."];
+  assertEquals(palavrasInventadas("Rua das Flores, casa 18, alongo Costa (localização enviada)", cliente), ["alongo"]);
+  assertEquals(palavrasInventadas("Rua das Flores, casa 18, alonco Costa (localização enviada)", cliente), []);
+  assertEquals(palavrasInventadas("Rua 2, Cohatrac", ["rua 2 coatrac"], ["Cohatrac"]), []);
+  assertEquals(palavrasInventadas(null, cliente), []);
 });
