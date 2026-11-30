@@ -10,7 +10,7 @@
 //   - preço NUNCA vem do modelo: é recalculado pela tabela (precoRevisado);
 //   - duplicada na mesma viagem criada pelo bot: cancela a mais nova (fica no histórico).
 
-import { normalizarTexto } from "./grafia.ts";
+import { normalizarTexto, TAG_FINAL } from "./grafia.ts";
 import { lugaresContraOSentido, REGRA_DO_LUGAR } from "./ladoDaRota.ts";
 import { ehMarcaDeAgendado, ehMarcaDeCorrecao, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
 
@@ -638,8 +638,6 @@ const dizQueDesiste = (texto: string) => {
   const oracoes = (texto.match(/[^.!?,;\n]+/g) ?? []).map((o) => ` ${normalizarTexto(o)} `.replace(/^ (\w+ ){0,8}?(?=nao )/, " "));
   return RE_DESISTENCIA.test(n) || oracoes.some((o) => RE_NAO_DA_PRA_IR.test(o)) || (RE_DESPACHO.test(n) && !RE_CARGA.test(n));
 };
-/** "…viu?", "tá?", "ok?" no fim não fazem da frase uma pergunta. */
-const TAG_FINAL = /(^|[\s,.!])(viu|t[aá]|entendeu|ok|certo|blz|beleza|n[eé]|sabe|tudo bem|combinado)\s*\?+/gi;
 /** A oração da desistência termina em "?" ("posso cancelar?", "não tem como eu ir mais cedo?"). */
 function desistenciaPerguntada(texto: string): boolean {
   const oracoes = texto.replace(TAG_FINAL, "$1.").match(/[^.!?\n]+[.!?\n]*/g) ?? [];

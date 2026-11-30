@@ -7,6 +7,7 @@
 // passageiro que pode ficar para trás. Antes de avisar, confere a conversa: a equipe disse que está
 // lotado, ou o cliente disse que era só consulta / desistiu? Então não é pedido vivo.
 
+import { TAG_FINAL, temDataNoTexto } from "./grafia.ts";
 import { ehMarcaDeAgendado, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
 import { normalizarTelefone, variantesTelefone } from "./telefone.ts";
 import { datasEscritas, origemDoPedido, sentidoDoTrecho, sentidoEscrito } from "./pedidoDoCliente.ts";
@@ -147,6 +148,36 @@ const RE_E_NO_LUGAR = /^ (e |fica |sera |seria |ali )?(no|na|em) [a-z]/;
 // "Buscar na Aurora, certo?" → "Sim": o cliente confirmou o embarque que a equipe repetiu
 const RE_EQUIPE_REPETIU_EMBARQUE = / (buscar|busca|saida|saindo|embarc\w*|retorno|rodoviaria) /;
 const RE_SIM_CURTO = /^ (sim|isso|isso mesmo|isso ai|ok|certo|exato|correto|pode ser|positivo)( \w+)? $/;
+// pedido que vale mesmo em forma de pergunta: "tem uma vaguinha pra mim?", "marca mais duas?" (issue #556)
+const RE_PEDIU_MESMO_PERGUNTANDO =
+  / (vaguinhas?|marc[ae] mais (uma|duas|dois|tres|\d+)|(queria|gostaria) que (o senhor|a senhora|voce|vc|vcs) (reserv|deix|marc)\w*) /;
+// pedido só quando não é pergunta: "preciso ir amanhã", "volto com vocês", "são 2 passagens" (issue #556)
+const RE_PEDIU_SEM_PERGUNTA =
+  / ((quero|queria|preciso|precisava|(to|tou|estou|tava|estava) precisando) (de )?(ir|voltar|viajar)|(vou|volto|vamos|voltamos) com (voces|vcs|vc)|(to|tou|estou) indo (pra|para|pro)|sao (\d+|duas|dois|tres|quatro|cinco) passage\w*) /;
+const RE_PASSAGEM_POR_FAVOR = / passage\w* .*por favor /;
+const RE_PERGUNTA_DE_PRECO_OU_HORA = / (qual|quanto|quantos|valor|preco|horario|hora|horas|que horas) /;
+// a equipe pede o endereço sem "?": "Qual o endereço pra lhe buscar" (issue #556)
+const RE_EQUIPE_PEDE_ENDERECO = / (qual (o |seu )?endereco|(pra|para) (lhe|te) buscar|pode buscar|saindo d(a|e) onde) /;
+// resposta que não dá o lugar: "ok", "obrigado", "vou ver", "depois", "não sei"
+const RE_SO_RECADO =
+  /^ ((ok|okay|sim|ta|blz|beleza|certo|tudo bem|ta bom|ta certo|entendi|aham|hum|oi|ola|valeu|obrigad\w*|bom dia|boa tarde|boa noite|kk\w*) ?)+ $/;
+const RE_DUVIDA = / (vou ver|depois|nao|talvez|vejo|aviso|te falo|lhe falo|desist\w*|cancel\w*) /;
+// a equipe resume a reserva sem perguntar: "2 passagens pra amanhã", "vamos buscar na Aurora"
+const RE_EQUIPE_RESUMIU = / ((\d+|uma|duas|dois|tres) passage\w*|passagem (pra|para|de)) /;
+const RE_CONCORDOU = /^ (sim|isso|isso mesmo|isso ai|correto|exato|positivo|certinho)( \w+)? $/;
+// formulário preenchido: "Data da viagem: … Local de embarque: …"
+const RE_FORMULARIO = / data da viagem /;
+const RE_FORMULARIO_LOCAL = / (local|embarque) /;
+
+// fala que tinha "?" (de verdade ou "viu?"): só lugar com nome de logradouro conta — "casa", "número", "frente",
+// "posto" soltos num áudio longo eram conversa, não embarque (medição de 29/11 nas conversas sem reserva)
+const RE_ONDE_EMBARCA_FORTE = / (rua|av|avenida|travessa|tv|praca|povoado|bairro|condominio|residencial|quadra|bloco) /;
+const semLink = (texto: string) => String(texto ?? "").replace(/https?:\/\/\S+/g, " ");
+/** Tira links e as tags de fim ("viu?", "tá?", "tá bom?") que não fazem da fala uma pergunta. */
+const semTagFinal = (texto: string) => semLink(texto).replace(TAG_FINAL, "$1.").replace(/(^|[\s,.!])t[aá] bom\s*\?+/gi, "$1.");
+/** As orações da fala que não são pergunta, juntas (a fala sem "?" volta inteira). */
+const oracoesSemPergunta = (texto: string) =>
+  (semTagFinal(texto).match(/[^.!?\n]+[.!?\n]*/g) ?? []).filter((o) => !o.includes("?")).join(" . ");
 
 /**
  * Pedido de reserva com todas as letras DEPOIS do último "Agendado ☑️" (issue #461): "deixa
@@ -183,15 +214,38 @@ export function clienteConcretizou(falas: { quem: string; texto: string; em: str
   return ordenadas.some((f, i) => {
     if (f.quem === "equipe") return ehMarcaDeAgendado(f.texto);
     if (f.quem !== "cliente") return false;
-    const t = norm(f.texto);
-    if (RE_PEDIU_RESERVA.test(t)) return true;
-    if (String(f.texto).includes("?")) return false;
-    if (RE_CONFIRMOU.test(t)) return true;
+    const t = norm(semLink(f.texto));
+    if (RE_PEDIU_RESERVA.test(t) || RE_PEDIU_MESMO_PERGUNTANDO.test(t)) return true;
+    const tinhaInterrogacao = semLink(f.texto).includes("?");
     const anterior = ordenadas[i - 1];
+    const tAnterior = anterior?.quem === "equipe" ? norm(anterior.texto) : "";
+    const pediuEndereco = RE_EQUIPE_PEDE_ENDERECO.test(tAnterior);
+    // numa fala com pergunta de verdade, só as orações que não são pergunta podem dar o embarque
+    if (semTagFinal(f.texto).includes("?")) {
+      const resto = norm(oracoesSemPergunta(f.texto));
+      return RE_ONDE_EMBARCA_FORTE.test(resto) && !RE_PERGUNTA_DE_PRECO_OU_HORA.test(resto) && !parteDeUmaPergunta(f, doCliente);
+    }
+    // "quero ir", "precisava voltar" só com o dia na mesma fala ("quero ir pra Miranda" é consulta)
+    if (RE_PEDIU_SEM_PERGUNTA.test(t) && temDataNoTexto(f.texto)) return true;
+    if (RE_PASSAGEM_POR_FAVOR.test(t) && !RE_PERGUNTA_DE_PRECO_OU_HORA.test(t)) return true;
+    if (RE_CONFIRMOU.test(t)) return true;
+    if (RE_FORMULARIO.test(t) && RE_FORMULARIO_LOCAL.test(t)) return true;
     if (anterior?.quem === "equipe" && anterior.texto.includes("?") && RE_E_NO_LUGAR.test(t)) return true;
-    const perguntou = anterior?.quem === "equipe" && (anterior.texto.includes("?") || / certo $/.test(norm(anterior.texto)));
-    if (perguntou && RE_EQUIPE_REPETIU_EMBARQUE.test(norm(anterior.texto)) && RE_SIM_CURTO.test(t)) return true;
-    return RE_ONDE_EMBARCA.test(t) && !parteDeUmaPergunta(f, doCliente);
+    // resposta à pergunta do endereço (com ou sem "?"): um lugar ou um nome curto, sem dúvida nem preço/horário
+    if (pediuEndereco) {
+      const palavras = t.trim().split(" ").filter(Boolean).length;
+      const curto = palavras > 0 && palavras <= 6 && !RE_SO_RECADO.test(t) && !RE_DUVIDA.test(t) && !RE_PERGUNTA_DE_PRECO_OU_HORA.test(t);
+      if (curto || (RE_ONDE_EMBARCA.test(t) && !RE_PERGUNTA_DE_PRECO_OU_HORA.test(t) && !RE_DUVIDA.test(t))) return true;
+    }
+    // a equipe repetiu o embarque ou resumiu as passagens e o cliente concordou (não vale na pergunta do endereço)
+    if (tAnterior && !pediuEndereco) {
+      const perguntou = anterior.texto.includes("?") || / certo $/.test(tAnterior);
+      if (perguntou && RE_EQUIPE_REPETIU_EMBARQUE.test(tAnterior) && RE_SIM_CURTO.test(t)) return true;
+      if ((RE_EQUIPE_REPETIU_EMBARQUE.test(tAnterior) || RE_EQUIPE_RESUMIU.test(tAnterior)) && RE_CONCORDOU.test(t)) return true;
+    }
+    // fala com link é conteúdo encaminhado (vídeo, corrente), não o lugar do embarque
+    if (/https?:\/\//.test(f.texto)) return false;
+    return (tinhaInterrogacao ? RE_ONDE_EMBARCA_FORTE : RE_ONDE_EMBARCA).test(t) && !parteDeUmaPergunta(f, doCliente);
   });
 }
 
