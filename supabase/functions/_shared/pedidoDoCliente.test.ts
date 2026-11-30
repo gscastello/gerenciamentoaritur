@@ -763,3 +763,19 @@ Deno.test("grafia: 'Papirapemas' é lido como Pirapemas", async () => {
   assertEquals(origemEscrita("de Cantanhede pra Papirapemas"), { sentido: "ida", de: "cantanhede", para: "pirapemas" });
   assertEquals(origemEscrita("saindo de Papirapemas pra São Luís")?.de, "pirapemas");
 });
+
+Deno.test("simulação 29/11: ponto confirmado com 'sim' ('Você se refere ao Retorno?' → 'Sim!')", async () => {
+  const { pontoConfirmado } = await import("./pedidoDoCliente.ts");
+  const f = (quem: string, texto: string) => ({ quem, texto, em: QUARTA });
+  assertEquals(pontoConfirmado([f("equipe", "Você se refere ao Retorno?"), f("cliente", "Sim!")]), "retorno");
+  assertEquals(pontoConfirmado([f("equipe", "Retorno das vans?"), f("cliente", "isso")]), "retorno");
+  assertEquals(pontoConfirmado([f("equipe", "É na rodoviária?"), f("cliente", "sim")]), "rodoviaria");
+  // "retorno do Maracanã" é local da BR; "não", sem pergunta ou pontos diferentes: null
+  assertEquals(pontoConfirmado([f("equipe", "É no retorno do Maracanã?"), f("cliente", "sim")]), null);
+  assertEquals(pontoConfirmado([f("equipe", "Você se refere ao Retorno?"), f("cliente", "não, em casa")]), null);
+  assertEquals(pontoConfirmado([f("equipe", "Saída do retorno"), f("cliente", "sim")]), null);
+  assertEquals(
+    pontoConfirmado([f("equipe", "Retorno?"), f("cliente", "sim"), f("equipe", "Rodoviária?"), f("cliente", "sim")]),
+    null,
+  );
+});

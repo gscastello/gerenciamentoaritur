@@ -1533,6 +1533,31 @@ export function cidadeConfirmada(falas: FalaDoPedido[]): "pirapemas" | "cantanhe
   return unico(out);
 }
 
+// "Você se refere ao Retorno?", "É na rodoviária?" — "retorno do <lugar>" é local da BR, não o ponto
+const RE_PONTO_PERGUNTADO = / (retorno|rodoviaria)(?! d[aeo] (?!vans ))/;
+
+/**
+ * O ponto fixo de uma pergunta da equipe que o cliente confirmou ("Você se refere ao Retorno?" → "Sim!"),
+ * no molde de `cidadeConfirmada` (simulação 29/11, caso "Duas reservas!"). Pontos diferentes = null.
+ */
+export function pontoConfirmado(falas: FalaDoPedido[]): "retorno" | "rodoviaria" | null {
+  const out: ("retorno" | "rodoviaria")[] = [];
+  for (let i = 0; i < falas.length; i++) {
+    const m = falas[i];
+    if (m.quem !== "equipe" || !m.texto.includes("?")) continue;
+    const ponto = ` ${normalizarTexto(m.texto)} `.match(RE_PONTO_PERGUNTADO)?.[1] as "retorno" | "rodoviaria" | undefined;
+    if (!ponto) continue;
+    for (let k = i + 1; k < falas.length && k <= i + 3; k++) {
+      const r = falas[k];
+      if (r.quem === "equipe") break;
+      if (r.quem !== "cliente") continue;
+      if (RESPOSTA_SIM.test(normalizarTexto(r.texto))) out.push(ponto);
+      break;
+    }
+  }
+  return unico(out);
+}
+
 // também na 3ª pessoa: "ela precisa estar lá segunda", "ele tem que estar", "ela tem consulta"
 const RE_COMPROMISSO = / (?:precis[ao] (?:estar|chegar)|(?:tenho|tem) (?:que|de) (?:estar|chegar)|compromisso|consulta|audiencia|exame|entrevista|prova) /;
 const RE_PEDIDO_DA_VIAGEM =

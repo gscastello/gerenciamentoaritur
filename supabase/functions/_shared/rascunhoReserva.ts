@@ -131,6 +131,7 @@ import {
   umaReservaPorPassageiro,
   sentidoConfirmado,
   cidadeConfirmada,
+  pontoConfirmado,
   codigoDaViagemSemPedido,
   pendenciaDaConversaToda,
   diaSoDeCompromisso,
@@ -1106,6 +1107,16 @@ async function lerEGravar(
     if (pontoProvado) {
       evento("bot_ponto_corrigido_por_prova", { conversa: entrada.chatwootConversationId, de: r.route_point_code, para: pontoProvado.route_point_code });
       Object.assign(r, pontoProvado, { pickup_neighborhood: null });
+    }
+    // busca sem endereço e o cliente confirmou o ponto que a equipe perguntou ("Retorno?" → "Sim!")
+    const pontoDaEquipe = r.direction === "ida" && buscaSemEndereco(r) ? pontoConfirmado(falasDoPedido) : null;
+    if (pontoDaEquipe) {
+      evento("bot_ponto_confirmado", { conversa: entrada.chatwootConversationId, para: pontoDaEquipe });
+      Object.assign(r, {
+        route_point_code: pontoDaEquipe,
+        pickup_detail: pontoDaEquipe === "rodoviaria" ? "Rodoviária" : "Retorno das Vans",
+        pickup_neighborhood: null,
+      });
     }
     const cidadeDaEquipe = r.direction === "volta" && cidadeDaVolta(r.route_point_code) ? cidadeConfirmada(falasDoPedido) : null;
     if (cidadeDaEquipe && cidadeDaEquipe !== r.route_point_code) {

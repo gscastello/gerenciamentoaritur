@@ -221,7 +221,8 @@ export function buscaSemEndereco(r: {
 }): string | null {
   if (r.direction !== "ida" || r.route_point_code !== "busca" || String(r.pickup_neighborhood ?? "").trim()) return null;
   const embarque = normalizarTexto(String(r.pickup_detail ?? "").replace(/[<>]/g, " ")).trim();
-  return !embarque || embarque === "a confirmar" || embarque === "unknown"
+  // "Endereço a confirmar" é o que o leitor escreve quando não há endereço (simulação 29/11)
+  return !embarque || /^(?:endereco )?a confirmar$/.test(embarque) || embarque === "unknown"
     ? "busca em casa sem bairro nem endereço de embarque"
     : null;
 }

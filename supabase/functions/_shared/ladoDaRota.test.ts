@@ -47,6 +47,7 @@ Deno.test("#556 busca em casa sem endereço", () => {
   const r = (o: Record<string, string | null>) => ({ direction: "ida", route_point_code: "busca", pickup_neighborhood: null, ...o });
   assert(buscaSemEndereco(r({ pickup_detail: null })));
   assert(buscaSemEndereco(r({ pickup_detail: "a confirmar" })));
+  assert(buscaSemEndereco(r({ pickup_detail: "Endereço a confirmar" })));
   assert(buscaSemEndereco(r({ pickup_detail: "<UNKNOWN>" })));
   assert(buscaSemEndereco(r({ pickup_detail: "unknown" })));
   assertEquals(buscaSemEndereco(r({ pickup_detail: null, pickup_neighborhood: "Turu" })), null);
