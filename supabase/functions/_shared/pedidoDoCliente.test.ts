@@ -658,3 +658,11 @@ Deno.test("#531: 'é pra meu filho' lido como duas passagens iguais é uma só",
   assertEquals(umPassageiroSo([{ ...p, quantidade: 2 }], ["quero duas, uma pra meu filho"])[0].quantidade, 2);
   assertEquals(umPassageiroSo([{ ...p }, { ...p, passageiro_telefone: "98900000000" }], ["é pra meu filho"]).length, 2);
 });
+
+Deno.test("#568: Vila Itamar sem pedir busca em casa é Outros, sem pendência; pedindo, é busca", async () => {
+  const { pontoEscrito } = await import("./pedidoDoCliente.ts");
+  const pontos = ["rodoviaria", "retorno", "busca", "outro"];
+  assertEquals(pontoEscrito(["Amanhã cedo, Vila Itamar"], pontos) === "busca", false);
+  assertEquals(pontoEscrito(["fico na BR na vila itamar"], pontos) === "busca", false);
+  assertEquals(pontoEscrito(["pode me buscar em casa na vila itamar"], pontos), "busca");
+});
