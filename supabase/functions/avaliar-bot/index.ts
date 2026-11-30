@@ -13,7 +13,7 @@
 // Use uma rodada própria (ex.: "atendente-2026-11-23"); o custo de cada caso vai em `tokens.custo_usd`.
 
 import { bairroDaTabela } from "../_shared/agentePuro.ts";
-import { compararCaso, type ViagemDoCaso } from "../_shared/avaliacaoPura.ts";
+import { compararCaso, type ItemDaRodada, resumoDaRodada, type ViagemDoCaso } from "../_shared/avaliacaoPura.ts";
 import { type CampoDaReserva, esperadoNaHoraDaMarca, type MudancaDoCampo, quemMudou } from "../_shared/mudancaDepoisDaMarca.ts";
 import { responderTurno, simularAtendimento } from "../_shared/provaDoAtendente.ts";
 import { compararProva, type EsperadaComPreco } from "../_shared/provaPura.ts";
@@ -31,7 +31,14 @@ function evento(nome: string, dados: Record<string, unknown>) {
 // deno-lint-ignore no-explicit-any
 type Linha = Record<string, any>;
 
-async function avaliarCaso(caso: Linha, rodada: string, versao: string | null, modelo: string | null, memoria: boolean, bairros: { neighborhood: string }[]) {
+async function avaliarCaso(
+  caso: Linha,
+  rodada: string,
+  versao: string | null,
+  modelo: string | null,
+  memoria: boolean,
+  bairros: { neighborhood: string }[],
+): Promise<ItemDaRodada["resultado"]> {
   try {
     const r = await simularAgendado({
       conversationId: caso.conversation_id,
@@ -96,7 +103,7 @@ async function esperadasComPreco(esperado: ViagemDoCaso[]): Promise<EsperadaComP
   return (esperado as Linha[]).map((e) => ({ ...(e as ViagemDoCaso), unit_price: preco.get(e.reservation_id) ?? null }));
 }
 
-async function provarAtendente(caso: Linha, rodada: string, versao: string | null, bairros: { neighborhood: string }[]) {
+async function provarAtendente(caso: Linha, rodada: string, versao: string | null, bairros: { neighborhood: string }[]): Promise<ItemDaRodada["resultado"]> {
   try {
     const r = await simularAtendimento({
       conversationId: caso.conversation_id,
@@ -287,23 +294,34 @@ Deno.serve(async (req: Request) => {
   const { data: daIda } = await supabaseAdmin.from("route_points").select("code").eq("direction", "ida").is("deleted_at", null);
   const pontosIda = ((daIda ?? []) as Linha[]).map((p) => String(p.code));
   const trabalho = (async () => {
-    const resultados: string[] = [];
+    // só caso verificado prova algo; os outros saem à parte, "a conferir" (issue #546)
+    const resultados: ItemDaRodada[] = [];
     for (const original of fila) {
       // o cliente pode ter mudado depois do Agendado: o bot sugere, o dono confere (issues #504 e #508)
       const caso = await sugerirPelaMudanca(original, pontosIda).catch((err) => {
         evento("bot_aviso", { aviso: "sugestao_pela_mudanca_falhou", caso: original.id, erro: String(err).slice(0, 200) });
         return original;
       });
-      resultados.push(atendente ? await provarAtendente(caso, rodada, versao, bairros) : await avaliarCaso(caso, rodada, versao, modelo, memoria, bairros));
+      const resultado = atendente ? await provarAtendente(caso, rodada, versao, bairros) : await avaliarCaso(caso, rodada, versao, modelo, memoria, bairros);
+      resultados.push({ resultado, verificado: original.verificado === true });
     }
-    evento(atendente ? "prova_atendente_rodada" : "avaliacao_rodada", { rodada, avaliados: fila.length, resultados });
+    evento(atendente ? "prova_atendente_rodada" : "avaliacao_rodada", { rodada, avaliados: fila.length, resumo: resumoDaRodada(resultados) });
   })().catch((err) => evento("bot_erro", { etapa: "avaliacao", erro: String(err).slice(0, 300) }));
 
   // deno-lint-ignore no-explicit-any
   const runtime = (globalThis as any).EdgeRuntime;
   if (runtime?.waitUntil) {
     runtime.waitUntil(trabalho);
-    return json({ success: true, rodada, na_fila: fila.length, faltam: Math.max(0, ((casos ?? []).length - jaFeitos.size) - fila.length) }, 202);
+    const naFila = new Set(fila.map((c) => c.id));
+    // "feitos = ativos" vale sobre os verificados (issue #546)
+    const faltamVerificados = ((casos ?? []) as Linha[]).filter((c) => c.verificado === true && !jaFeitos.has(c.id) && !naFila.has(c.id)).length;
+    return json({
+      success: true,
+      rodada,
+      na_fila: fila.length,
+      faltam: Math.max(0, ((casos ?? []).length - jaFeitos.size) - fila.length),
+      faltam_verificados: faltamVerificados,
+    }, 202);
   }
   await trabalho;
   return json({ success: true, rodada, avaliados: fila.length });
