@@ -9,6 +9,7 @@ import {
   precoRevisado,
   type ReservaRevisada,
   reservasParaOPrompt,
+  podeTriar,
   triagemLimpa,
   valorNaProva,
 } from "./revisaoPura.ts";
@@ -467,4 +468,13 @@ Deno.test("triagem do revisor só fecha sem achado, cancelamento nem pendência 
   assert(!triagemLimpa(null));
   assert(!triagemLimpa({ achados: [], equipe_precisa_agir: true }));
   assert(!triagemLimpa({ cancelamentos: [{ reserva_id: "r1", evidencia: "não vou mais" }] }));
+});
+
+Deno.test("desistência ou Atualizado da equipe pulam a triagem barata (#566)", () => {
+  const fala = (texto: string, quem: "cliente" | "equipe" = "cliente") => ({ em: "2026-11-30T10:00:00Z", texto, quem });
+  assert(podeTriar([fala("bom dia, amanhã cedo tô lá")], false));
+  assert(!podeTriar([fala("bom dia")], true));
+  assert(!podeTriar([fala("não vou mais, pode cancelar")], false));
+  assert(!podeTriar([fala("pode despachar minha passagem")], false));
+  assert(podeTriar([fala("o cliente desistiu?", "equipe")], false));
 });

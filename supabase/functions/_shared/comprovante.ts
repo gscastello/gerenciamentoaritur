@@ -10,6 +10,7 @@
 // É trabalho de escritório, não conversa: vale em qualquer modo (ia, manual,
 // sombra). Quem fala com o cliente é o conversationEngine, só no modo ia.
 
+import { registrarCustoDaIa } from "./custoDaIa.ts";
 import { hojeSaoLuis } from "./dataOperacao.ts";
 import {
   decidirComprovante,
@@ -64,6 +65,7 @@ async function lerComOModelo(bytes: Uint8Array, tipo: string, hoje: string): Pro
   });
   if (!res.ok) throw new Error(`API ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const r = await res.json();
+  await registrarCustoDaIa("comprovante", MODELO, r.usage);
   evento("bot_comprovante_lido", { entrada: r.usage?.input_tokens ?? null, saida: r.usage?.output_tokens ?? null });
   // biome-ignore lint/suspicious/noExplicitAny: blocos da API
   const bloco = (r.content ?? []).find((c: any) => c.type === "tool_use");

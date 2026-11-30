@@ -14,6 +14,7 @@
 // silêncio por 10 min depois que a equipe respondeu e, se algo falhar, passa para
 // uma pessoa em vez de responder errado.
 
+import { registrarCustoDaIa } from "./custoDaIa.ts";
 import {
   type BlocoDoSistema,
   blocosDoSistema,
@@ -51,8 +52,8 @@ import { whatsappService, WhatsappServiceError } from "./whatsappService.ts";
 const MODELO = "claude-sonnet-5-5";
 const ESFORCO = "medium";
 // modelo barato que responde primeiro (issue #566); resposta barrada pelo conferidor passa ao MODELO.
-// Vazio = desligado (até a prova do atendente aprovar a troca).
-const MODELO_RAPIDO = Deno.env.get("BOT_AGENTE_MODELO_RAPIDO") ?? "";
+// BOT_AGENTE_MODELO_RAPIDO="" desliga.
+const MODELO_RAPIDO = Deno.env.get("BOT_AGENTE_MODELO_RAPIDO") ?? "claude-haiku-5-5";
 const MAX_VOLTAS = 8;
 const MAX_CORRECOES = 2;
 const ESPERA_PARA_JUNTAR_MS = Number(Deno.env.get("BOT_ESPERA_MS") ?? "5000");
@@ -306,6 +307,7 @@ export async function rodarAgente(
     uso = somarUso(uso, res.usage);
     // o fallback pode ter respondido com outro modelo: o preço é o de quem respondeu
     custo += custoUsd(String(res.model ?? modelo), res.usage);
+    await registrarCustoDaIa("atendente", String(res.model ?? modelo), res.usage);
     // recusa (sem modelo de reserva que aceite): sem resposta segura, a equipe assume
     if (res.stop_reason === "refusal") {
       evento("bot_agente_recusa", { conversa, categoria: res.stop_details?.category ?? null });
