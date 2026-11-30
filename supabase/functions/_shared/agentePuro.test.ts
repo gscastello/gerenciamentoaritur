@@ -86,15 +86,15 @@ Deno.test("histórico: limita quantidade e tamanho; anexo vazio vira marcador", 
   assertEquals(formatarHistorico([m("cliente", "a".repeat(2000), "2026-11-03T12:00:00Z")], 40, 100).length < 140, true);
 });
 
-Deno.test("silêncio: só conta resposta HUMANA dentro da janela de 10 minutos", () => {
+Deno.test("silêncio: só conta resposta HUMANA dentro da janela de 2 minutos", () => {
   const agora = new Date("2026-11-03T15:00:00Z");
   const msgs = [
     m("cliente", "oi", "2026-11-03T14:40:00Z"),
-    m("equipe", "já te respondo", "2026-11-03T14:55:00Z"),
-    m("cliente", "ok", "2026-11-03T14:58:00Z"),
+    m("equipe", "já te respondo", "2026-11-03T14:58:30Z"),
+    m("cliente", "ok", "2026-11-03T14:59:00Z"),
   ];
   assertEquals(equipeRespondeuRecentemente(msgs, agora), true);
-  assertEquals(equipeRespondeuRecentemente(msgs, new Date("2026-11-03T15:06:00Z")), false);
+  assertEquals(equipeRespondeuRecentemente(msgs, new Date("2026-11-03T15:01:00Z")), false);
   // resposta do próprio bot não conta como humano
   assertEquals(equipeRespondeuRecentemente([m("bot", "oi", "2026-11-03T14:59:00Z")], agora), false);
 });

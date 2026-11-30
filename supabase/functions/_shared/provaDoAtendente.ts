@@ -84,7 +84,7 @@ export async function simularAtendimento(c: {
         };
         const { system, fontes } = await montarSistema(agora, c.telefone, { antesDe });
         const r = await rodarAgente(system, fontes, historicoDoTurno(turnos, respostas, i), ctx, c.chatwootConversationId);
-        const resposta = ctx.silencio ? null : r.resposta || (ctx.transferiu ? "Vou chamar alguém da equipe para te ajudar com isso. 🙋" : null);
+        const resposta = ctx.silencio ? null : r.resposta || (ctx.transferiu ? "Vou chamar alguém da equipe para te ajudar com isso." : null);
         respostas.push(resposta);
         custo += r.custoUsd;
         tokens.entrada += r.uso.entrada;
