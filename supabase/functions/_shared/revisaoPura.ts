@@ -844,3 +844,12 @@ export function triagemLimpa(entrada: Record<string, unknown> | null): boolean {
   if (entrada.equipe_precisa_agir === true) return false;
   return achadosValidos(entrada.achados).length === 0 && cancelamentosValidos(entrada.cancelamentos).length === 0;
 }
+
+/**
+ * Pode começar pela triagem barata? Não quando a equipe marcou "Atualizado ☑️" nem quando o cliente
+ * fala em desistir: esses vão direto ao modelo capaz (issue #566).
+ */
+export function podeTriar(falas: FalaDaRevisao[], equipeConfirmou: boolean): boolean {
+  if (equipeConfirmou) return false;
+  return !falas.some((f) => f.quem !== "equipe" && dizQueDesiste(f.texto));
+}

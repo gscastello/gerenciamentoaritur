@@ -32,6 +32,7 @@ import {
   precoRevisado,
   type ReservaRevisada,
   reservasParaOPrompt,
+  podeTriar,
   triagemLimpa,
 } from "./revisaoPura.ts";
 import { falhaDoServicoDaIa, sistemaComCache, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
@@ -43,8 +44,8 @@ import { supabaseAdmin } from "./supabaseAdmin.ts";
 type Linha = Record<string, any>;
 
 const MODELO = Deno.env.get("REVISOR_MODELO") ?? MODELOS.capaz;
-// triagem barata antes do modelo capaz (issue #566): desligada até a comparação com as revisões guardadas
-const TRIAGEM = Deno.env.get("REVISOR_TRIAGEM") ?? "";
+// triagem barata antes do modelo capaz (issue #566); REVISOR_TRIAGEM="" desliga
+const TRIAGEM = Deno.env.get("REVISOR_TRIAGEM") ?? MODELOS.rapido;
 const TETO_PADRAO_USD = 40;
 /** "2026-11-19" → "19/11" (nota privada do bot) */
 const ddmm = (data: string) => data.split("-").reverse().slice(0, 2).join("/");
@@ -491,7 +492,7 @@ export async function revisarCliente(
         : "";
       const conteudo = `${marcaDaEquipe}PASSAGEIRO: ${cliente.name || "(sem nome)"}\n\nRESERVAS FUTURAS (revise estas):\n${reservasParaOPrompt(ativas, nomes)}\n\nVIAGENS PASSADAS (já feitas; os pedidos delas na conversa NÃO valem para as futuras):\n${passadas}\n\nCONVERSA (mais antiga primeiro):\n${conversa.texto}`;
       // a triagem só fecha a revisão quando não acha nada; a "Atualizado ☑️" da equipe vai direto ao capaz
-      let r = triagem && !equipeConfirmou ? await chamarRevisor(system, conteudo, triagem) : null;
+      let r = triagem && podeTriar(conversa.falas, equipeConfirmou) ? await chamarRevisor(system, conteudo, triagem) : null;
       if (r) custo += r.custo;
       if (r && triagemLimpa(r.entrada)) {
         modeloUsado = triagem;

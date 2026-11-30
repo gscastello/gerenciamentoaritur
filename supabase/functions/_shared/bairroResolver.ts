@@ -14,6 +14,7 @@
 // Nada aqui inventa preço: o valor continua sendo o do bairro na tabela.
 // Melhor esforço: falha aqui nunca derruba o atendimento.
 
+import { registrarCustoDaIa } from "./custoDaIa.ts";
 import { bairroDaTabela, bairroPelosLugares, bairroPorApelido, type LugarDeSaoLuis } from "./agentePuro.ts";
 import { semCusto } from "./semCusto.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
@@ -82,6 +83,7 @@ async function pesquisarNaInternet(texto: string, bairros: string[]): Promise<Ac
     });
     if (!res.ok) throw new Error(`Falha na pesquisa do bairro: ${res.status} ${(await res.text()).slice(0, 200)}`);
     const corpo = await res.json();
+    await registrarCustoDaIa("bairro", MODELO, corpo.usage);
     const uso = (corpo.content ?? []).find((b: Bloco) => b.type === "tool_use" && b.name === "registrar_bairro");
     if (uso) {
       const bairro = String(uso.input?.bairro ?? "");
