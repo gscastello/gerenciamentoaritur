@@ -112,6 +112,14 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   antigo nunca sobra no lugar novo; valor combinado pela equipe não muda; viagem que já passou não é mexida; reserva paga avisa a equipe.
 - **Teste sem custo** (dono, 25/11): `avaliar-bot` não chama IA paga nem internet sem `pago: true`, que só o dono autoriza. O
   Agendado guarda a leitura; a busca de bairro na internet é guardada 30 dias, inclusive o "não achei".
+- **Travas pós-leitura** (issue #545, em código; só barram — nota e, no Agendado, pendência): encomenda com São Luís e
+  interior do lado errado do sentido; Volta com "buscar" no desembarque sem o cliente dizer onde desce; rótulo
+  "embarque:"/"desembarque:" do cliente trocado pela leitura ("desembarque: no retorno" é Volta); nome que parece
+  endereço; cards de contato com menos passageiros lidos (uma reserva por passageiro); Rodoviária/Retorno na Ida com
+  endereço de casa escrito, ou "retorno do <local da BR>"; sentido só pelo costume (sem fala nem "sim") **quando o hábito
+  não é firme** — costume fixado pela equipe ou hábito pelo histórico (§#416) lança sem pendência
+  (`sentidoSoPeloCostumeSemHabitoFirme`); "/" e "esquina com" não são dois endereços; e dia só de
+  compromisso ("preciso estar lá domingo"). A sentinela usa o sentido do trecho com origem e destino.
 - **Encomenda precisa de prova** (issue #531): "marcar uma pesagem" sem nada de encomenda na conversa é passagem
   (`passagemSemProvaDeEncomenda`). "Estrada de Pirapemas" (dono) é o trecho entre as
   duas cidades, mais perto de Cantanhede: conta como Cantanhede (`estradaDaCidade`); com outra cidade escrita, fica em dúvida.

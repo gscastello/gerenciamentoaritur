@@ -1385,3 +1385,135 @@ export function umPassageiroSo<P extends PedidoDoPar & { quantidade?: number | n
   if (!iguais || Number(a.quantidade ?? 1) !== 1 || Number(b.quantidade ?? 1) !== 1 || a.passageiro_telefone || b.passageiro_telefone) return pedidos;
   return soPraOutro ? [b] : pedidos;
 }
+
+// ---------------------------------------------------------------------------
+// Travas pós-leitura do Agendado (issue #545): só BARRAM (nota/pendência), nunca criam nem liberam reserva
+// ---------------------------------------------------------------------------
+
+const FALOU_ONDE_DESCE = / (desco|desce|descer|descendo|deixa|deixar|deixe|desembarc\w*|destino|fico|ficar) /;
+
+/**
+ * Volta com "busca"/"buscar" no desembarque sem o cliente dizer onde desce: "me buscar por último na
+ * agência do BB" é nota do EMBARQUE, não o desembarque. Devolve o motivo ou null.
+ */
+export function buscaNoDesembarqueDaVolta(r: { direction: string; dropoff_location?: string | null }, textosDoCliente: string[]): string | null {
+  if (r.direction !== "volta" || !/ busc\w* /.test(com(r.dropoff_location ?? ""))) return null;
+  if (textosDoCliente.some((t) => FALOU_ONDE_DESCE.test(com(t)))) return null;
+  return `o desembarque da Volta ("${r.dropoff_location}") fala em buscar e o cliente não disse onde desce: é nota do embarque`;
+}
+
+const semAcento = (t: string) => t.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+// "embarque: rua X" / "Desembarque: no retorno" / "endereço de embarque: …", até a próxima linha ou o próximo rótulo
+const RE_ROTULO = /(?:^|[^a-z])(des)?embarque\s*[:=]\s*(.+?)(?=(?:(?:endereco|local|ponto) de )?(?:des)?embarque\s*[:=]|\n|$)/g;
+
+/** As palavras (3+ letras) do texto rotulado estão no campo lido? (60%, como em desembarqueEraEmbarque) */
+function cobre(rotulo: string, campo: string | null | undefined): boolean {
+  const palavras = nucleoDe(rotulo).split(" ").filter((p) => p.length >= 3);
+  if (!palavras.length) return false;
+  const ditas = new Set(normalizarTexto(campo ?? "").split(" "));
+  return palavras.filter((p) => ditas.has(p)).length / palavras.length >= 0.6;
+}
+
+/**
+ * O rótulo escrito pelo cliente vence a leitura: "embarque: X" lido como desembarque (ou o contrário)
+ * barra; "desembarque: no retorno" (São Luís) é Volta — numa Ida, barra. Devolve o motivo ou null.
+ */
+export function rotuloContraALeitura(
+  r: { direction: string; pickup_detail?: string | null; pickup_neighborhood?: string | null; dropoff_location?: string | null },
+  textosDoCliente: string[],
+  /** a mesma leitura também tem um pedido de Volta: "desembarque: São Luís" pode ser dela */
+  leituraTemVolta = false,
+): string | null {
+  const embarque = [r.pickup_detail, r.pickup_neighborhood].filter(Boolean).join(" ");
+  for (const t of textosDoCliente) {
+    for (const m of semAcento(String(t ?? "")).matchAll(RE_ROTULO)) {
+      const desce = !!m[1];
+      const escrito = m[2].replace(/\b(?:endereco|local|ponto) de\s*$/, "").replace(/[\s,.;-]+$/, "").trim();
+      if (!escrito) continue;
+      // com ida E volta na conversa, o rótulo pode ser da Volta: não barra a Ida por ele
+      const daVolta = leituraTemVolta || / volta /.test(com(String(t ?? "")));
+      if (desce && r.direction === "ida" && !daVolta && / (retorno|sao luis|slz|aeroporto) /.test(com(escrito))) {
+        return `o cliente escreveu "desembarque: ${escrito}" (São Luís): é Volta, e a reserva está na Ida`;
+      }
+      if (!desce && cobre(escrito, r.dropoff_location) && !cobre(escrito, embarque)) {
+        return `o cliente escreveu "embarque: ${escrito}" e a leitura pôs no desembarque`;
+      }
+      if (desce && cobre(escrito, embarque) && !cobre(escrito, r.dropoff_location)) {
+        return `o cliente escreveu "desembarque: ${escrito}" e a leitura pôs no embarque`;
+      }
+    }
+  }
+  return null;
+}
+
+const RE_CARD = /\[contato compartilhado:[^\]]*?(\d{8,13})\]/g;
+const RE_PRA_MIM_E = / (?:pra|para) mim e (?:pra|para|pro|o|a|minha|meu) /;
+// do nome da rua até o primeiro número (sem dígitos no meio): "rua a esquina com rua b 10" é UMA
+const RUA_COM_NUMERO = / (?:rua|avenida|av|travessa|trav|tv) [a-z ]*?\d+/g;
+
+/**
+ * Uma reserva por passageiro: N ≥ 2 cards de contato (mais quem escreve, se disse "pra mim e…") e a leitura
+ * fez menos passageiros que isso, ou juntou numa reserva de N passagens vários endereços ("Rua A …; Rua B …").
+ */
+export function umaReservaPorPassageiro(
+  pedidos: { tipo?: string | null; passageiro_telefone?: string | null }[],
+  r: { quantity?: number | null; pickup_detail?: string | null },
+  textosDoCliente: string[],
+): string | null {
+  const ns = textosDoCliente.map(com);
+  const cards = new Set(textosDoCliente.flatMap((t) => [...String(t ?? "").matchAll(RE_CARD)].map((m) => m[1].slice(-8))));
+  const praMim = ns.some((n) => RE_PRA_MIM_E.test(n));
+  const passageiros = cards.size ? cards.size + (praMim ? 1 : 0) : 0;
+  const passagens = pedidos.filter((p) => (p.tipo ?? "passagem") === "passagem");
+  const lidos = new Set(
+    passagens.map((p) => (p.passageiro_telefone ? String(p.passageiro_telefone).replace(/\D/g, "").slice(-8) : "quem_escreve")),
+  ).size;
+  if (passageiros >= 2 && lidos < passageiros) {
+    return `o cliente mandou ${passageiros} passageiros e a leitura fez ${lidos}: uma reserva por passageiro`;
+  }
+  // endereços distintos = ruas com número cada ("Rua A 1; Rua B 2"); "/" e "esquina com Rua B" não contam
+  const variosEnderecos = (com(r.pickup_detail ?? "").match(RUA_COM_NUMERO)?.length ?? 0) >= 2;
+  if ((r.quantity ?? 1) >= 2 && (passageiros >= 2 || praMim) && variosEnderecos) {
+    return `${r.quantity} passagens com vários endereços juntos ("${r.pickup_detail}"): uma reserva por passageiro`;
+  }
+  return null;
+}
+
+/**
+ * O sentido de uma pergunta da equipe que o cliente confirmou ("A Volta é amanhã, certo?" → "Sim"):
+ * vale como fala de pedido do cliente. Sentidos diferentes = null.
+ */
+export function sentidoConfirmado(falas: FalaDoPedido[]): "ida" | "volta" | null {
+  const out: ("ida" | "volta")[] = [];
+  for (let i = 0; i < falas.length; i++) {
+    const m = falas[i];
+    if (m.quem !== "equipe" || !m.texto.includes("?")) continue;
+    const s = sentidoEscrito([m.texto]);
+    if (!s) continue;
+    for (let k = i + 1; k < falas.length && k <= i + 3; k++) {
+      const r = falas[k];
+      if (r.quem === "equipe") break;
+      if (r.quem !== "cliente") continue;
+      if (RESPOSTA_SIM.test(normalizarTexto(r.texto))) out.push(s);
+      break;
+    }
+  }
+  return unico(out);
+}
+
+const RE_COMPROMISSO = / (?:preciso (?:estar|chegar)|tenho (?:que|de) (?:estar|chegar)|compromisso|consulta|audiencia|exame|entrevista|prova) /;
+const RE_PEDIDO_DA_VIAGEM =
+  / (?:passag\w*|vagas?|reserv\w*|marc\w*|agend\w*|guard\w*|viaj\w*|vou|ir|volto|voltar|quero|queria|busc\w*|peg\w*|embarc\w*|ida|volta) /;
+
+/**
+ * O dia só aparece em frase de compromisso ("preciso estar lá domingo", "tenho compromisso na segunda"),
+ * sem pedido daquele dia: o dia do compromisso não é o da viagem.
+ */
+export function diaSoDeCompromisso(mensagens: MensagemDoCliente[], data: string | null | undefined): boolean {
+  if (!data) return false;
+  const doDia = mensagens.filter((m) => datasEscritas([m]).includes(data));
+  return doDia.length > 0 && doDia.every((m) => {
+    const n = com(m.texto);
+    return RE_COMPROMISSO.test(n) && !RE_PEDIDO_DA_VIAGEM.test(n);
+  });
+}
