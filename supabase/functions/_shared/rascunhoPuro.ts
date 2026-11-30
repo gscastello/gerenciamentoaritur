@@ -1292,7 +1292,9 @@ export function notaDoAgendadoQueNaoLancou(aviso: { assunto: string; detalhe: st
 export function cidadeEscritaPeloCliente(textos: (string | null | undefined)[]): (typeof CIDADES_DA_VOLTA)[number] | null {
   const achadas = new Set<string>();
   for (const t of textos) {
-    const palavras = estradaDaCidade(normalizarTexto(String(t ?? ""))).split(" ").filter(Boolean);
+    // "vindo de Cantanhede" / "venho de Pirapemas" é de onde ele chega antes, não onde embarca (issue #556)
+    const semOrigem = normalizarTexto(String(t ?? "")).replace(/\b(?:vindo|venho) d[eoa] \S+/g, " ");
+    const palavras = estradaDaCidade(semOrigem).split(" ").filter(Boolean);
     for (const c of CIDADES_DA_VOLTA) if (palavras.some((p) => palavraParecida(p, c))) achadas.add(c);
   }
   return achadas.size === 1 ? ([...achadas][0] as (typeof CIDADES_DA_VOLTA)[number]) : null;
