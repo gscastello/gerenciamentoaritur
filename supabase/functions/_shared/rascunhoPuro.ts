@@ -1403,6 +1403,31 @@ export function cidadeDoCaminhoNoTexto(
 }
 
 /**
+ * Volta com embarque em Campestre: ponto Pirapemas (dono 29/11). O texto do leitor manda as cidades do
+ * caminho para "cantanhede"; corrigido aqui em código para não mexer nas instruções (exige rodada completa).
+ */
+export function campestreNoPontoPirapemas(p: {
+  direcao?: string | null;
+  ponto?: string | null;
+  cidade_dita?: string | null;
+  endereco?: string | null;
+  trecho_do_cliente?: string | null;
+}): boolean {
+  if (p.direcao !== "volta") return false;
+  if (cidadeDoCaminhoNoTexto([p.endereco, p.trecho_do_cliente].filter(Boolean).join(", "))?.chave !== "campestre") return false;
+  let mudou = false;
+  if (cidadeDaVolta(p.cidade_dita) === "cantanhede") {
+    p.cidade_dita = "pirapemas";
+    mudou = true;
+  }
+  if (String(p.ponto ?? "").toLowerCase() === "cantanhede") {
+    p.ponto = "pirapemas";
+    mudou = true;
+  }
+  return mudou;
+}
+
+/**
  * A cidade da Volta cruzando TODAS as pistas que o sistema tem (issue #324), quando o
  * cliente não disse: (1) embarque numa cidade do caminho (Campestre → ponto Cantanhede);
  * (2) lugar citado que só existe numa das cidades na base (qualquer número de reservas);

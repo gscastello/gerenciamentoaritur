@@ -8,8 +8,8 @@
 // lotado, ou o cliente disse que era só consulta / desistiu? Então não é pedido vivo.
 
 import { ehMarcaDeAgendado, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
-import { variantesTelefone } from "./telefone.ts";
-import { origemDoPedido, sentidoDoTrecho } from "./pedidoDoCliente.ts";
+import { normalizarTelefone, variantesTelefone } from "./telefone.ts";
+import { datasEscritas, origemDoPedido, sentidoDoTrecho, sentidoEscrito } from "./pedidoDoCliente.ts";
 
 /** Viagem lida pela simulação (formato de `simularAgendado().planejadas`). */
 export type ViagemLida = {
@@ -139,7 +139,14 @@ export function notaDaSentinela(pedidos: PedidoSemReserva[], hoje: string, semDi
 }
 
 const RE_PEDIU_RESERVA =
-  / (deix[ae] (ja )?(agendad[oa]|marcad[oa]|reservad[oa]|uma vaga|minha vaga|a vaga|uma passagem)|marc[ae] (pra|para|uma|minha|a)|reserv[ae] (pra|para|uma|minha)|guard[ae] (uma|minha|a) vaga|agend[ae] (pra|para|uma|minha|a)|quero (uma passagem|reservar|agendar|marcar)|vou querer (uma|a) (vaga|passagem)) /;
+  / (deix[ae] (ja )?(agendad[oa]|marcad[oa]|reservad[oa]|uma vaga|minha vaga|a vaga|uma passagem)|marc[ae] (pra|para|uma|minha|a)|reserv[ae] (pra|para|uma|minha)|guard[ae] (uma|minha|a) vaga|agend[ae] (pra|para|uma|minha|a)|(quero|queria|gostaria de) (uma passagem|uma vaga|reservar|agendar|marcar)|vou querer (uma|a|duas|dois|\d+)|(tava|estava|to|estou) querendo (uma|a|duas|\d+) (vagas?|passage\w*)|marc[ae] (\d+|duas|dois|tres) (vagas?|passage\w*|lugar\w*)|guard[ae] (um|meu|o) lugar|deix[ae] (uma|duas|\d+) (pra|para)|(marcar|reservar|agendar) (uma|duas|\d+|minha|a) (vagas?|passage\w*)|(duas|\d+) reservas|confirmar (minha|a) (vaga|passagem|reserva)|vou (te |lhe )?(esperar|aguardar)) /;
+// o cliente confirma sem pergunta: "confirmado", "pode marcar" (simulação 29/11)
+const RE_CONFIRMOU = / (confirmad[oa]|confirmo|pode confirmar|confirma sim|pode marcar|pode reservar|pode agendar) /;
+// "é no Cohatrac", "fica na Cohab": resposta à pergunta da equipe sobre onde embarca
+const RE_E_NO_LUGAR = /^ (e |fica |sera |seria |ali )?(no|na|em) [a-z]/;
+// "Buscar na Aurora, certo?" → "Sim": o cliente confirmou o embarque que a equipe repetiu
+const RE_EQUIPE_REPETIU_EMBARQUE = / (buscar|busca|saida|saindo|embarc\w*|retorno|rodoviaria) /;
+const RE_SIM_CURTO = /^ (sim|isso|isso mesmo|isso ai|ok|certo|exato|correto|pode ser|positivo)( \w+)? $/;
 
 /**
  * Pedido de reserva com todas as letras DEPOIS do último "Agendado ☑️" (issue #461): "deixa
@@ -160,7 +167,7 @@ export function pedidoDeReservaSemDia(falas: { quem: string; texto: string; em: 
 }
 
 const RE_ONDE_EMBARCA =
-  / (rua|av|avenida|travessa|tv|praca|povoado|bairro|casa|condominio|residencial|perto|proximo|prox|frente|esquina|numero|quadra|bloco|apartamento|rodoviaria|retorno|posto|aguardo|espero|estarei) /;
+  / (rua|av|avenida|travessa|tv|estrada|rodovia|praca|povoado|bairro|casa|condominio|residencial|perto|proximo|prox|frente|esquina|numero|quadra|bloco|apartamento|rodoviaria|retorno|posto|aguardo|espero|estarei|saio|r \w+( \w+){0,4} \d+) /;
 
 /**
  * O pedido é de verdade (issue #467)? A equipe marcou "Agendado ☑️", ou o cliente pediu para
@@ -171,14 +178,32 @@ const RE_ONDE_EMBARCA =
 export function clienteConcretizou(falas: { quem: string; texto: string; em: string }[]): boolean {
   // Só é chamada quando a simulação achou viagem SEM reserva: a equipe ter marcado "Agendado ☑️" já
   // é o pedido confirmado (o Agendado que não lançou — issue #469). Por isso não corta na marca.
-  const doCliente = [...(falas ?? [])].filter((f) => f.quem === "cliente").sort((a, b) => Date.parse(a.em) - Date.parse(b.em));
-  return (falas ?? []).some((f) => {
+  const ordenadas = [...(falas ?? [])].sort((a, b) => Date.parse(a.em) - Date.parse(b.em));
+  const doCliente = ordenadas.filter((f) => f.quem === "cliente");
+  return ordenadas.some((f, i) => {
     if (f.quem === "equipe") return ehMarcaDeAgendado(f.texto);
     if (f.quem !== "cliente") return false;
     const t = norm(f.texto);
     if (RE_PEDIU_RESERVA.test(t)) return true;
-    return !String(f.texto).includes("?") && RE_ONDE_EMBARCA.test(t) && !parteDeUmaPergunta(f, doCliente);
+    if (String(f.texto).includes("?")) return false;
+    if (RE_CONFIRMOU.test(t)) return true;
+    const anterior = ordenadas[i - 1];
+    if (anterior?.quem === "equipe" && anterior.texto.includes("?") && RE_E_NO_LUGAR.test(t)) return true;
+    const perguntou = anterior?.quem === "equipe" && (anterior.texto.includes("?") || / certo $/.test(norm(anterior.texto)));
+    if (perguntou && RE_EQUIPE_REPETIU_EMBARQUE.test(norm(anterior.texto)) && RE_SIM_CURTO.test(t)) return true;
+    return RE_ONDE_EMBARCA.test(t) && !parteDeUmaPergunta(f, doCliente);
   });
+}
+
+/**
+ * Mesmo sem "concretizar", o cliente escreveu um dia (fora de pergunta) e o sentido (simulação 29/11: 50
+ * pedidos reais "só pergunta" se perdiam calados): a sentinela lê e abre a pendência "Pedido sem reserva".
+ * O bot sozinho continua não lançando (só com clienteConcretizou).
+ */
+export function pedidoComDiaESentido(falas: { quem: string; texto: string; em: string }[]): boolean {
+  const doCliente = (falas ?? []).filter((f) => f.quem === "cliente");
+  const comDia = doCliente.filter((f) => !String(f.texto).includes("?") && datasEscritas([f]).length);
+  return comDia.length > 0 && !!sentidoEscrito(doCliente.map((f) => f.texto));
 }
 
 // "quanto é pra me deixar nesse endereço", "qual o valor até esse endereço"
@@ -195,4 +220,65 @@ function parteDeUmaPergunta(f: { texto: string; em: string }, doCliente: { texto
     (v) => v && Math.abs(Date.parse(v.em) - Date.parse(f.em)) <= 2 * 60 * 1000,
   );
   return vizinhas.some((v) => /^\s*\?+\s*$/.test(v.texto) || RE_PERGUNTA_DE_PRECO.test(norm(v.texto)));
+}
+
+/**
+ * O bot pode lançar sozinho o pedido sem "Agendado ☑️" (issue #554)? Só quando o pedido está parado há
+ * `esperaMin` minutos, a conversa não espera o cliente, nenhuma viagem pedida já saiu, não há encomenda
+ * (§10: sempre humano) e o cliente não tem NENHUMA reserva (inclusive cancelada) criada depois do início do
+ * pedido — o que a equipe lançou ou cancelou não é refeito pelo bot.
+ */
+export function deveReservarSozinho(p: {
+  agora: Date;
+  falas: { quem: string; texto: string; em: string }[];
+  esperaMin: number;
+  pedidos: PedidoSemReserva[];
+  /** criada em (ISO) de cada reserva do mesmo telefone, de qualquer status */
+  reservasCriadasEm: string[];
+  aguardaCliente: boolean;
+  hoje: string;
+  horaAgora: string;
+}): { ok: true } | { ok: false; motivo: string } {
+  if (!p.pedidos.length) return { ok: false, motivo: "sem_pedido" };
+  if (p.pedidos.some((x) => x.tipo === "encomenda")) return { ok: false, motivo: "encomenda" };
+  if (p.pedidos.some((x) => x.data < p.hoje || (x.data === p.hoje && viagemDeHojeJaSaiu(x.direcao, p.horaAgora)))) {
+    return { ok: false, motivo: "viagem_saiu" };
+  }
+  if (p.aguardaCliente) return { ok: false, motivo: "aguarda_cliente" };
+  const tempos = p.falas.map((f) => Date.parse(f.em)).filter(Number.isFinite);
+  if (!tempos.length || p.agora.getTime() - Math.max(...tempos) < Math.max(0, p.esperaMin) * 60_000) return { ok: false, motivo: "recente" };
+  // o pedido atual começa na primeira fala do cliente depois do último "Agendado ☑️" da equipe
+  const marca = p.falas.reduce((m, f) => (f.quem === "equipe" && ehMarcaDeAgendado(f.texto) ? Math.max(m, Date.parse(f.em)) : m), -Infinity);
+  const doPedido = p.falas.filter((f) => f.quem === "cliente" && Date.parse(f.em) > marca).map((f) => Date.parse(f.em));
+  if (!doPedido.length) return { ok: false, motivo: "sem_pedido" };
+  const inicio = Math.min(...doPedido);
+  if (p.reservasCriadasEm.some((c) => Date.parse(c) >= inicio)) return { ok: false, motivo: "reserva_depois_do_pedido" };
+  return { ok: true };
+}
+
+/** O cliente escreveu o nome na conversa? Senão o bot cadastra sem nome (nunca o perfil do WhatsApp nem o
+ * "Bom dia, Maria" da equipe, que pode ser de outra pessoa). */
+export function nomeEscritoNaConversa(nome: string | null | undefined, mensagens: { quem: string; texto: string }[]): boolean {
+  const n = norm(String(nome ?? "")).trim();
+  if (n.length < 2) return false;
+  return mensagens.some((m) => m.quem === "cliente" && norm(m.texto).includes(` ${n} `));
+}
+
+/** Rascunho com telefone de outra pessoa: o bot sozinho não lança (a equipe confirma). */
+export function rascunhoDeOutraPessoa(foneDoRascunho: string | null | undefined, foneDaConversa: string): boolean {
+  const fone = normalizarTelefone(foneDoRascunho);
+  return !!fone && !variantesTelefone(foneDaConversa).includes(fone);
+}
+
+/** Chave "<data>|<direcao>" do pedido que a sentinela simulou. */
+export const chaveDoPedido = (data: string, direcao: string) => `${data}|${direcao}`;
+
+/** O bot só lança o que a simulação da sentinela pediu: leitura que mudou vira pendência. */
+export function rascunhoForaDoPedido(permitidas: Set<string> | undefined, data: string, direcao: string): boolean {
+  return !!permitidas && !permitidas.has(chaveDoPedido(data, direcao));
+}
+
+/** Nota privada no Chatwoot depois de uma ação do bot (só a equipe vê). */
+export function notaDoBot(acao: "lançou" | "alterou" | "cancelou", resumo: string): string {
+  return `🤖 Bot ${acao}: ${resumo} — para desfazer, mude na Agenda.`;
 }

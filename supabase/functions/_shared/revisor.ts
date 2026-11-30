@@ -27,6 +27,7 @@ import {
   instrucoesDoRevisor,
   mensagemDeCancelamento,
   type MudancaAuditada,
+  observacaoDeReservaIndevida,
   pendenciaDeDiaOuSentido,
   precoRevisado,
   type ReservaRevisada,
@@ -34,6 +35,7 @@ import {
 } from "./revisaoPura.ts";
 import { falhaDoServicoDaIa, sistemaComCache, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
 import { situacaoDaIa } from "./rascunhoReserva.ts";
+import { notaDoBot } from "./sentinelaPura.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -41,6 +43,8 @@ type Linha = Record<string, any>;
 
 const MODELO = Deno.env.get("REVISOR_MODELO") ?? MODELOS.capaz;
 const TETO_PADRAO_USD = 40;
+/** "2026-11-19" → "19/11" (nota privada do bot) */
+const ddmm = (data: string) => data.split("-").reverse().slice(0, 2).join("/");
 
 function evento(nome: string, dados: Record<string, unknown>) {
   console.log(JSON.stringify({ evento: nome, ...dados }));
@@ -514,6 +518,14 @@ export async function revisarCliente(
         evento("revisor_cancelou", { reserva: alvo.id, data: alvo.data, direcao: alvo.direcao });
       }
       if (canceladas.length && conversa.chatwoot) {
+        // a equipe vê no Chatwoot o que o bot cancelou (issue #554): nota privada, nunca ao cliente
+        await chatwootClient
+          .postMessage(
+            conversa.chatwoot,
+            notaDoBot("cancelou", canceladas.map((x) => `${x.direcao === "ida" ? "Ida" : "Volta"} ${ddmm(x.data)}`).join("; ")),
+            { private: true },
+          )
+          .catch((err) => evento("bot_aviso", { aviso: "nota_do_bot", erro: String(err).slice(0, 200) }));
         await avisarCancelamento(conversa.chatwoot, canceladas, cliente.name, hoje).catch((err) =>
           evento("bot_aviso", { aviso: "cancelamento_sem_aviso", erro: String(err).slice(0, 200) })
         );
@@ -534,6 +546,7 @@ export async function revisarCliente(
         // o lugar diz o sentido (issue #426)
         ...(await geografiaDeSaoLuis()),
       });
+      const alteradas: string[] = [];
       for (const c of decisao.correcoes) {
         const alvo = ativas.find((x) => x.id === c.reserva_id) as ReservaRevisada;
         if (simular) {
@@ -543,16 +556,27 @@ export async function revisarCliente(
         try {
           await aplicarCorrecao(c, alvo, { botId });
           aplicados.push(...c.motivos);
+          alteradas.push(`${alvo.direcao === "ida" ? "Ida" : "Volta"} ${ddmm(alvo.data)}: ${c.motivos.join("; ")}`);
           mudouParaOCliente = true;
         } catch (err) {
           pendenciasTexto.push(`Não consegui corrigir ${alvo.direcao} ${alvo.data}: ${String(err).slice(0, 120)} — ${c.motivos.join("; ")}`);
         }
       }
+      if (alteradas.length && conversa.chatwoot) {
+        // a equipe vê no Chatwoot o que o bot alterou (issue #554): nota privada, nunca ao cliente
+        await chatwootClient
+          .postMessage(conversa.chatwoot, notaDoBot("alterou", alteradas.join(" | ")), { private: true })
+          .catch((err) => evento("bot_aviso", { aviso: "nota_do_bot", erro: String(err).slice(0, 200) }));
+      }
       for (const a of decisao.pendencias) {
         pendenciasTexto.push(`${a.campo}: está "${a.valor_atual ?? "—"}", parece "${a.valor_correto ?? "—"}" (${a.certeza}) — "${a.evidencia}". ${a.explicacao}`);
       }
-      if (observacoes) pendenciasTexto.push(`Observação do revisor: ${observacoes}`);
-      urgente = pendenciaDeDiaOuSentido(decisao.pendencias, ativas, hoje);
+      // reserva do bot que o revisor acha indevida, com o trecho da conversa: faixa vermelha, nunca cancela sozinho (#548)
+      const indevida = observacaoDeReservaIndevida(observacoes, restantes, conversa.prova);
+      if (observacoes) {
+        pendenciasTexto.push(`${indevida ? "Reserva do bot que parece indevida — confira com o cliente" : "Observação do revisor"}: ${observacoes}`);
+      }
+      urgente = pendenciaDeDiaOuSentido(decisao.pendencias, ativas, hoje) || indevida;
     }
 
     // 3) preço pela tabela, com os dados já corrigidos

@@ -212,6 +212,38 @@ export function soFaltaDesembarqueDaVolta(a: Achado, reserva: ReservaRevisada | 
   return campoVazio(a.valor_correto) || /^(em )?(sao luis|slz|sao luis ma|nao informado|nao informada)$/.test(lugar);
 }
 
+const RE_MAIS_VAGA = / mais (\d+|um|uma|dois|duas|tres) (vagas?|passage(m|ns)|lugar(es)?|pessoas?|cadeiras?) /;
+const RE_TRECHO = / (?:de|do|da) ((?:\w+ )?\w+) (?:pra|para|pro|ate) ((?:\w+ )?\w+) /;
+
+/**
+ * A prova da quantidade é outro pedido (issue #548)? "mais 1 vaga", "mais uma passagem", ou um trecho
+ * ("de Miranda pro Entroncamento") cuja origem ou destino não está na reserva. Vira pendência.
+ */
+export function outroPedidoNaProva(evidencia: string, r: Pick<ReservaRevisada, "ponto" | "bairro" | "embarque" | "desembarque">): boolean {
+  const n = ` ${normalizarTexto(evidencia)} `;
+  if (RE_MAIS_VAGA.test(n)) return true;
+  const m = n.match(RE_TRECHO);
+  if (!m) return false;
+  const daReserva = [r.ponto, r.bairro, r.embarque, r.desembarque, "São Luís"].filter(Boolean).join(" ");
+  return !valorNaProva(m[1], daReserva) || !valorNaProva(m[2], daReserva);
+}
+
+const RE_INDEVIDA = /indevid|por engano|nao (pediu|pediram|solicitou|pedia)|sem (o cliente )?pedir|nao foi pedid/;
+
+/**
+ * O revisor diz, na observação, que uma reserva do bot é indevida ("o cliente não pediu") e cita entre
+ * aspas um trecho que está na conversa (issue #548)? Vai para a faixa vermelha; nunca cancela sozinho.
+ */
+export function observacaoDeReservaIndevida(
+  observacoes: string | null | undefined,
+  reservas: Pick<ReservaRevisada, "criada_pelo_bot">[],
+  conversa: string,
+): boolean {
+  if (!observacoes || !RE_INDEVIDA.test(normalizarTexto(observacoes))) return false;
+  if (!reservas.some((r) => r.criada_pelo_bot)) return false;
+  return [...observacoes.matchAll(/["“”]([^"“”]{3,})["“”]/g)].some((m) => evidenciaNaConversa(m[1], conversa));
+}
+
 /**
  * Decide o destino de cada achado: corrigir sozinho, pendência para a equipe ou descartar.
  * Achados da mesma reserva viram UMA correção (dia + sentido + ponto juntos).
@@ -311,7 +343,8 @@ export function decidirRevisao(
         }
         case "quantidade": {
           const q = Number(valor);
-          ok = Number.isInteger(q) && q >= 1 && q <= 10;
+          // "mais 1 vaga" ou outro trecho é OUTRO pedido, não aumento desta reserva (issue #548)
+          ok = Number.isInteger(q) && q >= 1 && q <= 10 && !outroPedidoNaProva(a.evidencia, r);
           if (ok) c.quantidade = q;
           break;
         }
@@ -592,19 +625,61 @@ export function cancelamentosValidos(bruto: unknown): PedidoDeCancelamento[] {
 }
 
 const RE_DESISTENCIA =
-  / (desmarc\w*|cancel\w*|desist\w*|nao vou (mais|poder|conseguir|viajar|precisar|ir)|nao (preciso|precisarei|irei|viajo|viajarei) mais|nao vai (dar|mais)|tira (meu nome|minha passagem|minha vaga|a minha)|pode tirar|libera (a|minha) vaga|despach\w* (o |a |meu |minha )?(agendamento|passagem|reserva|vaga)) /;
+  / (desmarc\w*|cancel\w*|desist\w*|nao vou (mais|poder|conseguir|viajar|precisar|ir)|nao (preciso|precisarei|irei|viajo|viajarei) mais|nao vai (dar|mais)|tira (meu nome|minha passagem|minha vaga|a minha)|pode tirar|libera (a|minha) vaga) /;
+/** "Não dá pra ir" só desiste quando a oração TERMINA no verbo ("não dá pra ir cedo" quer outro horário). */
+const RE_NAO_DA_PRA_IR =
+  /^ nao (tem como|da (pra|para)|poderei|consigo|conseguirei) (eu )?(ir|viajar)( (mais|nao|mesmo|amanha|hoje|segunda|terca|quarta|quinta|sexta|sabado|domingo|dia \d+))* $/;
+/** "Despachar" a viagem é desistir (issue #548) — só com a viagem como objeto; despachar encomenda não é. */
+const RE_DESPACHO =
+  / (despach\w* (a |minha |essa |o |meu )?(viagem|passagem|vaga|reserva|lugar|agendamento)|(viagem|passagem|vaga|reserva|amanha|hoje) (\w+ ){0,2}(ta|esta|fica) despachad\w*) /;
+const RE_CARGA = / (encomendas?|mercadorias?|caixas?|pacotes?|volumes?|bagagens?|sacos?) /;
+const dizQueDesiste = (texto: string) => {
+  const n = ` ${normalizarTexto(texto)} `;
+  const oracoes = (texto.match(/[^.!?,;\n]+/g) ?? []).map((o) => ` ${normalizarTexto(o)} `.replace(/^ (\w+ ){0,8}?(?=nao )/, " "));
+  return RE_DESISTENCIA.test(n) || oracoes.some((o) => RE_NAO_DA_PRA_IR.test(o)) || (RE_DESPACHO.test(n) && !RE_CARGA.test(n));
+};
+/** "…viu?", "tá?", "ok?" no fim não fazem da frase uma pergunta. */
+const TAG_FINAL = /(^|[\s,.!])(viu|t[aá]|entendeu|ok|certo|blz|beleza|n[eé]|sabe|tudo bem|combinado)\s*\?+/gi;
+/** A oração da desistência termina em "?" ("posso cancelar?", "não tem como eu ir mais cedo?"). */
+function desistenciaPerguntada(texto: string): boolean {
+  const oracoes = texto.replace(TAG_FINAL, "$1.").match(/[^.!?\n]+[.!?\n]*/g) ?? [];
+  return oracoes.some((o) => o.includes("?") && dizQueDesiste(o));
+}
 const RE_VOLTOU_ATRAS =
   / (vou sim|vou mesmo|ainda vou|mudei de ideia|(quero|vou querer) (remarcar|marcar|agendar|reservar|a passagem|uma passagem|a vaga)|remarc\w*|(agend|marc|reserv)\w* de novo|deixa (marcad|agendad|reservad)\w*|nao cancel\w*|nao desmarc\w*) /;
 /** Mudar de dia não é desistir: "desmarca segunda e marca pra quarta", "passa pra terça", "adiar". */
 const RE_MUDANCA =
   / (remarc\w*|marc(a|ar|ando)|agend(a|ar|e)|reservar|adi(a|ar|e|ando)|trocar?|troca|mud(a|ar|e|ando)|passa(r)? (pra|para)|outro dia|outra data|no lugar) /;
 /** Pergunta sem interrogação: "tem como desmarcar", "posso cancelar". */
-const RE_PERGUNTA = / (tem como|teria como|posso|podemos|da pra|da para|daria|sera que|consigo|queria saber|e se) /;
+const RE_PERGUNTA = /(?<!nao) (tem como|teria como|posso|podemos|da pra|da para|daria|sera que|consigo|queria saber|e se) /;
 /** Quem não vai é outra pessoa: "a menina que ia comigo não vai mais". */
 const RE_TERCEIRO =
   / (comigo|ele|ela|eles|elas|menin[oa]s?|rapaz|moc[oa]|amig[oa]s?|mae|pai|filh[oa]s?|espos[oa]|marido|mulher|irma|irmao|sobrinh[oa]s?|net[oa]s?|prim[oa]s?|ti[oa]|avo) (\w+ ){0,6}(nao (vai|vao|ira|irao|pode|podera|quer)|desist\w*|cancel\w*|desmarc\w*) /;
 /** Desistência da reserva inteira quando ela tem mais de uma passagem. */
-const RE_TODAS = / (todas|todos|toda|tudo|nossas? (passage(?:m|ns)|vagas?|viagem|reserva)|minhas (passagens|vagas)|as passagens|as vagas|ninguem (vai|mais)|nao vamos) /;
+const RE_TODAS = / (todas|todos|toda|tudo|nossas? (passage(?:m|ns)|vagas?|viagem|reserva)|minhas (passagens|vagas)|as passagens|as vagas|ninguem (vai|mais)|nao vamos|ambas|ambos|(as|os|das|dos) (duas|dois|tres)(?! hora)|(as|das) \d+ (passagens|vagas)) /;
+/** Quem não vai é alguém pelo nome: "a Maria não vai mais" (eu/a gente seria "vou"/"vamos"). */
+const RE_TERCEIRO_PELO_NOME = / (?!(?:gente|eu|entao|ja|e|mas|ai|hoje|amanha|que) )\w+ (tambem )?nao (vai|ira) (mais|viajar|poder|conseguir|ir) /;
+/** Condição, incerteza ou futuro distante não é desistência: "se chover não vou", "acho que não vou poder". */
+const RE_CONDICAO = / (se|caso) (for|nao|chover|der|tiver|estiver|eu|ele|ela|precisar|acontecer|conseguir|puder|quiser|houver) /;
+const RE_INCERTEZA = / (acho que|acredito que|talvez|pode ser que|possivelmente|provavelmente|capaz de|nao sei se|pensando em) /;
+const RE_FUTURO_DISTANTE = / (mes que vem|proximo mes|semana que vem|proxima semana|ano que vem) /;
+/** Depois da desistência, só "ok"/"obrigado" não muda nada; qualquer outra fala pode ser retomada. */
+const RE_SO_OK = /^ ((ok|okay|obrigad[oa]|obg|blz|beleza|ta bom|ta|valeu|certo|isso|amem|deus abencoe)( \w+)?)? $/;
+/** Só cortesia depois da desistência ("Por favor", "Vai desculpando aí amigo", "Desde já eu agradeço"): não é retomada. */
+const RE_CORTESIA =
+  /^ ((ok|okay|obrigad[oa]|obg|blz|beleza|ta|bom|certo|isso|amem|deus|abencoe|por|favor|pfv|pf|desculp\w*|perdao|agradec\w*|grat[oa]|desde|ja|eu|vai|ai|viu|amig[oa]|moc[oa]|irmao|muito|qualquer|coisa|boa|dia|tarde|noite|tudo|bem) )+$/;
+/** "Não vou mais de manhã, só à tarde": troca de horário, não desistência. */
+const RE_TROCA_DE_HORARIO = / nao vou (mais )?(de manha|pela manha|a tarde|de tarde|a noite|de noite|cedo|nesse horario)| so (a|de|pela|no) (tarde|manha|noite|horario) /;
+/** "Pode despachar" sozinho, respondendo à pergunta da equipe sobre a viagem, é desistência (simulação 29/11). */
+const RE_PODE_DESPACHAR = /^ (sim |ok |pode sim |)?pode despachar( sim)? $/;
+const RE_PERGUNTA_DA_VIAGEM = / (viagem|passage\w*|vaga|reserva|ida|volta|vai|vem|embarc\w*|confirm\w*|amanha|hoje) /;
+function despachoRespondido(fala: FalaDaRevisao, falas: FalaDaRevisao[]): boolean {
+  if (RE_CARGA.test(` ${normalizarTexto(fala.texto)} `)) return false;
+  const oracoes = (fala.texto.match(/[^.!?,;\n]+/g) ?? []).map((o) => ` ${normalizarTexto(o)} `);
+  if (!oracoes.some((o) => RE_PODE_DESPACHAR.test(o))) return false;
+  const antes = falas.filter((f) => Date.parse(f.em) < Date.parse(fala.em)).sort((a, b) => b.em.localeCompare(a.em))[0];
+  return antes?.quem === "equipe" && antes.texto.includes("?") && RE_PERGUNTA_DA_VIAGEM.test(` ${normalizarTexto(antes.texto)} `);
+}
 const SEMANA = ["domingo", "segunda", "terca", "quarta", "quinta", "sexta", "sabado"];
 
 /**
@@ -674,68 +749,61 @@ export function decidirCancelamentos(
     const falaDele = [...ctx.falas]
       .filter((f) => f.quem === "cliente" && ` ${normalizarTexto(f.texto)} `.includes(parte))
       .sort((a, b) => b.em.localeCompare(a.em))[0];
-    if (!falaDele) {
-      pendencia("a frase não é do cliente");
+    const motivo = falaDele ? travaDaDesistencia(falaDele, r, p, ctx) : "a frase não é do cliente";
+    if (!motivo) {
+      cancelar.push({ reserva_id: r.id, evidencia: p.evidencia });
       continue;
     }
-    if (!(Date.parse(falaDele.em) > Date.parse(r.criada_em))) {
-      pendencia("a frase é de antes da reserva");
-      continue;
-    }
-    if (!RE_DESISTENCIA.test(` ${normalizarTexto(falaDele.texto)} `)) {
-      pendencia("a frase não diz que ele desiste");
-      continue;
-    }
-    if (falaDele.texto.includes("?") || RE_PERGUNTA.test(` ${normalizarTexto(falaDele.texto)} `)) {
-      pendencia("é uma pergunta");
-      continue;
-    }
-    if (RE_MUDANCA.test(` ${normalizarTexto(falaDele.texto)} `)) {
-      pendencia("parece mudança de dia, não desistência");
-      continue;
-    }
-    if (RE_TERCEIRO.test(` ${normalizarTexto(falaDele.texto)} `)) {
-      pendencia("parece que quem não vai é outra pessoa");
-      continue;
-    }
-    if (r.quantidade > 1 && !RE_TODAS.test(` ${normalizarTexto(falaDele.texto)} `)) {
-      pendencia(`a reserva tem ${r.quantidade} passagens e a frase não diz que são todas`);
-      continue;
-    }
-    if (r.tipo === "encomenda") {
-      pendencia("é encomenda");
-      continue;
-    }
-    const mexida = ctx.mexidaPelaEquipe?.[r.id];
-    if (mexida && Date.parse(mexida) > Date.parse(falaDele.em)) {
-      pendencia("a equipe mexeu na reserva depois");
-      continue;
-    }
-    if (!(p.certeza === "alta" || (ctx.confirmadoPelaEquipe && p.certeza === "media"))) {
-      pendencia(`certeza ${p.certeza}`);
-      continue;
-    }
-    const depois = ctx.falas.filter((f) => Date.parse(f.em) > Date.parse(falaDele.em));
-    if (depois.some((f) => f.quem === "cliente" && RE_VOLTOU_ATRAS.test(` ${normalizarTexto(f.texto)} `))) {
-      pendencia("depois ele parece ter voltado atrás");
-      continue;
-    }
-    if (!ctx.confirmadoPelaEquipe && depois.some((f) => f.quem === "equipe" && (ehMarcaDeAgendado(f.texto) || ehMarcaDeCorrecao(f.texto)))) {
-      pendencia("a equipe marcou a conversa depois");
-      continue;
-    }
-    if ((ctx.pagas ?? []).includes(r.id)) {
-      pendencia("a reserva está paga (ver reembolso)");
-      continue;
-    }
-    const citadas = reservasCitadas(falaDele.texto, ctx.reservas, falaDele.em);
-    if (!ctx.confirmadoPelaEquipe && (citadas.length !== 1 || citadas[0].id !== r.id)) {
-      pendencia("a frase não aponta só para esta reserva");
-      continue;
-    }
-    cancelar.push({ reserva_id: r.id, evidencia: p.evidencia });
+    // a frase do modelo falhou: vale a fala do cliente mais recente, depois da reserva, que passe em TODAS as travas (#548)
+    const outra = ctx.falas
+      .filter((f) => f.quem === "cliente" && f !== falaDele && Date.parse(f.em) > Date.parse(r.criada_em))
+      .sort((a, b) => b.em.localeCompare(a.em))
+      .find((f) => !travaDaDesistencia(f, r, p, ctx));
+    if (outra) cancelar.push({ reserva_id: r.id, evidencia: outra.texto });
+    else pendencia(motivo);
   }
   return { cancelar, pendencias };
+}
+
+/** A primeira trava em que a fala do cliente falha para cancelar a reserva sozinho; null = pode cancelar. */
+function travaDaDesistencia(
+  fala: FalaDaRevisao,
+  r: ReservaRevisada,
+  p: PedidoDeCancelamento,
+  ctx: Parameters<typeof decidirCancelamentos>[1],
+): string | null {
+  const n = ` ${normalizarTexto(fala.texto)} `;
+  if (!(Date.parse(fala.em) > Date.parse(r.criada_em))) return "a frase é de antes da reserva";
+  if (!dizQueDesiste(fala.texto) && !despachoRespondido(fala, ctx.falas)) return "a frase não diz que ele desiste";
+  if (desistenciaPerguntada(fala.texto) || RE_PERGUNTA.test(n)) return "é uma pergunta";
+  if (RE_MUDANCA.test(n)) return "parece mudança de dia, não desistência";
+  if (RE_TROCA_DE_HORARIO.test(n)) return "parece troca de horário, não desistência";
+  if (RE_TERCEIRO.test(n) || RE_TERCEIRO_PELO_NOME.test(n)) return "parece que quem não vai é outra pessoa";
+  if (RE_CONDICAO.test(n)) return "é uma condição, não desistência";
+  if (RE_INCERTEZA.test(n)) return "ele não tem certeza";
+  if (RE_FUTURO_DISTANTE.test(n)) return "fala de data distante";
+  if (r.quantidade > 1 && !RE_TODAS.test(n)) return `a reserva tem ${r.quantidade} passagens e a frase não diz que são todas`;
+  if (r.tipo === "encomenda") return "é encomenda";
+  const mexida = ctx.mexidaPelaEquipe?.[r.id];
+  if (mexida && Date.parse(mexida) > Date.parse(fala.em)) return "a equipe mexeu na reserva depois";
+  if (!(p.certeza === "alta" || (ctx.confirmadoPelaEquipe && p.certeza === "media"))) return `certeza ${p.certeza}`;
+  const depois = ctx.falas.filter((f) => Date.parse(f.em) > Date.parse(fala.em));
+  const voltou = (f: FalaDaRevisao) => {
+    const m = ` ${normalizarTexto(f.texto)} `;
+    // outra fala de desistência depois não é retomada; o resto (além de "ok"/"obrigado") pode ser
+    return RE_VOLTOU_ATRAS.test(m) || (!RE_SO_OK.test(m) && !RE_CORTESIA.test(m) && !dizQueDesiste(f.texto));
+  };
+  if (depois.some((f) => f.quem === "cliente" && voltou(f))) {
+    return "depois ele parece ter voltado atrás";
+  }
+  if (!ctx.confirmadoPelaEquipe && depois.some((f) => f.quem === "equipe" && (ehMarcaDeAgendado(f.texto) || ehMarcaDeCorrecao(f.texto)))) {
+    return "a equipe marcou a conversa depois";
+  }
+  if ((ctx.pagas ?? []).includes(r.id)) return "a reserva está paga (ver reembolso)";
+  // "pode despachar, segunda eu ligo": o resto da frase não diz a viagem — vale só se houver UMA reserva
+  const citadas = dizQueDesiste(fala.texto) ? reservasCitadas(fala.texto, ctx.reservas, fala.em) : ctx.reservas;
+  if (citadas.length !== 1 || citadas[0].id !== r.id) return "a frase não aponta só para esta reserva";
+  return null;
 }
 
 /** "Cancelei a passagem da Volta de segunda (23/11), como você pediu…" — nunca valor. */

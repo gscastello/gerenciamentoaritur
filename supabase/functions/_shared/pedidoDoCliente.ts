@@ -1390,7 +1390,8 @@ export function umPassageiroSo<P extends PedidoDoPar & { quantidade?: number | n
 // Travas pós-leitura do Agendado (issue #545): só BARRAM (nota/pendência), nunca criam nem liberam reserva
 // ---------------------------------------------------------------------------
 
-const FALOU_ONDE_DESCE = / (desco|desce|descer|descendo|deixa|deixar|deixe|desembarc\w*|destino|fico|ficar) /;
+// "me deixa no X" / "deixar em X" diz onde desce; "deixa uma vaga" não (simulação 29/11)
+const FALOU_ONDE_DESCE = / (desco|desce|descer|descendo|desembarc\w*|destino|fico|ficar|me deix\w*|deix(?:a|ar|e) (?:em|no|na|ali|la)) /;
 
 /**
  * Volta com "busca"/"buscar" no desembarque sem o cliente dizer onde desce: "me buscar por último na
@@ -1471,6 +1472,10 @@ export function umaReservaPorPassageiro(
   if (passageiros >= 2 && lidos < passageiros) {
     return `o cliente mandou ${passageiros} passageiros e a leitura fez ${lidos}: uma reserva por passageiro`;
   }
+  // UM card de outra pessoa e a reserva ficou no nome de quem escreve: a viagem pode ser do contato (simulação 29/11)
+  if (cards.size === 1 && !praMim && passagens.length && passagens.every((p) => !p.passageiro_telefone)) {
+    return "o cliente mandou o contato de outra pessoa e a reserva ficou no nome de quem escreve: confira com o card";
+  }
   // endereços distintos = ruas com número cada ("Rua A 1; Rua B 2"); "/" e "esquina com Rua B" não contam
   const variosEnderecos = (com(r.pickup_detail ?? "").match(RUA_COM_NUMERO)?.length ?? 0) >= 2;
   if ((r.quantity ?? 1) >= 2 && (passageiros >= 2 || praMim) && variosEnderecos) {
@@ -1501,7 +1506,8 @@ export function sentidoConfirmado(falas: FalaDoPedido[]): "ida" | "volta" | null
   return unico(out);
 }
 
-const RE_COMPROMISSO = / (?:preciso (?:estar|chegar)|tenho (?:que|de) (?:estar|chegar)|compromisso|consulta|audiencia|exame|entrevista|prova) /;
+// também na 3ª pessoa: "ela precisa estar lá segunda", "ele tem que estar", "ela tem consulta"
+const RE_COMPROMISSO = / (?:precis[ao] (?:estar|chegar)|(?:tenho|tem) (?:que|de) (?:estar|chegar)|compromisso|consulta|audiencia|exame|entrevista|prova) /;
 const RE_PEDIDO_DA_VIAGEM =
   / (?:passag\w*|vagas?|reserv\w*|marc\w*|agend\w*|guard\w*|viaj\w*|vou|ir|volto|voltar|quero|queria|busc\w*|peg\w*|embarc\w*|ida|volta) /;
 
@@ -1516,4 +1522,43 @@ export function diaSoDeCompromisso(mensagens: MensagemDoCliente[], data: string 
     const n = com(m.texto);
     return RE_COMPROMISSO.test(n) && !RE_PEDIDO_DA_VIAGEM.test(n);
   });
+}
+
+// "Endereço a confirmar" / "<UNKNOWN>": a leitura não achou o lugar — numa viagem a mais, é viagem inventada
+const RE_LUGAR_DESCONHECIDO = / (?:endereco a confirmar|unknown|a confirmar) /;
+const RE_FALA_DE_IDA = / (?:ida|vou|ir|indo) /;
+const RE_FALA_DE_VOLTA = / (?:volta|volto|voltar|voltando|retornar|retorno pra|retorno para) /;
+
+/**
+ * Só para o bot sozinho (issue #554, simulação 29/11): o dia e o sentido de cada viagem lançada precisam
+ * aparecer em fala do cliente. Barra: dia fora dos que ele escreveu (ou confirmou), viagem a mais com o lugar
+ * desconhecido, e ida+volta pedidas juntas lidas no mesmo sentido.
+ * Devolve o motivo ou null.
+ */
+export function viagemSemPedidoDoCliente(
+  r: { trip_date: string; direction: string; pickup_detail?: string | null; pickup_neighborhood?: string | null; dropoff_location?: string | null },
+  viagens: { trip_date: string; direction: string }[],
+  mensagens: MensagemDoCliente[],
+  datasConfirmadasPeloCliente: string[] = [],
+): string | null {
+  const ddmm = r.trip_date.split("-").reverse().slice(0, 2).join("/");
+  const nome = (d: string) => (d === "ida" ? "Ida" : "Volta");
+  // sem dia escrito nem confirmado, é a próxima viagem ("tem vaga pra São Luís?"): quem confere é a conferência
+  // final. Com dia escrito, o lançado tem de ser um deles. O sentido escrito ("vou voltar sexta" de quem está em
+  // São Luís) é ambíguo demais para barrar sozinho (simulação 29/11): só nas viagens a mais, abaixo.
+  const dias = [...datasEscritas(mensagens), ...datasConfirmadasPeloCliente];
+  if (dias.length && !dias.includes(r.trip_date)) return `o dia ${ddmm} não aparece em nenhuma fala do cliente`;
+  if (viagens.length < 2) return null;
+  const ns = mensagens.map((m) => com(m.texto));
+  const pediuOsDois = ns.some((n) => RE_FALA_DE_IDA.test(n)) && ns.some((n) => RE_FALA_DE_VOLTA.test(n));
+  // mesmo com "volto no sábado" escrito, viagem a mais sem lugar fica com a equipe ("vou cantar" também é "vou")
+  if (RE_LUGAR_DESCONHECIDO.test(com([r.pickup_detail, r.pickup_neighborhood, r.dropoff_location].filter(Boolean).join(" ")))) {
+    return `viagem a mais (${nome(r.direction)} ${ddmm}) com o lugar desconhecido: o cliente não pediu`;
+  }
+  const diasLidos = new Set(viagens.map((v) => v.trip_date));
+  const sentidos = new Set(viagens.map((v) => v.direction));
+  if (pediuOsDois && diasLidos.size >= 2 && sentidos.size === 1) {
+    return `o cliente pediu ida e volta e a leitura pôs as ${viagens.length} viagens na ${nome(r.direction)}`;
+  }
+  return null;
 }
