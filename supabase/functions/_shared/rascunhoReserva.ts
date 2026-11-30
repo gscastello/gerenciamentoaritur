@@ -84,6 +84,7 @@ import {
   deveLerDeNovoNoFim,
   codigoDaRecusa,
   enderecoSemMarcaDeBairro,
+  palavrasInventadas,
   notasSemReservaSemEndereco,
   sentidoPeloLugarDoEmbarque,
   idaPeloEmbarqueEmSaoLuis,
@@ -976,6 +977,23 @@ async function lerEGravar(
       r.notes = [r.notes, `Bairro ${r.pickup_neighborhood} não foi dito na conversa: procurado pelo endereço.`].filter(Boolean).join(" ").slice(0, 300);
       r.pickup_neighborhood = null;
       if (!r.pickup_detail && !v.aConfirmar.includes("endereco")) v.aConfirmar.push("endereco");
+    }
+    // endereço com palavra que ninguém escreveu ("alonco. Costa" lido como "alongo Costa"): o endereço
+    // volta às palavras do cliente e o bairro fora da tabela, tirado dessa leitura, sai (issue #568)
+    if (r.route_point_code === "busca" && r.pickup_detail) {
+      const conhecidas = ctx.bairrosTabela.map((b) => b.neighborhood);
+      const inventadas = palavrasInventadas(r.pickup_detail, textosDaConversa, conhecidas);
+      if (inventadas.length) {
+        evento("bot_endereco_inventado", { conversa: entrada.chatwootConversationId, palavras: inventadas });
+        const literal = r.client_excerpt && !palavrasInventadas(r.client_excerpt, textosDaConversa, conhecidas).length ? r.client_excerpt : null;
+        if (literal) r.pickup_detail = literal;
+        const tirado = r.pickup_neighborhood && !bairroDaTabela(r.pickup_neighborhood, ctx.bairrosTabela) ? r.pickup_neighborhood : null;
+        if (tirado) r.pickup_neighborhood = null;
+        r.notes = [r.notes, `Endereço lido com "${inventadas.join(", ")}", que o cliente não escreveu: ficou como ele escreveu${tirado ? `; bairro ${tirado} não confirmado` : ""}. Confira.`]
+          .filter(Boolean)
+          .join(" ")
+          .slice(0, 300);
+      }
     }
     // busca em casa com condomínio/residencial fora da tabela: descobre o bairro (issue #270)
     if (r.route_point_code === "busca" && !bairroDaTabela(r.pickup_neighborhood, ctx.bairrosTabela)) {
