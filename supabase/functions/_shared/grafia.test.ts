@@ -72,3 +72,9 @@ Deno.test("#341: rua com nome de cidade não é a cidade", () => {
   assertEquals(semLogradouros("Rua Grande, em Bacabeira").includes("bacabeira"), true);
   assertEquals(semLogradouros("Vila Isabel Cafeteira").includes("vila isabel cafeteira"), true);
 });
+
+Deno.test("#568: \"alonco. Costa\" é o Alonso Costa da tabela; rua parecida não vira bairro", () => {
+  const tabela = [{ neighborhood: "Alonso Costa" }, { neighborhood: "Cohatrac" }, { neighborhood: "Turu" }];
+  assertEquals(bairroParecido("Rua das flores q a casa 18  alonco. Costa.", tabela)?.bairro.neighborhood, "Alonso Costa");
+  assertEquals(bairroParecido("Rua das flores q a casa 18", tabela), null);
+});
