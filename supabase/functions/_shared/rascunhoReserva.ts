@@ -1008,6 +1008,10 @@ async function lerEGravar(
         const i = v.aConfirmar.indexOf("endereco");
         if (i >= 0) v.aConfirmar.splice(i, 1);
         evento("bot_busca_na_br", { conversa: entrada.chatwootConversationId, local });
+        // o cliente pediu "buscar em casa" ali (ex.: Vila Itamar): a equipe vê se dá para buscar (dono, 30/11 — issue #568)
+        if (pontoEscrito(falasDoDia(mensagensDoCliente, r.trip_date).map((m) => m.texto), ["busca"]) === "busca") {
+          pendencia = { motivo: `o cliente pediu busca em casa em ${local}, que é embarque na BR: veja se dá para buscar`, codigo: "busca_na_br" };
+        }
       }
     }
     // "vou esperar em frente ao Pátio Norte": lugar da cidade é busca pelo bairro, não Outros (issue #419)
