@@ -779,5 +779,5 @@ export function triagemLimpa(entrada: Record<string, unknown> | null): boolean {
  */
 export function podeTriar(falas: FalaDaRevisao[], equipeConfirmou: boolean): boolean {
   if (equipeConfirmou) return false;
-  return !falas.some((f) => f.quem !== "equipe" && dizQueDesiste(f.texto));
+  return !falas.some((f) => f.quem !== "equipe" && (RE_DESISTENCIA.test(` ${normalizarTexto(f.texto)} `) || /despach/i.test(f.texto)));
 }
