@@ -617,3 +617,12 @@ Deno.test("#548 reserva do bot indevida com prova literal vai para a faixa verme
   assertEquals(observacaoDeReservaIndevida('Pedido sem reserva: "só queria saber o horário"', [base], conversaI), false);
   assertEquals(observacaoDeReservaIndevida(null, [base], conversaI), false);
 });
+
+Deno.test("#564: mudança só no desembarque não avisa o cliente; dia, embarque ou quantidade avisam", async () => {
+  const { mudaOQueOClienteVe } = await import("./revisaoPura.ts");
+  const { assertEquals } = await import("jsr:@std/assert");
+  assertEquals(mudaOQueOClienteVe({ reserva_id: "r", desembarque: "Cohatrac", motivos: [] }), false);
+  assertEquals(mudaOQueOClienteVe({ reserva_id: "r", desembarque: "Cohatrac", embarque: "Rua 2", motivos: [] }), true);
+  assertEquals(mudaOQueOClienteVe({ reserva_id: "r", data: "2026-12-01", motivos: [] }), true);
+  assertEquals(mudaOQueOClienteVe({ reserva_id: "r", quantidade: 2, motivos: [] }), true);
+});
