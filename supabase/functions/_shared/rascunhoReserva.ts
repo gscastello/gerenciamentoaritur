@@ -1138,6 +1138,40 @@ async function lerEGravar(
       evento("bot_quantidade_incerta", { conversa: entrada.chatwootConversationId });
       pendencia ??= { motivo: "o cliente falou a quantidade num áudio, mas a transcrição não deixou entender quantas passagens", codigo: "quantidade" };
     }
+    // travas pós-leitura (issue #545): só barram — nota sempre; no Agendado, pendência
+    const travas: { motivo: string; codigo: string }[] = [];
+    const lugar = buscaNoDesembarqueDaVolta(r, textosDoCliente) ?? rotuloContraALeitura(r, textosDoCliente, pedidos.some((x) => x.direcao === "volta")) ??
+      pontoFixoContraOEndereco(r, textosDoCliente, ctx.locaisDeOutros);
+    if (lugar) travas.push({ motivo: lugar, codigo: "conferir" });
+    const nomeLancado = dono?.name ?? r.customer_name;
+    if (nomePareceEndereco(nomeLancado)) travas.push({ motivo: `o nome do passageiro ("${nomeLancado}") parece endereço`, codigo: "conferir" });
+    const porPassageiro = umaReservaPorPassageiro(pedidos, r, textosDoCliente);
+    if (porPassageiro) travas.push({ motivo: porPassageiro, codigo: "conferir" });
+    // viagem tirada só do costume/hábito, sem fala de pedido do sentido (escrita ou confirmada com "sim")
+    // hábito firme (costume fixado ou histórico) não barra: "guarde uma vaga pra mim amanhã" lança (issue #416)
+    const sentidoSoPeloCostume = sentidoSoPeloCostumeSemHabitoFirme({
+      direcao: r.direction,
+      data: r.trip_date,
+      sentidoDoHabito,
+      embarquePeloCostume: /Embarque pelo endereço de costume/.test(r.notes ?? ""),
+      sentidoFalado: !!(sentidoComprovado || sentidoConfirmado(falasDoPedido)),
+      viagens: viagensDoPassageiro,
+      costume,
+    });
+    if (sentidoSoPeloCostume) travas.push({ motivo: "o sentido saiu só do costume do passageiro: ele não pediu Ida nem Volta", codigo: "onde_embarca" });
+    if (!confirmadas.includes(r.trip_date) && diaSoDeCompromisso(mensagensDoCliente, r.trip_date)) {
+      travas.push({ motivo: `o dia ${r.trip_date.split("-").reverse().slice(0, 2).join("/")} só aparece num compromisso do cliente, não num pedido de viagem`, codigo: "sem_data" });
+    }
+    for (const t of travas) {
+      evento("bot_trava_pos_leitura", { conversa: entrada.chatwootConversationId, agendado: opcoes.confirmadoPelaEquipe, codigo: t.codigo });
+      r.notes = [r.notes, `Barrado: ${t.motivo}.`].filter(Boolean).join(" ").slice(0, 300);
+      if (opcoes.confirmadoPelaEquipe) pendencia ??= t;
+    }
+    // a quantidade foi falada num áudio, mas veio estragada ("despassar"): não lança com 1 — pergunta (issue #504)
+    if (opcoes.confirmadoPelaEquipe && (r.type ?? "passagem") !== "encomenda" && quantidadeIncerta(textosDoCliente)) {
+      evento("bot_quantidade_incerta", { conversa: entrada.chatwootConversationId });
+      pendencia ??= { motivo: "o cliente falou a quantidade num áudio, mas a transcrição não deixou entender quantas passagens", codigo: "quantidade" };
+    }
     // ÚLTIMA trava, com a reserva pronta: as regras acima (dia, cidade, costume) não podem
     // desfazer o que o cliente escreveu sem ninguém ver (issue #309)
     const naoBate = conferenciaFinal(r, mensagensDoCliente, {
