@@ -1,5 +1,13 @@
 import { assert, assertEquals } from "jsr:@std/assert";
-import { ladoEscrito, ladoPelaBase, lugaresContraOSentido, paradaDoInterior, pontoFixoContraOEndereco } from "./ladoDaRota.ts";
+import {
+  buscaSemEndereco,
+  ladoEscrito,
+  ladoPelaBase,
+  lugaresContraOSentido,
+  paradaDoInterior,
+  pontoCorrigidoPorProva,
+  pontoFixoContraOEndereco,
+} from "./ladoDaRota.ts";
 
 Deno.test("#545 encomenda: São Luís e interior do lado certo conforme o sentido", () => {
   const enc = (direction: string, pickup_detail: string, dropoff_location: string) =>
@@ -18,10 +26,54 @@ Deno.test("#545 ponto Rodoviária/Retorno com endereço de casa na Ida, e 'retor
   assert(pontoFixoContraOEndereco(ida("rodoviaria"), ["amanhã cedo", "Rua Exemplo 45, bloco 2"], locais));
   assert(pontoFixoContraOEndereco(ida("retorno"), ["me pega no retorno do Maracanã amanhã"], locais));
   // o cliente disse o ponto, o endereço é do interior (desembarque), ou é Volta: não barra
-  assertEquals(pontoFixoContraOEndereco(ida("rodoviaria"), ["vou pela rodoviária", "Rua Exemplo 45"], locais), null);
+  assertEquals(pontoFixoContraOEndereco(ida("rodoviaria"), ["Rua Exemplo 45", "vou pela rodoviária"], locais), null);
   assertEquals(pontoFixoContraOEndereco(ida("retorno"), ["amanhã", "Rua Exemplo 45, Pirapemas"], locais), null);
   assertEquals(pontoFixoContraOEndereco(ida("retorno"), ["fico esperando no retorno amanhã"], locais), null);
   assertEquals(pontoFixoContraOEndereco({ direction: "volta", route_point_code: "pirapemas" }, ["Rua Exemplo 45"], locais), null);
+});
+
+Deno.test("#556 o ponto fixo só vale dito na fala do endereço de casa ou depois", () => {
+  const locais = ["Maracanã", "Oleama"];
+  const ida = (ponto: string) => ({ direction: "ida", route_point_code: ponto });
+  // "na rodoviária" dito antes (sobre outra pessoa) não salva o endereço de casa
+  assert(pontoFixoContraOEndereco(ida("rodoviaria"), ["ele tá na rodoviária", "amanhã", "Rua Exemplo 45, bloco 2 ap 101"], locais));
+  // endereço e depois o ponto: passa
+  assertEquals(pontoFixoContraOEndereco(ida("rodoviaria"), ["Rua Exemplo 45, bloco 2", "me espera na rodoviária"], locais), null);
+  // a chegada é o destino, não casa
+  assertEquals(pontoFixoContraOEndereco(ida("rodoviaria"), ["a chegada é na rua Exemplo 11"], locais), null);
+});
+
+Deno.test("#556 busca em casa sem endereço", () => {
+  const r = (o: Record<string, string | null>) => ({ direction: "ida", route_point_code: "busca", pickup_neighborhood: null, ...o });
+  assert(buscaSemEndereco(r({ pickup_detail: null })));
+  assert(buscaSemEndereco(r({ pickup_detail: "a confirmar" })));
+  assert(buscaSemEndereco(r({ pickup_detail: "<UNKNOWN>" })));
+  assert(buscaSemEndereco(r({ pickup_detail: "unknown" })));
+  assertEquals(buscaSemEndereco(r({ pickup_detail: null, pickup_neighborhood: "Turu" })), null);
+  assertEquals(buscaSemEndereco(r({ pickup_detail: "Rua Exemplo 10" })), null);
+  assertEquals(buscaSemEndereco(r({ pickup_detail: null, route_point_code: "retorno" })), null);
+  assertEquals(buscaSemEndereco(r({ pickup_detail: null, direction: "volta" })), null);
+});
+
+Deno.test("#556 ponto corrigido só com prova literal", () => {
+  const locais = ["Maracanã", "Oleama"];
+  const busca = (pickup_detail: string) => ({ route_point_code: "busca", pickup_detail, pickup_neighborhood: null });
+  assertEquals(pontoCorrigidoPorProva(busca("Retorno das Vans"), ["me espera no retorno das vans"], locais), {
+    route_point_code: "retorno",
+    pickup_detail: "Retorno das Vans",
+  });
+  assertEquals(pontoCorrigidoPorProva(busca("Rodoviária"), ["vou pela rodoviária"], locais), {
+    route_point_code: "rodoviaria",
+    pickup_detail: "Rodoviária",
+  });
+  assertEquals(pontoCorrigidoPorProva({ route_point_code: "retorno", pickup_detail: "Retorno das Vans" }, ["me pega no retorno do Maracanã"], locais), {
+    route_point_code: "outro",
+    pickup_detail: "BR - Maracanã",
+  });
+  // sem prova: o cliente não escreveu o ponto, o embarque não é ponto fixo, ou retorno comum
+  assertEquals(pontoCorrigidoPorProva(busca("Retorno das Vans"), ["me busca em casa"], locais), null);
+  assertEquals(pontoCorrigidoPorProva(busca("Rua Exemplo 10"), ["vou pela rodoviária"], locais), null);
+  assertEquals(pontoCorrigidoPorProva({ route_point_code: "retorno", pickup_detail: "Retorno das Vans" }, ["fico esperando no retorno"], locais), null);
 });
 
 const ctx = {

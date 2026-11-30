@@ -160,7 +160,15 @@ export function lugaresContraOSentido(
 // bloco/ap em qualquer posição ("…, bloco 01 - Ap 101") também é casa (simulação 29/11)
 const RE_CASA =
   / (?:(?:rua|r|travessa|trav|tv|avenida|av|estrada|estr|rodovia|rod|quadra|qd|conjunto|cj|residencial|condominio) (?:[a-z0-9]+ ){0,6}?(?:\d+|bloco|bl|apto?|apartamento)|(?:bloco|bl|apto?|apartamento) [a-z]?\d+) /;
-const RE_FALA_DE_DESCER = / (desco|desce|descer|deixa|deixar|deixe|desembarc\w*|destino|fico|ficar) /;
+const RE_FALA_DE_DESCER = / (desco|desce|descer|deixa|deixar|deixe|desembarc\w*|destino|fico|ficar|chegada|chegar) /;
+
+/** O local de Outros (BR) escrito como "retorno <local>" ("retorno do Maracanã"), ou undefined. */
+function retornoDeOutros(ns: string[], locaisDeOutros: string[]): string | undefined {
+  return locaisDeOutros.find((l) => {
+    const n = normalizarTexto(l);
+    return n.length >= 3 && ns.some((t) => new RegExp(` retorno (?:d[aeo] |no |na |em )?${n} `).test(t));
+  });
+}
 
 /**
  * Ida com ponto Rodoviária/Retorno (issue #545): o cliente escreveu um endereço de casa em São Luís (rua +
@@ -176,16 +184,16 @@ export function pontoFixoContraOEndereco(
   if (r.direction !== "ida" || (ponto !== "rodoviaria" && ponto !== "retorno")) return null;
   const ns = textosDoCliente.map((t) => ` ${normalizarTexto(t)} `);
   if (ponto === "retorno") {
-    const local = locaisDeOutros.find((l) => {
-      const n = normalizarTexto(l);
-      return n.length >= 3 && ns.some((t) => new RegExp(` retorno (?:d[aeo] |no |na |em )?${n} `).test(t));
-    });
+    const local = retornoDeOutros(ns, locaisDeOutros);
     if (local) return `"retorno ${local}" é o local da BR (Outros), não o ponto Retorno`;
   }
-  if (pontoEscrito(textosDoCliente, [ponto]) === ponto) return null;
   // o endereço do interior (ou de onde desce) é o desembarque da Ida, não conta
-  const casa = textosDoCliente.find((t, i) => RE_CASA.test(ns[i]) && !RE_FALA_DE_DESCER.test(ns[i]) && !paradasNoTexto(t).size);
-  return casa ? `o cliente escreveu o endereço de casa ("${casa.slice(0, 80)}") e a reserva ficou no ponto ${ponto}` : null;
+  const iCasa = textosDoCliente.findLastIndex((t, i) => RE_CASA.test(ns[i]) && !RE_FALA_DE_DESCER.test(ns[i]) && !paradasNoTexto(t).size);
+  if (iCasa < 0) return null;
+  // o ponto só vale dito na fala do endereço ou depois: "ele tá na rodoviária" dias antes não decide (issue #556)
+  if (pontoEscrito(textosDoCliente.slice(iCasa), [ponto]) === ponto) return null;
+  const casa = textosDoCliente[iCasa];
+  return `o cliente escreveu o endereço de casa ("${casa.slice(0, 80)}") e a reserva ficou no ponto ${ponto}`;
 }
 
 // o embarque é SÓ o nome de um ponto fixo ("Retorno das Vans", "Rodoviária", "no retorno, São Luís")
@@ -199,6 +207,46 @@ export function buscaNoPontoFixo(r: { route_point_code?: string | null; pickup_d
   if (r.route_point_code !== "busca") return null;
   const embarque = [r.pickup_detail, r.pickup_neighborhood].map((t) => normalizarTexto(t)).find((t) => RE_SO_PONTO_FIXO.test(t) || / retorno das vans /.test(` ${t} `));
   return embarque ? `o embarque ("${embarque}") é um ponto fixo, e a reserva ficou como busca em casa` : null;
+}
+
+/**
+ * Ida com busca em casa sem endereço (issue #556): sem bairro e o embarque vazio, "a confirmar" ou "unknown"
+ * → barra. Devolve o motivo ou null.
+ */
+export function buscaSemEndereco(r: {
+  direction: string;
+  route_point_code?: string | null;
+  pickup_detail?: string | null;
+  pickup_neighborhood?: string | null;
+}): string | null {
+  if (r.direction !== "ida" || r.route_point_code !== "busca" || String(r.pickup_neighborhood ?? "").trim()) return null;
+  const embarque = normalizarTexto(String(r.pickup_detail ?? "").replace(/[<>]/g, " ")).trim();
+  return !embarque || embarque === "a confirmar" || embarque === "unknown"
+    ? "busca em casa sem bairro nem endereço de embarque"
+    : null;
+}
+
+/**
+ * O ponto certo quando a conversa prova (issue #556), ou null:
+ *  - "busca" com o embarque igual a um ponto fixo, e o cliente escreveu esse ponto → o ponto fixo;
+ *  - "retorno <local de Outros>" lido como ponto Retorno → Outros, "BR - <local>".
+ */
+export function pontoCorrigidoPorProva(
+  r: { route_point_code?: string | null; pickup_detail?: string | null; pickup_neighborhood?: string | null },
+  textosDoCliente: string[],
+  locaisDeOutros: string[],
+): { route_point_code: string; pickup_detail: string } | null {
+  if (r.route_point_code === "busca" && buscaNoPontoFixo(r)) {
+    const embarque = ` ${normalizarTexto([r.pickup_detail, r.pickup_neighborhood].filter(Boolean).join(" "))} `;
+    const ponto = / rodoviaria /.test(embarque) ? "rodoviaria" : "retorno";
+    if (pontoEscrito(textosDoCliente, [ponto]) !== ponto) return null;
+    return { route_point_code: ponto, pickup_detail: ponto === "rodoviaria" ? "Rodoviária" : "Retorno das Vans" };
+  }
+  if (r.route_point_code === "retorno") {
+    const local = retornoDeOutros(textosDoCliente.map((t) => ` ${normalizarTexto(t)} `), locaisDeOutros);
+    if (local) return { route_point_code: "outro", pickup_detail: `BR - ${local}` };
+  }
+  return null;
 }
 
 /** A linha de raciocínio, para os prompts (leitor, atendente, revisor, Assistente). */
