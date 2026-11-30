@@ -130,6 +130,7 @@ import {
   rotuloContraALeitura,
   umaReservaPorPassageiro,
   sentidoConfirmado,
+  cidadeConfirmada,
   diaSoDeCompromisso,
   viagemSemPedidoDoCliente,
 } from "./pedidoDoCliente.ts";
@@ -138,7 +139,14 @@ import { embarqueNoCaminhoDe } from "./embarqueNoCaminho.ts";
 import { semCusto, SemLeituraGuardada } from "./semCusto.ts";
 import { BAIRROS_DO_TEXTO } from "./bairrosDoTexto.ts";
 import { completarLugares, enderecoQueFaltou } from "./lugaresDoPedido.ts";
-import { buscaNoPontoFixo, lugaresContraOSentido, paradaDoInterior, pontoFixoContraOEndereco } from "./ladoDaRota.ts";
+import {
+  buscaNoPontoFixo,
+  buscaSemEndereco,
+  lugaresContraOSentido,
+  paradaDoInterior,
+  pontoCorrigidoPorProva,
+  pontoFixoContraOEndereco,
+} from "./ladoDaRota.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 import { normalizarTelefone, variantesTelefone } from "./telefone.ts";
 import { whatsappService } from "./whatsappService.ts";
@@ -1091,6 +1099,17 @@ async function lerEGravar(
         };
       }
     }
+    // correções com prova literal na conversa, antes das travas (issue #556)
+    const pontoProvado = pontoCorrigidoPorProva(r, textosDoCliente, ctx.locaisDeOutros);
+    if (pontoProvado) {
+      evento("bot_ponto_corrigido_por_prova", { conversa: entrada.chatwootConversationId, de: r.route_point_code, para: pontoProvado.route_point_code });
+      Object.assign(r, pontoProvado, { pickup_neighborhood: null });
+    }
+    const cidadeDaEquipe = r.direction === "volta" && cidadeDaVolta(r.route_point_code) ? cidadeConfirmada(falasDoPedido) : null;
+    if (cidadeDaEquipe && cidadeDaEquipe !== r.route_point_code) {
+      evento("bot_cidade_confirmada", { conversa: entrada.chatwootConversationId, de: r.route_point_code, para: cidadeDaEquipe });
+      r.route_point_code = cidadeDaEquipe;
+    }
     // O LUGAR DIZ O SENTIDO (dono, 15/11 — issue #426): embarque em São Luís só na Ida, no interior
     // só na Volta; desembarque o contrário. Não combina → não lança calado: pergunta ao passageiro.
     const contraOSentido = lugaresContraOSentido(r, { bairros: ctx.bairrosTabela, locaisDeOutros: ctx.locaisDeOutros });
@@ -1109,6 +1128,8 @@ async function lerEGravar(
       ? viagemSemPedidoDoCliente(r as Parameters<typeof viagemSemPedidoDoCliente>[0], pedidos.map((x) => ({ trip_date: String(x.data ?? ""), direction: String(x.direcao ?? "") })), mensagensDoCliente, confirmadas)
       : null;
     if (semPedido) travas.push({ motivo: semPedido, codigo: "conferir" });
+    const semEndereco = opcoes.lancar && !opcoes.confirmadoPelaEquipe ? buscaSemEndereco(r) : null;
+    if (semEndereco) travas.push({ motivo: semEndereco, codigo: "endereco" });
     const nomeLancado = dono?.name ?? r.customer_name;
     if (nomePareceEndereco(nomeLancado)) travas.push({ motivo: `o nome do passageiro ("${nomeLancado}") parece endereço`, codigo: "conferir" });
     const porPassageiro = umaReservaPorPassageiro(pedidos, r, textosDoCliente);
