@@ -833,3 +833,14 @@ export function mensagemDeCancelamento(
   const primeiro = String(ctx.nome ?? "").trim().split(/\s+/)[0];
   return `${primeiro ? `${primeiro}, c` : "C"}ancelei ${lista}, como você pediu. Se foi engano ou quiser remarcar, é só responder aqui.`;
 }
+
+/**
+ * Triagem do revisor (issue #566): um modelo barato lê primeiro; se não achou nada a corrigir,
+ * cancelar nem pendência, a revisão fecha ali. Qualquer sinal (ou resposta sem a ferramenta)
+ * vai para o modelo capaz, que decide. O barato nunca aplica nada sozinho.
+ */
+export function triagemLimpa(entrada: Record<string, unknown> | null): boolean {
+  if (!entrada) return false;
+  if (entrada.equipe_precisa_agir === true) return false;
+  return achadosValidos(entrada.achados).length === 0 && cancelamentosValidos(entrada.cancelamentos).length === 0;
+}

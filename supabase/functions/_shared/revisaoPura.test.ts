@@ -9,6 +9,7 @@ import {
   precoRevisado,
   type ReservaRevisada,
   reservasParaOPrompt,
+  triagemLimpa,
   valorNaProva,
 } from "./revisaoPura.ts";
 
@@ -616,4 +617,12 @@ Deno.test("#548 reserva do bot indevida com prova literal vai para a faixa verme
   assertEquals(observacaoDeReservaIndevida(obs, [{ ...base, criada_pelo_bot: false }], conversaI), false);
   assertEquals(observacaoDeReservaIndevida('Pedido sem reserva: "só queria saber o horário"', [base], conversaI), false);
   assertEquals(observacaoDeReservaIndevida(null, [base], conversaI), false);
+});
+
+Deno.test("triagem do revisor só fecha sem achado, cancelamento nem pendência (#566)", () => {
+  assert(triagemLimpa({ achados: [], cancelamentos: [], equipe_precisa_agir: false }));
+  assert(triagemLimpa({}));
+  assert(!triagemLimpa(null));
+  assert(!triagemLimpa({ achados: [], equipe_precisa_agir: true }));
+  assert(!triagemLimpa({ cancelamentos: [{ reserva_id: "r1", evidencia: "não vou mais" }] }));
 });
