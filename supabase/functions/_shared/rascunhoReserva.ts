@@ -75,6 +75,7 @@ import {
   viagemDeHojeJaSaiu,
   viagemDeHojePeloAgendado,
   cidadeDaVoltaPelasPistas,
+  campestreNoPontoPirapemas,
   cidadeDoCaminhoNoTexto,
   juntarPedidosDaMesmaViagem,
   inicioDoPedidoAtual,
@@ -880,6 +881,7 @@ async function lerEGravar(
         }
       }
     }
+    if (campestreNoPontoPirapemas(p)) evento("bot_campestre_ponto_pirapemas", { conversa: entrada.chatwootConversationId });
     const sentidoDoHabito = p.direcao ? null : sentidoPeloHabito(p.data, viagensDoPassageiro, costume);
     const v = validarPedidoExtraido(p, {
       hoje,
