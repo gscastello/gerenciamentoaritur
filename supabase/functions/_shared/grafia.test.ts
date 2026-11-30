@@ -78,3 +78,11 @@ Deno.test("#568: \"alonco. Costa\" é o Alonso Costa da tabela; rua parecida nã
   assertEquals(bairroParecido("Rua das flores q a casa 18  alonco. Costa.", tabela)?.bairro.neighborhood, "Alonso Costa");
   assertEquals(bairroParecido("Rua das flores q a casa 18", tabela), null);
 });
+
+Deno.test("#568: Jardim Araçagi e Araçagy são bairros diferentes", async () => {
+  const { bairroDaTabela } = await import("./agentePuro.ts");
+  const tabela = [{ neighborhood: "Araçagy" }, { neighborhood: "Jardim Araçagi" }];
+  assertEquals(bairroDaTabela("rua 5, jardim Araçagi", tabela)?.neighborhood, "Jardim Araçagi");
+  assertEquals(bairroParecido("rua 5, jardim Araçagi", tabela), null);
+  assertEquals(bairroParecido("condomínio no aracagi", tabela)?.bairro.neighborhood, "Araçagy");
+});
