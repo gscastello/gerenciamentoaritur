@@ -1,5 +1,5 @@
-import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
 
 // https://vite.dev/config/
@@ -66,6 +66,8 @@ export default defineConfig({
         // "video" abaixo).
         globPatterns: ["**/*.{js,css,html,svg,woff2}"],
         globIgnores: ["icon-gen.html"],
+        // notificação no celular (issue #570): o push e o toque na notificação
+        importScripts: ["/push-sw.js"],
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [/^\/(rest|rpc|auth|realtime|storage|functions)\//],
         cleanupOutdatedCaches: true,
