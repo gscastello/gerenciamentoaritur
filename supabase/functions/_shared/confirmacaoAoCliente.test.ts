@@ -31,9 +31,9 @@ Deno.test("primeiro nome do cadastro", () => {
 Deno.test("Volta de hoje: resumo com dia, embarque e quantidade, sem valor nem desembarque", () => {
   const m = mensagemDeConfirmacao([volta], { hoje: HOJE, nome: "Auristelia Coutinho" });
   assert(m);
-  assertStringIncludes(m, "Prontinho, Auristelia! ✅ Sua vaga está reservada:");
-  assertStringIncludes(m, "🚐 Volta de hoje, quarta (11/11): sai de Pirapemas (Eurico Ribeiro, casa amarela) · 1 passagem");
-  assertStringIncludes(m, "Se algo estiver diferente, é só me responder aqui.");
+  assertStringIncludes(m, "Prontinho, Auristelia! Sua vaga está reservada:");
+  assertStringIncludes(m, "*Volta* de hoje, quarta (11/11)\nEmbarque: Eurico Ribeiro, casa amarela, em Pirapemas\n1 passagem");
+  assertStringIncludes(m, "Se algo estiver diferente, é só responder aqui.");
   assert(!/R\$|reais|valor/i.test(m), m);
   // não pode ser lida como um novo "Agendado ☑️"
   assert(!/agendad/i.test(m));
@@ -45,9 +45,9 @@ Deno.test("Ida sem endereço: pede o endereço; marcas internas não aparecem", 
     { hoje: HOJE, nome: null },
   );
   assert(m);
-  assertStringIncludes(m, "Prontinho! ✅");
-  assertStringIncludes(m, "🚐 Ida de amanhã, quinta (12/11): sai de busca em casa · 2 passagens");
-  assertStringIncludes(m, "📍 Me manda, por favor, o endereço onde a van te pega.");
+  assertStringIncludes(m, "Prontinho! Sua vaga");
+  assertStringIncludes(m, "*Ida* de amanhã, quinta (12/11)\nEmbarque: a confirmar\n2 passagens");
+  assertStringIncludes(m, "Me manda, por favor, o endereço onde a van te pega.");
   assert(!m.includes("Endereço a confirmar"));
 });
 
@@ -64,12 +64,12 @@ Deno.test("ida e volta: em ordem, volta sem dia dito pergunta o dia", () => {
   const m = mensagemDeConfirmacao([v, ida], { hoje: "2026-11-10", nome: "Ana" });
   assert(m);
   assertStringIncludes(m, "Suas vagas estão reservadas:");
-  const [a, b] = [m.indexOf("🚐 Ida"), m.indexOf("🚐 Volta")];
+  const [a, b] = [m.indexOf("*Ida*"), m.indexOf("*Volta*")];
   assert(a > 0 && b > a, m);
-  assertStringIncludes(m, "sai de Rodoviária · ");
+  assertStringIncludes(m, "Embarque: Rodoviária\n");
   assert(!m.includes("desce em"));
-  assertStringIncludes(m, "sai de Pirapemas (Rua Grande) · 1 passagem");
-  assertStringIncludes(m, "📅 A volta é no mesmo dia?");
+  assertStringIncludes(m, "Embarque: Rua Grande, em Pirapemas\n1 passagem");
+  assertStringIncludes(m, "A volta é no mesmo dia?");
 });
 
 Deno.test("vaga de outra pessoa e encomenda sem valor", () => {
@@ -78,8 +78,8 @@ Deno.test("vaga de outra pessoa e encomenda sem valor", () => {
     { hoje: HOJE, nome: "Ana" },
   );
   assert(m);
-  assertStringIncludes(m, "🚐 Maria: Volta de hoje");
-  assertStringIncludes(m, "📦 Encomenda na Volta de hoje, quarta (11/11), para São Luís");
+  assertStringIncludes(m, "Maria: *Volta* de hoje");
+  assertStringIncludes(m, "Encomenda na *Volta* de hoje, quarta (11/11), para São Luís");
   assertStringIncludes(m, "A equipe confirma com você o valor da encomenda.");
   assertEquals(mensagemDeConfirmacao([], { hoje: HOJE }), null);
 });
@@ -101,4 +101,23 @@ Deno.test("#432 horário do embarque na confirmação; segunda a Ida sai 1 h mai
   assertEquals(horarioDoEmbarque("12:00:00", "2026-11-16", "volta", { active: true, hours: 1 }), "12:00");
   assertEquals(horarioDoEmbarque("05:40:00", "2026-11-16", "ida", { active: false }), "05:40");
   assertEquals(horarioDoEmbarque(null, "2026-11-16", "ida", null), null);
+});
+
+Deno.test("#562: sem nomes internos do app e horário em destaque", () => {
+  const outros: ReservaParaConfirmar = {
+    ...volta, direcao: "ida", pontoCodigo: "outro", pontoNome: "Outros", detalhe: "BR, Estiva, em frente ao posto", horario: "06:30",
+  };
+  const casa: ReservaParaConfirmar = {
+    ...volta, direcao: "ida", data: "2026-11-12", pontoCodigo: "busca", pontoNome: "Buscar em Casa", bairro: "Cohatrac", detalhe: "Rua 2", horario: "05:00",
+  };
+  const m = mensagemDeConfirmacao([outros], { hoje: HOJE }) ?? "";
+  assertStringIncludes(m, "Embarque: BR, Estiva, em frente ao posto\nHorário: *a partir das 6h30*");
+  assert(!/Outros|Buscar em Casa|✅|😊|🚐/.test(m), m);
+  assertStringIncludes(m, "Fique pronto a partir desse horário.");
+  const c = mensagemDeConfirmacao([casa, { ...volta, horario: "12:00" }], { hoje: HOJE }) ?? "";
+  assertStringIncludes(c, "Embarque: em casa (Cohatrac, Rua 2)\nHorário: *a partir das 5h*");
+  assertStringIncludes(c, "1 passagem\n\n*Ida*");
+  assertStringIncludes(c, "Horário: *a partir das 12h*");
+  // "Outros" sem o lugar escrito não vira "Outros"
+  assertStringIncludes(mensagemDeConfirmacao([{ ...outros, detalhe: null }], { hoje: HOJE }) ?? "", "Embarque: a confirmar");
 });
