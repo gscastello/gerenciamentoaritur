@@ -9,7 +9,72 @@ import {
   embarqueNoInteriorEscrito,
   quantidadeIncerta,
   sentidoEscrito,
+  buscaNoDesembarqueDaVolta,
+  rotuloContraALeitura,
+  umaReservaPorPassageiro,
+  sentidoConfirmado,
+  diaSoDeCompromisso,
 } from "./pedidoDoCliente.ts";
+
+Deno.test("#545 Volta com 'buscar' no desembarque sem o cliente dizer onde desce", () => {
+  const volta = { direction: "volta", dropoff_location: "me buscar por último na agência do banco" };
+  assert(buscaNoDesembarqueDaVolta(volta, ["amanhã de Pirapemas", "me buscar por último na agência do banco"]));
+  // disse onde desce, é Ida, ou o desembarque não fala em buscar: não barra
+  assertEquals(buscaNoDesembarqueDaVolta(volta, ["amanhã", "desço no retorno, me buscar por último na agência"]), null);
+  assertEquals(buscaNoDesembarqueDaVolta({ ...volta, direction: "ida" }, ["amanhã"]), null);
+  assertEquals(buscaNoDesembarqueDaVolta({ direction: "volta", dropoff_location: "Retorno" }, ["amanhã"]), null);
+});
+
+Deno.test("#545 rótulos embarque:/desembarque: do cliente vencem a leitura", () => {
+  const textos = ["Embarque: Rua das Flores 10\nDesembarque: Avenida Central"];
+  // trocados pela leitura: barra
+  assert(rotuloContraALeitura({ direction: "volta", pickup_detail: "Avenida Central", dropoff_location: "Rua das Flores 10" }, textos));
+  // como o cliente escreveu: não barra
+  assertEquals(rotuloContraALeitura({ direction: "volta", pickup_detail: "Rua das Flores 10", dropoff_location: "Avenida Central" }, textos), null);
+  // "endereço de embarque:" também é rótulo
+  assert(rotuloContraALeitura({ direction: "ida", pickup_detail: null, dropoff_location: "Rua das Flores 10" }, ["endereço de embarque: rua das flores 10"]));
+  // "Desembarque: no retorno" é Volta (desce em São Luís)
+  assert(rotuloContraALeitura({ direction: "ida", pickup_detail: "Rua Exemplo", dropoff_location: null }, ["Desembarque: no retorno"]));
+  assertEquals(rotuloContraALeitura({ direction: "volta", pickup_detail: "Rua Exemplo", dropoff_location: "Retorno" }, ["Desembarque: no retorno"]), null);
+  // ida E volta na conversa: o "desembarque: São Luís/Retorno" é da Volta, não barra a Ida
+  assertEquals(rotuloContraALeitura({ direction: "ida", pickup_detail: "Rua Exemplo", dropoff_location: null }, ["desembarque: São Luís/Retorno"], true), null);
+  assertEquals(rotuloContraALeitura({ direction: "ida", pickup_detail: "Rua Exemplo", dropoff_location: null }, ["ida sexta e volta domingo, desembarque: retorno"]), null);
+  // sem rótulo: não decide
+  assertEquals(rotuloContraALeitura({ direction: "volta", pickup_detail: "Avenida Central", dropoff_location: "Rua das Flores" }, ["rua das flores"]), null);
+});
+
+Deno.test("#545 uma reserva por passageiro: cards de contato e 'pra mim e pra…'", () => {
+  const cards = ["[contato compartilhado: Ana — 5598900000001]", "[contato compartilhado: Bia — 5598900000002]"];
+  const r = { quantity: 1, pickup_detail: "Rua Exemplo 1" };
+  // 2 cards e uma reserva só: barra
+  assert(umaReservaPorPassageiro([{ passageiro_telefone: "98900000001" }], r, cards));
+  // uma reserva por card: não barra
+  assertEquals(umaReservaPorPassageiro([{ passageiro_telefone: "98900000001" }, { passageiro_telefone: "98900000002" }], r, cards), null);
+  // "pra mim e pra" + 1 card = 2 passageiros; a leitura fez uma reserva de 2
+  assert(umaReservaPorPassageiro([{ passageiro_telefone: null }], { quantity: 2, pickup_detail: "Rua A 1" }, ["marca pra mim e pra minha irmã", cards[0]]));
+  // 2 passagens com dois endereços juntos
+  assert(umaReservaPorPassageiro([{}], { quantity: 2, pickup_detail: "Rua A 1; Rua B 2" }, ["marca pra mim e pra minha mãe amanhã"]));
+  // casal no mesmo endereço, sem card: não barra
+  assertEquals(umaReservaPorPassageiro([{}], { quantity: 2, pickup_detail: "Rua A 1, casa 3" }, ["marca pra mim e pra minha mãe amanhã"]), null);
+  // casal no mesmo endereço: "/" e "esquina com" não são dois endereços
+  const esposa = ["marca pra mim e pra minha esposa amanhã"];
+  assertEquals(umaReservaPorPassageiro([{}], { quantity: 2, pickup_detail: "Rua A 1 / casa 3" }, esposa), null);
+  assertEquals(umaReservaPorPassageiro([{}], { quantity: 2, pickup_detail: "Rua A esquina com Rua B 10" }, esposa), null);
+  assertEquals(umaReservaPorPassageiro([{}], { quantity: 2, pickup_detail: "Rua A; Rua B" }, esposa), null);
+});
+
+Deno.test("#545 sentido confirmado com 'sim' e dia só de compromisso", () => {
+  const f = (quem: string, texto: string) => ({ quem, texto, em: QUARTA });
+  assertEquals(sentidoConfirmado([f("equipe", "A volta pra São Luís é amanhã, certo?"), f("cliente", "sim")]), "volta");
+  assertEquals(sentidoConfirmado([f("equipe", "A volta pra São Luís é amanhã, certo?"), f("cliente", "não")]), null);
+  assertEquals(sentidoConfirmado([f("equipe", "Qual o endereço?"), f("cliente", "sim")]), null);
+  // "preciso estar lá domingo" não é pedido do domingo
+  assert(diaSoDeCompromisso([msg("preciso estar lá domingo")], "2026-11-15"));
+  assert(diaSoDeCompromisso([msg("tenho compromisso na segunda")], "2026-11-16"));
+  // pedido com o dia: não barra
+  assertEquals(diaSoDeCompromisso([msg("quero uma passagem domingo")], "2026-11-15"), false);
+  assertEquals(diaSoDeCompromisso([msg("preciso estar lá domingo"), msg("marca pra domingo cedo")], "2026-11-15"), false);
+});
 
 // 11/11/2026 é quarta-feira (12h em São Luís = 15h UTC)
 const QUARTA = "2026-11-11T15:00:00Z";
@@ -657,4 +722,11 @@ Deno.test("#531: 'é pra meu filho' lido como duas passagens iguais é uma só",
   assertEquals([unico.ponto, resto.length], ["retorno", 0]);
   assertEquals(umPassageiroSo([{ ...p, quantidade: 2 }], ["quero duas, uma pra meu filho"])[0].quantidade, 2);
   assertEquals(umPassageiroSo([{ ...p }, { ...p, passageiro_telefone: "98900000000" }], ["é pra meu filho"]).length, 2);
+});
+
+Deno.test("grafia: 'Papirapemas' é lido como Pirapemas", async () => {
+  const { origemEscrita, paradasCorrigidas } = await import("./pedidoDoCliente.ts");
+  assertEquals(paradasCorrigidas("de cantanhede pra papirapemas"), "de cantanhede pra pirapemas");
+  assertEquals(origemEscrita("de Cantanhede pra Papirapemas"), { sentido: "ida", de: "cantanhede", para: "pirapemas" });
+  assertEquals(origemEscrita("saindo de Papirapemas pra São Luís")?.de, "pirapemas");
 });
