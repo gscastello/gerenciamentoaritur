@@ -8,6 +8,8 @@
 // lotado, ou o cliente disse que era só consulta / desistiu? Então não é pedido vivo.
 
 import { ehMarcaDeAgendado, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
+import { variantesTelefone } from "./telefone.ts";
+import { origemDoPedido, sentidoDoTrecho } from "./pedidoDoCliente.ts";
 
 /** Viagem lida pela simulação (formato de `simularAgendado().planejadas`). */
 export type ViagemLida = {
@@ -30,19 +32,45 @@ const somarDias = (dia: string, n: number) => {
 /** As viagens pedidas de hoje até `dias` adiante que ainda não saíram. */
 export function pedidosSemReserva(
   planejadas: ViagemLida[],
-  ctx: { hoje: string; horaAgora: string; dias?: number },
+  ctx: { hoje: string; horaAgora: string; dias?: number; falas?: { quem: string; texto: string }[] },
 ): PedidoSemReserva[] {
   const limite = somarDias(ctx.hoje, ctx.dias ?? 3);
   const out: PedidoSemReserva[] = [];
+  // trecho com origem e destino ("de Miranda pra Pirapemas" = Ida) decide o sentido de UMA viagem (issue #545)
+  const origem = ctx.falas ? origemDoPedido(ctx.falas) : null;
+  const trecho = origem?.para ? sentidoDoTrecho(origem.de, origem.para) : null;
+  const passagens = (planejadas ?? []).filter((p) => p.type !== "encomenda");
+  const umaViagem = new Set(passagens.map((p) => `${p.trip_date}|${p.direction}`)).size === 1;
   for (const p of planejadas ?? []) {
     const data = String(p.trip_date ?? "");
-    const direcao = p.direction === "volta" ? "volta" : p.direction === "ida" ? "ida" : null;
+    const lida = p.direction === "volta" ? "volta" : p.direction === "ida" ? "ida" : null;
+    const direcao = trecho && umaViagem && p.type !== "encomenda" ? trecho : lida;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || !direcao) continue;
     if (data < ctx.hoje || data > limite) continue;
     if (data === ctx.hoje && viagemDeHojeJaSaiu(direcao, ctx.horaAgora)) continue;
     out.push({ data, direcao, quantidade: Math.max(1, Number(p.quantity ?? 1) || 1), tipo: p.type === "encomenda" ? "encomenda" : "passagem" });
   }
   return out;
+}
+
+/** Reserva já lançada (de `reservations`, com o telefone do cliente). */
+export type ReservaExistente = { telefone: string | null; data: string; direcao: string; status: string };
+
+/**
+ * Tira os pedidos que já têm reserva não cancelada do MESMO telefone (com ou sem o nono dígito) para o
+ * mesmo dia e sentido: lançada por outra conversa ou pela equipe, não é pedido sem reserva.
+ */
+export function semReservaDoMesmoTelefone(
+  pedidos: PedidoSemReserva[],
+  reservas: ReservaExistente[],
+  telefone: string | null | undefined,
+): PedidoSemReserva[] {
+  const formas = new Set(variantesTelefone(telefone).filter(Boolean));
+  if (!formas.size) return pedidos;
+  const dele = (reservas ?? []).filter(
+    (r) => r.status !== "cancelada" && variantesTelefone(r.telefone).some((v) => formas.has(v)),
+  );
+  return pedidos.filter((p) => !dele.some((r) => r.data === p.data && r.direcao === p.direcao));
 }
 
 const norm = (t: string) =>
