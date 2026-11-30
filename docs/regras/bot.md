@@ -388,7 +388,9 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   "pendente: mudou depois da marca: conferir" (`compararCaso`/`compararProva` com `mudouDepois`), nunca errado nem
   certo calado. Cada conferência grava se o dono concordou (`conferido.acerto_da_sugestao`); com o placar alto por
   semanas, o ajuste automático pode voltar, só com o dono pedindo.
-  Rodada completa = 1 caso por chamada, ondas de até 80; confira `feitos = ativos`. Diferença → repetir o caso 5 vezes na
+  Rodada completa = 1 caso por chamada, ondas de até 80; confira `feitos = ativos` **sobre os casos verificados** (#546: o
+  caso automático não verificado pode ter copiado o erro do bot; fica à parte, "a conferir"; correção vira caso verificado
+  por `rpc_caso_da_correcao`, `database/142`; embarque/desembarque do lado errado = errado). Diferença → repetir o caso 5 vezes na
   versão nova e na antiga antes de chamar de variação. **Regras de código do leitor** (#494): "mesmo endereço que me
   deixou hoje" = sentido contrário da última viagem (`viagemDeOndeDeixou`); "buscar em casa e deixar em Cantanhede" = Ida;
   "Cohatrac novo" = Novo Cohatrac (`bairroComoNaTabela`). A sentinela confere a conversa antes do modelo; o revisor
