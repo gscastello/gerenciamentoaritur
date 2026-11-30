@@ -19,7 +19,7 @@ import { supabaseAdmin } from "./supabaseAdmin.ts";
 const MODEL = "claude-sonnet-5";
 const MAX_CHARS_RESPOSTA = 900;
 const ESTILO_PADRAO =
-  "Seja cordial, simples e direto. Trate o cliente por 'você'. Frases curtas, sem gírias.";
+  "Seja educado, simples e direto. Trate o cliente por 'você'. Frases curtas, sem gírias e sem emoji.";
 
 export type RespostaLivre =
   | { acao: "responder"; texto: string }
