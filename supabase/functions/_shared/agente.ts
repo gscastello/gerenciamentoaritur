@@ -50,6 +50,9 @@ import { whatsappService, WhatsappServiceError } from "./whatsappService.ts";
 // como o assistente. Recusa por engano do classificador cai num modelo de reserva (fallback do servidor).
 const MODELO = "claude-sonnet-5-5";
 const ESFORCO = "medium";
+// modelo barato que responde primeiro (issue #566); resposta barrada pelo conferidor passa ao MODELO.
+// Vazio = desligado (até a prova do atendente aprovar a troca).
+const MODELO_RAPIDO = Deno.env.get("BOT_AGENTE_MODELO_RAPIDO") ?? "";
 const MAX_VOLTAS = 8;
 const MAX_CORRECOES = 2;
 const ESPERA_PARA_JUNTAR_MS = Number(Deno.env.get("BOT_ESPERA_MS") ?? "5000");
@@ -143,7 +146,7 @@ LIMITES
 
 type Bloco = Record<string, any>;
 
-async function chamarModelo(system: BlocoDoSistema[], messages: Bloco[]): Promise<{ content: Bloco[]; usage?: Bloco; model?: string; stop_reason?: string; stop_details?: Bloco | null }> {
+async function chamarModelo(system: BlocoDoSistema[], messages: Bloco[], modelo = MODELO): Promise<{ content: Bloco[]; usage?: Bloco; model?: string; stop_reason?: string; stop_details?: Bloco | null }> {
   const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
   if (!apiKey) throw new Error("Falta ANTHROPIC_API_KEY nos secrets da função.");
   for (let tentativa = 0; ; tentativa++) {
@@ -153,10 +156,11 @@ async function chamarModelo(system: BlocoDoSistema[], messages: Bloco[]): Promis
         "x-api-key": apiKey,
         "anthropic-version": "2023-06-01",
         "content-type": "application/json",
-        "anthropic-beta": "server-side-fallback-2026-07-01",
+        // o Haiku não tem modelo de reserva no servidor
+        ...(modelo === MODELO ? { "anthropic-beta": "server-side-fallback-2026-07-01" } : {}),
       },
       body: JSON.stringify({
-        model: MODELO,
+        model: modelo,
         max_tokens: 4000,
         system,
         tools: FERRAMENTAS,
@@ -166,7 +170,7 @@ async function chamarModelo(system: BlocoDoSistema[], messages: Bloco[]): Promis
         // do mesmo turno relia tudo isso sem cache (issue #504); 5 min, depois das instruções de 1 h
         cache_control: { type: "ephemeral" },
         output_config: { effort: ESFORCO },
-        fallbacks: "default",
+        ...(modelo === MODELO ? { fallbacks: "default" } : {}),
       }),
       signal: AbortSignal.timeout(60000),
     });
@@ -296,14 +300,20 @@ export async function rodarAgente(
   ];
 
   let resposta = "";
+  let modelo = MODELO_RAPIDO || MODELO;
   for (let volta = 0; volta < MAX_VOLTAS; volta++) {
-    const res = await chamarModelo(system, messages);
+    const res = await chamarModelo(system, messages, modelo);
     uso = somarUso(uso, res.usage);
     // o fallback pode ter respondido com outro modelo: o preço é o de quem respondeu
-    custo += custoUsd(String(res.model ?? MODELO), res.usage);
+    custo += custoUsd(String(res.model ?? modelo), res.usage);
     // recusa (sem modelo de reserva que aceite): sem resposta segura, a equipe assume
     if (res.stop_reason === "refusal") {
       evento("bot_agente_recusa", { conversa, categoria: res.stop_details?.category ?? null });
+      // o modelo barato não tem reserva no servidor: tenta o capaz antes de desistir
+      if (modelo !== MODELO) {
+        modelo = MODELO;
+        continue;
+      }
       break;
     }
     messages.push({ role: "assistant", content: res.content });
@@ -346,6 +356,10 @@ export async function rodarAgente(
     evento("bot_agente_barrado", { conversa, correcao: correcoes, problemas });
     if (correcoes >= MAX_CORRECOES) break;
     correcoes++;
+    if (modelo !== MODELO) {
+      evento("bot_agente_subiu_modelo", { conversa, de: modelo, para: MODELO });
+      modelo = MODELO;
+    }
     messages.push({ role: "user", content: `[SISTEMA] Sua resposta NÃO foi enviada. ${problemas.join(" ")} Reescreva a mensagem.` });
   }
   return { resposta, ferramentasUsadas, uso, correcoes, custoUsd: Math.round(custo * 100000) / 100000 };

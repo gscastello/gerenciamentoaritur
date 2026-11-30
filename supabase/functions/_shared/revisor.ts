@@ -31,6 +31,7 @@ import {
   precoRevisado,
   type ReservaRevisada,
   reservasParaOPrompt,
+  triagemLimpa,
 } from "./revisaoPura.ts";
 import { falhaDoServicoDaIa, sistemaComCache, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
 import { situacaoDaIa } from "./rascunhoReserva.ts";
@@ -40,6 +41,8 @@ import { supabaseAdmin } from "./supabaseAdmin.ts";
 type Linha = Record<string, any>;
 
 const MODELO = Deno.env.get("REVISOR_MODELO") ?? MODELOS.capaz;
+// triagem barata antes do modelo capaz (issue #566): desligada até a comparação com as revisões guardadas
+const TRIAGEM = Deno.env.get("REVISOR_TRIAGEM") ?? "";
 const TETO_PADRAO_USD = 40;
 
 function evento(nome: string, dados: Record<string, unknown>) {
@@ -151,14 +154,18 @@ async function viagensPassadas(customerId: string, hoje: string): Promise<string
   return linhas.length ? linhas.join("\n") : "(nenhuma nos últimos 10 dias)";
 }
 
-async function chamarRevisor(system: ReturnType<typeof sistemaComCache>, conteudo: string): Promise<{ entrada: Linha | null; custo: number }> {
+async function chamarRevisor(
+  system: ReturnType<typeof sistemaComCache>,
+  conteudo: string,
+  modelo = MODELO,
+): Promise<{ entrada: Linha | null; custo: number }> {
   const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
   if (!apiKey) throw new Error("Falta ANTHROPIC_API_KEY nos secrets da função.");
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
     body: JSON.stringify({
-      model: MODELO,
+      model: modelo,
       max_tokens: 3000,
       system,
       tools: [FERRAMENTA_DA_REVISAO],
@@ -171,7 +178,7 @@ async function chamarRevisor(system: ReturnType<typeof sistemaComCache>, conteud
   if (!res.ok) throw new Error(`revisor: ${res.status} ${(await res.text()).slice(0, 200)}`);
   const corpo = await res.json();
   const bloco = (corpo.content ?? []).find((b: Linha) => b.type === "tool_use" && b.name === FERRAMENTA_DA_REVISAO.name);
-  return { entrada: bloco?.input ?? null, custo: custoUsd(MODELO, corpo.usage) };
+  return { entrada: bloco?.input ?? null, custo: custoUsd(modelo, corpo.usage) };
 }
 
 /** Por reserva, quando uma pessoa (não o bot) mudou cada campo — o revisor não desfaz (issue #389). */
@@ -387,8 +394,9 @@ async function avisarCancelamento(chatwoot: number, reservas: ReservaRevisada[],
 export async function revisarCliente(
   customerId: string,
   assinaturaAntes: string,
-  opcoes: { simular?: boolean; equipeConfirmou?: boolean } = {},
+  opcoes: { simular?: boolean; equipeConfirmou?: boolean; triagem?: string } = {},
 ) {
+  const triagem = opcoes.triagem ?? TRIAGEM;
   const simular = opcoes.simular === true;
   const equipeConfirmou = opcoes.equipeConfirmou === true;
   const hoje = diaCivil(new Date());
@@ -401,6 +409,7 @@ export async function revisarCliente(
     .maybeSingle();
   if (!cliente) return { resultado: "erro", erro: "cliente não encontrado" };
   let custo = 0;
+  let modeloUsado = MODELO;
   // marca "em revisão": a rodada seguinte (a cada minuto) não pega o mesmo passageiro (issue #410)
   let linhaId: string | null = null;
   if (!simular) {
@@ -477,8 +486,16 @@ export async function revisarCliente(
         ? 'A EQUIPE ACABOU DE MARCAR "Atualizado ☑️" NA CONVERSA: as reservas têm de ficar como a conversa combinou. Aponte TODA diferença (dia, sentido, ponto, bairro, embarque, desembarque, quantidade), com o trecho literal.\n\n'
         : "";
       const conteudo = `${marcaDaEquipe}PASSAGEIRO: ${cliente.name || "(sem nome)"}\n\nRESERVAS FUTURAS (revise estas):\n${reservasParaOPrompt(ativas, nomes)}\n\nVIAGENS PASSADAS (já feitas; os pedidos delas na conversa NÃO valem para as futuras):\n${passadas}\n\nCONVERSA (mais antiga primeiro):\n${conversa.texto}`;
-      const r = await chamarRevisor(system, conteudo);
-      custo += r.custo;
+      // a triagem só fecha a revisão quando não acha nada; a "Atualizado ☑️" da equipe vai direto ao capaz
+      let r = triagem && !equipeConfirmou ? await chamarRevisor(system, conteudo, triagem) : null;
+      if (r) custo += r.custo;
+      if (r && triagemLimpa(r.entrada)) {
+        modeloUsado = triagem;
+      } else {
+        r = await chamarRevisor(system, conteudo);
+        custo += r.custo;
+        modeloUsado = MODELO;
+      }
       achados = achadosValidos(r.entrada?.achados);
       // observação só vira pendência quando o revisor diz que a equipe precisa agir
       observacoes = r.entrada?.equipe_precisa_agir === true && typeof r.entrada?.observacoes === "string"
@@ -558,7 +575,7 @@ export async function revisarCliente(
     // 3) preço pela tabela, com os dados já corrigidos
     if (simular) {
       evento("revisor_simulacao", { aplicados: aplicados.length, pendencias: pendenciasTexto.length, custo });
-      return { resultado: "simulacao", aplicados, pendencias: pendenciasTexto, achados, custo };
+      return { resultado: "simulacao", aplicados, pendencias: pendenciasTexto, achados, custo, modelo: modeloUsado };
     }
     const depois = await reservasDoCliente(customerId, hoje, botId);
     for (const r of depois) {
@@ -581,7 +598,7 @@ export async function revisarCliente(
       achados,
       aplicados,
       observacoes,
-      modelo: conversa.prova ? MODELO : null,
+      modelo: conversa.prova ? modeloUsado : null,
       custo,
     });
     evento("revisor_cliente", { resultado, aplicados: aplicados.length, pendencias: pendenciasTexto.length, custo, equipe: equipeConfirmou });

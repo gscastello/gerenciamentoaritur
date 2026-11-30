@@ -9,6 +9,7 @@ import {
   precoRevisado,
   type ReservaRevisada,
   reservasParaOPrompt,
+  triagemLimpa,
   valorNaProva,
 } from "./revisaoPura.ts";
 
@@ -458,4 +459,12 @@ Deno.test("#497: Volta sem desembarque não é pendência; lugar escrito pelo cl
   assertEquals(soFaltaDesembarqueDaVolta(achado("Terminal do Maracanã"), reserva("volta", null)), false);
   assertEquals(soFaltaDesembarqueDaVolta(achado("São Luís"), reserva("volta", "Rodoviária")), false);
   assertEquals(soFaltaDesembarqueDaVolta(achado(null), reserva("ida", null)), false);
+});
+
+Deno.test("triagem do revisor só fecha sem achado, cancelamento nem pendência (#566)", () => {
+  assert(triagemLimpa({ achados: [], cancelamentos: [], equipe_precisa_agir: false }));
+  assert(triagemLimpa({}));
+  assert(!triagemLimpa(null));
+  assert(!triagemLimpa({ achados: [], equipe_precisa_agir: true }));
+  assert(!triagemLimpa({ cancelamentos: [{ reserva_id: "r1", evidencia: "não vou mais" }] }));
 });
