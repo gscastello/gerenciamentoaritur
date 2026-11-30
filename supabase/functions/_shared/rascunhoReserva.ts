@@ -31,7 +31,7 @@ import {
   bairroPelosLugares,
   type LugarDeSaoLuis,
   regraDoTrecho,
-  bairroDoInicioDoDetalhe,
+  semPontoEhBusca,
 } from "./agentePuro.ts";
 import { chatwootClient } from "./chatwootClient.ts";
 import { mensagensComTranscricoesDoBot } from "./transcricao.ts";
@@ -938,6 +938,11 @@ async function lerEGravar(
       }
     }
     let pendencia: { motivo: string; codigo: string } | null = null;
+    // Ida sem ponto e endereço com bairro da tabela: é busca — senão as regras do bairro abaixo não rodam (issue #572)
+    if (ctx.pontos.ida.includes("busca") && semPontoEhBusca(r, ctx.bairrosTabela)) {
+      r.route_point_code = "busca";
+      r.notes = [r.notes, "Sem ponto lido: busca em casa pelo bairro do endereço."].filter(Boolean).join(" ").slice(0, 300);
+    }
     // busca em casa com o bairro escrito errado ("cohatrc"): o da tabela, com aviso (issue #276)
     const parecido = r.route_point_code === "busca" ? bairroParecido(r.pickup_neighborhood, ctx.bairrosTabela) : null;
     if (parecido) {
@@ -1188,17 +1193,6 @@ async function lerEGravar(
       r.notes = [r.notes, `Não bate com o cliente: ${naoBate.join("; ")}.`].filter(Boolean).join(" ").slice(0, 300);
       if (barra) {
         pendencia ??= { motivo: `a reserva pronta não bate com o que o cliente escreveu: ${naoBate.join("; ")}`, codigo: "conferir" };
-      }
-    }
-    // bairro vazio, mas o endereço começa pelo nome de um bairro conhecido: preenche (sem inventar)
-    if (r.route_point_code === "busca" && r.direction === "ida") {
-      const doDetalhe = bairroDoInicioDoDetalhe(r.pickup_neighborhood, r.pickup_detail, [
-        ...ctx.bairrosTabela.map((b) => b.neighborhood),
-        ...ctx.bairrosSaoLuis.split(", "),
-      ]);
-      if (doDetalhe) {
-        r.pickup_neighborhood = doDetalhe;
-        r.notes = [r.notes, `Bairro pelo início do endereço: ${doDetalhe}.`].filter(Boolean).join(" ").slice(0, 300);
       }
     }
     const linha = {

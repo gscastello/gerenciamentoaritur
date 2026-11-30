@@ -863,17 +863,14 @@ export function bairroEscritoNoEndereco<T extends { neighborhood: string }>(
 }
 
 /**
- * Bairro vazio, mas o detalhe do embarque COMEÇA (antes da 1ª vírgula) com o nome de um bairro conhecido
- * ("Planalto Pingão, Estrada…"): vale o nome canônico. Sem acento/maiúscula; rua ou nome desconhecido = null.
+ * Ida sem ponto, com embarque que cita um bairro da tabela ("Bairro X, Estrada Y, km 1"): é busca em casa.
+ * Sem o ponto, as regras do bairro (todas da busca) não rodavam e o bairro ficava vazio (issue #572).
  */
-export function bairroDoInicioDoDetalhe(
-  bairro: string | null | undefined,
-  detalhe: string | null | undefined,
-  conhecidos: string[],
-): string | null {
-  if (String(bairro ?? "").trim()) return null;
-  const primeiro = normalizar(String(detalhe ?? "").split(",")[0]);
-  return primeiro ? conhecidos.find((b) => normalizar(b) === primeiro) ?? null : null;
+export function semPontoEhBusca<T extends { neighborhood: string }>(
+  r: { route_point_code?: string | null; direction?: string | null; pickup_detail?: string | null },
+  tabela: T[],
+): boolean {
+  return !r.route_point_code && r.direction === "ida" && !!bairroDaTabela(r.pickup_detail, tabela);
 }
 
 /**
