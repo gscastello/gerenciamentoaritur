@@ -32,6 +32,13 @@ Deno.test("normalizarComprovante: valor brasileiro, data válida, txid sem espa�
   assertEquals(normalizarComprovante({ eh_comprovante: "sim" }, hoje).eh_comprovante, false);
 });
 
+Deno.test("normalizarComprovante: texto da imagem com espaços colapsados e limite de 1500", () => {
+  assertEquals(normalizarComprovante({ texto_da_imagem: " Ida  dia 05\n\nsaída 6h " }, hoje).texto_da_imagem, "Ida dia 05 saída 6h");
+  assertEquals(normalizarComprovante({ texto_da_imagem: "   " }, hoje).texto_da_imagem, null);
+  assertEquals(normalizarComprovante({}, hoje).texto_da_imagem, null);
+  assertEquals(normalizarComprovante({ texto_da_imagem: "a".repeat(3000) }, hoje).texto_da_imagem?.length, 1500);
+});
+
 Deno.test("recebedor: pelo nome próprio da empresa ou pela chave (mascarada também)", () => {
   assertEquals(palavrasDaEmpresa(pix.name), ["castelo"]);
   assert(recebedorEhAEmpresa(leitura({ recebedor: "A.O. CASTELO TRANSPORTE" }), pix));

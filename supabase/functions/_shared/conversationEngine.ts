@@ -33,6 +33,8 @@ type IncomingMessage = {
   interactiveId?: string;
   media?: { mediaId: string; mimeType?: string; caption?: string; kind: "image" | "document" | "audio" | "sticker" };
   raw: unknown;
+  /** foto lida (issue #558): quem chamou registra o texto e o passa adiante; true = seguiu como mensagem de texto */
+  aoLerImagem?: (l: { texto: string | null; comprovante: boolean }) => Promise<boolean>;
 };
 
 const MENU_ROWS = [
@@ -417,6 +419,13 @@ async function handleProofUpload(conversation: any, msg: IncomingMessage, falar:
       waMessageId: msg.waMessageId,
       conversationId: conversation.id,
     });
+    // o texto da foto entra na conversa (mesma leitura, sem chamada nova à IA). Falha aqui não derruba o comprovante.
+    const seguiuComoTexto = msg.media!.kind === "image" && r.resultado !== "nao_lido" && msg.aoLerImagem
+      ? await msg.aoLerImagem({ texto: r.leitura?.texto_da_imagem ?? null, comprovante: r.leitura?.eh_comprovante === true }).catch((err) => {
+        console.error("Erro ao registrar o texto da imagem:", String(err).slice(0, 200));
+        return false;
+      })
+      : false;
     const chatwoot = getBotContext()?.chatwootConversationId;
     if (r.resultado === "baixa") {
       if (chatwoot && !getBotContext()?.shadow) {
@@ -430,8 +439,9 @@ async function handleProofUpload(conversation: any, msg: IncomingMessage, falar:
       if (falar) await sendText(conversation.id, to, "Recebi seu comprovante! 🧾 A equipe vai conferir e já te confirma.");
       return;
     }
-    // não é comprovante (ou arquivo que não dá para ler): só a conversa com o bot pede ajuda à equipe
-    if (!falar) return;
+    // não é comprovante (ou arquivo que não dá para ler): só a conversa com o bot pede ajuda à equipe.
+    // Foto com texto já seguiu como mensagem de texto: quem responde é esse caminho.
+    if (!falar || seguiuComoTexto) return;
     await whatsappService.avisarEquipe(conversation.id, "Cliente mandou uma imagem/arquivo que não é comprovante de Pix.");
     await sendText(conversation.id, to, "Recebi seu arquivo! 🙏 Avisei a equipe para dar uma olhada.");
   } catch (err) {
