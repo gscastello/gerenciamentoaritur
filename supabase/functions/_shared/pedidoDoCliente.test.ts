@@ -779,3 +779,11 @@ Deno.test("simulação 29/11: ponto confirmado com 'sim' ('Você se refere ao Re
     null,
   );
 });
+
+Deno.test("#568: Vila Itamar sem pedir busca em casa é Outros, sem pendência; pedindo, é busca", async () => {
+  const { pontoEscrito } = await import("./pedidoDoCliente.ts");
+  const pontos = ["rodoviaria", "retorno", "busca", "outro"];
+  assertEquals(pontoEscrito(["Amanhã cedo, Vila Itamar"], pontos) === "busca", false);
+  assertEquals(pontoEscrito(["fico na BR na vila itamar"], pontos) === "busca", false);
+  assertEquals(pontoEscrito(["pode me buscar em casa na vila itamar"], pontos), "busca");
+});
