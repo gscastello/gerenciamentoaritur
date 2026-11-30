@@ -6,6 +6,9 @@
 // pendência aberta), simula o Agendado SEM GRAVAR NADA. Viagem pedida de hoje a 3 dias, que não
 // saiu e sem reserva → pendência "Pedido sem reserva" + nota privada no Chatwoot (só a equipe vê).
 // Nada vai ao cliente. `{"simular": true}` mostra o que faria, sem avisar ninguém.
+// O bot lança sozinho (issue #554, settings.bot_autonomia.reservar_sem_marca): ligado e sem `gravar`, lê como
+// o bot (sem a marca) e só guarda o que faria em meta.faria; com `gravar` e `deveReservarSozinho`, lança pelo
+// leitor do Agendado (origem bot_autonomo) em vez da pendência; o que não lançar vira a pendência de sempre.
 //
 // Deploy: verify_jwt = false (a autenticação é a chave da rotina).
 
@@ -14,10 +17,13 @@ import { diaCivil } from "../_shared/agentePuro.ts";
 import { chatwootClient } from "../_shared/chatwootClient.ts";
 import { anexosComTranscricao, audiosSemTexto, textoComContatos } from "../_shared/chatwootPayload.ts";
 import { transcreverAudiosAntigos } from "../_shared/transcricao.ts";
-import { simularAgendado } from "../_shared/rascunhoReserva.ts";
+import { lancarPeloAgendado, simularAgendado } from "../_shared/rascunhoReserva.ts";
 import {
+  chaveDoPedido,
   clienteConcretizou,
+  deveReservarSozinho,
   notaDaSentinela,
+  pedidoComDiaESentido,
   pedidoDeReservaSemDia,
   pedidoEncerrado,
   pedidosSemReserva,
@@ -55,7 +61,29 @@ async function reservasDoTelefone(telefone: unknown, pedidos: { data: string }[]
   }));
 }
 
-async function verificar(c: Linha, simular: boolean, quando?: Date) {
+/** settings.bot_autonomia.reservar_sem_marca (issue #554); faltando, desligado. */
+type SemMarca = { ligado: boolean; gravar: boolean; esperaMin: number };
+async function configSemMarca(): Promise<SemMarca> {
+  const { data } = await supabaseAdmin.from("settings").select("value").eq("key", "bot_autonomia").maybeSingle();
+  const v = (data?.value?.reservar_sem_marca ?? {}) as Linha;
+  const espera = Number(v.espera_min);
+  return { ligado: v.ligado === true, gravar: v.ligado === true && v.gravar === true, esperaMin: Number.isFinite(espera) && espera >= 0 ? espera : 30 };
+}
+
+/** Quando foi criada cada reserva do telefone (qualquer status, inclusive cancelada) nas últimas 72 h. */
+async function reservasCriadasDoTelefone(telefone: unknown, agora: Date): Promise<string[]> {
+  const formas = variantesTelefone(String(telefone ?? "")).filter(Boolean);
+  if (!formas.length) return [];
+  const { data, error } = await supabaseAdmin
+    .from("reservations")
+    .select("created_at, customers!inner(phone)")
+    .in("customers.phone", formas)
+    .gte("created_at", new Date(agora.getTime() - 72 * 3600 * 1000).toISOString());
+  if (error) throw error;
+  return ((data ?? []) as Linha[]).map((r) => String(r.created_at));
+}
+
+async function verificar(c: Linha, simular: boolean, quando?: Date, semMarca: SemMarca = { ligado: false, gravar: false, esperaMin: 30 }) {
   // `quando`: simular como se fosse num momento passado (validar com casos reais)
   const agora = quando ?? new Date();
   const hoje = diaCivil(agora);
@@ -93,7 +121,9 @@ async function verificar(c: Linha, simular: boolean, quando?: Date) {
     // a conferência é gratuita e vem antes do modelo (issue #494): só perguntou, ou a conversa já encerrou o
     // pedido → não haveria aviso qualquer que fosse a leitura
     const encerrado = pedidoEncerrado(falas);
-    if (!clienteConcretizou(falas) || encerrado) {
+    const concretizou = clienteConcretizou(falas);
+    // sem concretizar, mas com dia e sentido escritos: lê e abre a pendência (não some calado); o bot não lança
+    if ((!concretizou && !pedidoComDiaESentido(falas)) || encerrado) {
       resultado = encerrado ? "encerrado" : "so_pergunta";
       detalhe = encerrado ? { motivo: encerrado } : {};
       return await fim();
@@ -104,16 +134,55 @@ async function verificar(c: Linha, simular: boolean, quando?: Date) {
       mensagemId: Number(c.ultima_msg_id),
       telefone: String(c.telefone ?? ""),
       marcaEm: agora.toISOString(),
+      // a simulação lê como sempre (a pendência de "Volta sem cidade"/véspera continua abrindo); a leitura
+      // rígida do bot fica dentro de lancarPeloAgendado(..., "bot"), restrita ao que foi pedido aqui (issue #554)
+      confirmadoPelaEquipe: true,
     });
-    const lidos = pedidosSemReserva((lido.planejadas ?? []) as ViagemLida[], { hoje, horaAgora, falas });
-    const pedidos = semReservaDoMesmoTelefone(lidos, await reservasDoTelefone(c.telefone, lidos), c.telefone);
+    // com a chave ligada, o que tem pendência na leitura do bot não seria lançado por ele
+    const planejadas = ((lido.planejadas ?? []) as (ViagemLida & { pendencia?: unknown })[]);
+    const lidos = pedidosSemReserva(planejadas, { hoje, horaAgora, falas });
+    let pedidos = semReservaDoMesmoTelefone(lidos, await reservasDoTelefone(c.telefone, lidos), c.telefone);
+    let faria: Record<string, unknown> | null = null;
+    if (semMarca.ligado && concretizou && pedidos.length) {
+      const pode = deveReservarSozinho({
+        agora,
+        falas,
+        esperaMin: semMarca.esperaMin,
+        pedidos,
+        reservasCriadasEm: await reservasCriadasDoTelefone(c.telefone, agora),
+        aguardaCliente: (await supabaseAdmin.rpc("fn_conversa_aguarda_cliente", { p_conversa: c.conversation_id })).data === true,
+        hoje,
+        horaAgora,
+      });
+      const comPendencia = planejadas.filter((p) => p.pendencia).length;
+      faria = pode.ok && !comPendencia ? { reservar: pedidos } : { reservar: [], motivo: pode.ok ? "pendencia_na_leitura" : pode.motivo };
+      if (pode.ok && !comPendencia && semMarca.gravar && !simular) {
+        const r = await lancarPeloAgendado(
+          { conversationId: c.conversation_id, chatwootConversationId: Number(c.chatwoot_conversation_id), mensagemId: Number(c.ultima_msg_id), telefone: String(c.telefone ?? "") },
+          false,
+          "bot",
+          new Set(pedidos.map((p) => chaveDoPedido(p.data, p.direcao))),
+        );
+        evento("bot_reserva_autonoma", { conversa: c.chatwoot_conversation_id, lancadas: r.lancadas.length, pendentes: r.pendentes, erro: r.erro ? r.erro.slice(0, 200) : null });
+        faria = { ...faria, lancadas: r.lancadas.length, pendentes: r.pendentes };
+        // o que ficou sem reserva depois do bot segue para a pendência de sempre
+        pedidos = semReservaDoMesmoTelefone(lidos, await reservasDoTelefone(c.telefone, lidos), c.telefone);
+        if (!pedidos.length) {
+          resultado = "bot_reservou";
+          detalhe = { faria };
+          return await fim();
+        }
+      } else {
+        evento("sentinela_faria", { conversa: c.chatwoot_conversation_id, ...faria });
+      }
+    }
     const motivos: string[] = lido.motivos ?? [];
     // pediu para reservar com todas as letras, mas a leitura não achou o dia ou o sentido
     const semDia = !lidos.length && motivos.some((m) => m === "sem_data" || m === "sem_sentido") ? pedidoDeReservaSemDia(falas) : null;
     if (pedidos.length || semDia) {
       resultado = pedidos.length ? "pedido_sem_reserva" : "pedido_sem_dia";
       const resumo = pedidos.length ? resumoDosPedidos(pedidos, hoje) : `uma viagem sem o dia (ou o sentido) claro: "${semDia}"`;
-      detalhe = { pedidos, resumo };
+      detalhe = { pedidos, resumo, ...(faria ? { faria } : {}) };
       if (!simular) {
         const { data: conv } = await supabaseAdmin.from("whatsapp_conversations").select("customer_id").eq("id", c.conversation_id).maybeSingle();
         const { error } = await supabaseAdmin.rpc("rpc_open_support_ticket", {
@@ -122,7 +191,7 @@ async function verificar(c: Linha, simular: boolean, quando?: Date) {
           p_phone: c.telefone ?? null,
           p_customer_id: conv?.customer_id ?? null,
           p_source: "whatsapp",
-          p_meta: { conversation_id: c.conversation_id, chatwoot_conversation_id: Number(c.chatwoot_conversation_id), sentinela: true, pedidos },
+          p_meta: { conversation_id: c.conversation_id, chatwoot_conversation_id: Number(c.chatwoot_conversation_id), sentinela: true, pedidos, ...(faria ? { faria } : {}) },
         });
         if (error) throw error;
         await chatwootClient
@@ -165,7 +234,7 @@ async function reverPendencias(): Promise<number> {
       .order("created_at");
     const falas = ((brutas ?? []) as Linha[]).map((f) => ({ quem: f.author, texto: f.content, em: f.created_at }));
     if (!falas.length) continue;
-    const motivo = !clienteConcretizou(falas) ? "so_pergunta" : pedidoEncerrado(falas) ? "pedido_encerrado" : null;
+    const motivo = !clienteConcretizou(falas) && !pedidoComDiaESentido(falas) ? "so_pergunta" : pedidoEncerrado(falas) ? "pedido_encerrado" : null;
     if (!motivo) continue;
     const { error } = await supabaseAdmin
       .from("support_tickets")
@@ -221,7 +290,7 @@ Deno.serve(async (req: Request) => {
       .limit(1)
       .maybeSingle();
     const c = { conversation_id: w.id, chatwoot_conversation_id: w.chatwoot_conversation_id, telefone: w.phone, ultima_msg_id: ultima?.chatwoot_message_id ?? 0, assinatura: "teste" };
-    return json({ success: true, simular, resultados: [await verificar(c, true, em)] });
+    return json({ success: true, simular, resultados: [await verificar(c, true, em, await configSemMarca())] });
   }
   const limite = Math.min(Math.max(Number(corpo?.limite) || 6, 1), 20);
   const { data: candidatas, error } = await supabaseAdmin.rpc("fn_conversas_para_sentinela", { p_limite: limite });
@@ -230,7 +299,8 @@ Deno.serve(async (req: Request) => {
   const trabalho = (async () => {
     if (!simular) await reverPendencias().catch((err) => evento("bot_erro", { etapa: "sentinela_rever", erro: String(err).slice(0, 300) }));
     const out = [];
-    for (const c of (candidatas ?? []) as Linha[]) out.push(await verificar(c, simular));
+    const semMarca = await configSemMarca();
+    for (const c of (candidatas ?? []) as Linha[]) out.push(await verificar(c, simular, undefined, semMarca));
     return out;
   })();
   if (simular) return json({ success: true, simular, resultados: await trabalho });

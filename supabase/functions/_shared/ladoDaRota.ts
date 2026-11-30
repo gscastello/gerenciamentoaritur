@@ -157,7 +157,9 @@ export function lugaresContraOSentido(
 }
 
 // rua/travessa/avenida/quadra… com número, bloco ou apartamento: endereço de casa
-const RE_CASA = / (?:rua|r|travessa|trav|tv|avenida|av|quadra|qd|conjunto|cj|residencial|condominio) (?:[a-z0-9]+ ){0,6}?(?:\d+|bloco|bl|apto?|apartamento) /;
+// bloco/ap em qualquer posição ("…, bloco 01 - Ap 101") também é casa (simulação 29/11)
+const RE_CASA =
+  / (?:(?:rua|r|travessa|trav|tv|avenida|av|estrada|estr|rodovia|rod|quadra|qd|conjunto|cj|residencial|condominio) (?:[a-z0-9]+ ){0,6}?(?:\d+|bloco|bl|apto?|apartamento)|(?:bloco|bl|apto?|apartamento) [a-z]?\d+) /;
 const RE_FALA_DE_DESCER = / (desco|desce|descer|deixa|deixar|deixe|desembarc\w*|destino|fico|ficar) /;
 
 /**
@@ -184,6 +186,19 @@ export function pontoFixoContraOEndereco(
   // o endereço do interior (ou de onde desce) é o desembarque da Ida, não conta
   const casa = textosDoCliente.find((t, i) => RE_CASA.test(ns[i]) && !RE_FALA_DE_DESCER.test(ns[i]) && !paradasNoTexto(t).size);
   return casa ? `o cliente escreveu o endereço de casa ("${casa.slice(0, 80)}") e a reserva ficou no ponto ${ponto}` : null;
+}
+
+// o embarque é SÓ o nome de um ponto fixo ("Retorno das Vans", "Rodoviária", "no retorno, São Luís")
+const RE_SO_PONTO_FIXO = /^(?:(?:no|na|o|a|em) )?(?:retorno(?: das vans)?|rodoviaria)(?: (?:de )?(?:sao luis|slz))?$/;
+
+/**
+ * Busca em casa com o embarque igual a um ponto fixo (simulação 29/11): "busca" em "Retorno das Vans" é o
+ * ponto Retorno (ou Rodoviária), não casa. Barra. Devolve o motivo ou null.
+ */
+export function buscaNoPontoFixo(r: { route_point_code?: string | null; pickup_detail?: string | null; pickup_neighborhood?: string | null }): string | null {
+  if (r.route_point_code !== "busca") return null;
+  const embarque = [r.pickup_detail, r.pickup_neighborhood].map((t) => normalizarTexto(t)).find((t) => RE_SO_PONTO_FIXO.test(t) || / retorno das vans /.test(` ${t} `));
+  return embarque ? `o embarque ("${embarque}") é um ponto fixo, e a reserva ficou como busca em casa` : null;
 }
 
 /** A linha de raciocínio, para os prompts (leitor, atendente, revisor, Assistente). */
