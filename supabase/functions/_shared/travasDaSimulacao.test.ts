@@ -50,7 +50,7 @@ Deno.test("2 pontoFixoContraOEndereco: estrada, rodovia, r. e bloco/ap em qualqu
     assert(pontoFixoContraOEndereco(ida, ["marca pra sábado", t], []), t);
   }
   // ponto dito, ou sem casa escrita: não barra
-  assertEquals(pontoFixoContraOEndereco(ida, ["vou esperar na rodoviária", "Estrada Exemplo 10"], []), null);
+  assertEquals(pontoFixoContraOEndereco(ida, ["Estrada Exemplo 10", "vou esperar na rodoviária"], []), null);
   assertEquals(pontoFixoContraOEndereco(ida, ["marca pra sábado de São Luís"], []), null);
 });
 
