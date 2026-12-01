@@ -70,7 +70,8 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   vão para a equipe (`chamar_atendente`); encomenda **nunca** recebe valor. Depois que a equipe
   responde, o bot fica **2 min em silêncio** (dono, 30/11: 10 min era muito). `settings.bot_engine = 'roteiro'` volta ao motor
   antigo. O bot **nunca** cadastra cliente com o nome do perfil do WhatsApp (costuma ser apelido):
-  pergunta o nome.
+  pergunta o nome. O nome do cadastro tem de ser o **do dono do telefone** (dono, 01/12 — issue #583): nome que só aparece
+  como de outra pessoa ("pra minha mãe Ana", "passagem da Ana") não entra no cadastro daquele telefone.
 - **Jeito do atendente** (dono, 30/11 — issue #560): frases curtas, direto, **sem emoji**; na primeira resposta se
   apresenta como **atendente da AriTur** (clientes confundem com o Ari); se perguntarem diretamente se é robô, não mente.
   Resumo antes de gravar só com os dados da reserva e "Posso confirmar?"; depois de gravar, só "reservado", sem repetir

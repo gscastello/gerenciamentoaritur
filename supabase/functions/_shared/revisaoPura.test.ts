@@ -666,3 +666,15 @@ Deno.test("#579: cadastro sem nome — o nome que o cliente escreveu é gravado 
   const rua = [{ quem: "cliente" as const, texto: "Rua do Sol", em: falas[0].em }];
   assertEquals(nomeParaOCadastro([achado("Rua do Sol")], { nomeAtual: null, falas: rua }), null);
 });
+
+Deno.test("#583: nome de outra pessoa não vai para o cadastro do telefone", async () => {
+  const { nomeParaOCadastro } = await import("./revisaoPura.ts");
+  const achado = {
+    reserva_id: "r1", campo: "nome" as const, valor_atual: null, valor_correto: "Ana Teste", evidencia: "pra minha mãe Ana Teste",
+    quem_errou: "desconhecido" as const, certeza: "alta" as const, explicacao: "",
+  };
+  const falas = [{ quem: "cliente" as const, texto: "uma passagem pra minha mãe Ana Teste", em: "2026-11-30T12:00:00Z" }];
+  assertEquals(nomeParaOCadastro([achado], { nomeAtual: null, falas }), null);
+  const dela = [{ ...falas[0], texto: "meu nome é Ana Teste" }];
+  assertEquals(nomeParaOCadastro([achado], { nomeAtual: null, falas: dela })?.nome, "Ana Teste");
+});

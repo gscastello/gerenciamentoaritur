@@ -183,3 +183,20 @@ Deno.test("#556 portão da sentinela: pedido real sem marca concretiza; pergunta
   assertEquals(sim(["cliente", "https://exemplo.com/v?x=1 Boa noite, que nada falte na minha casa"]), false);
   assertEquals(sim(["cliente", "Me mande o número do motorista, tá?"]), false);
 });
+
+Deno.test("#583: só vai para o cadastro o nome do dono do telefone", async () => {
+  const { nomeEscritoNaConversa } = await import("./sentinelaPura.ts");
+  const c = (texto: string) => [{ quem: "cliente", texto }];
+  assertEquals(nomeEscritoNaConversa("Ana Teste", c("Bom dia, aqui é Ana Teste, quero ir amanhã")), true);
+  assertEquals(nomeEscritoNaConversa("Ana Teste", c("Ana Teste")), true);
+  assertEquals(nomeEscritoNaConversa("Ana", c("Ana, 2 passagens pra sexta")), true);
+  // de outra pessoa: não é do telefone da conversa
+  assertEquals(nomeEscritoNaConversa("Ana Teste", c("quero uma passagem pra minha mãe Ana Teste")), false);
+  assertEquals(nomeEscritoNaConversa("Ana", c("reserva pro Ana amanhã")), false);
+  assertEquals(nomeEscritoNaConversa("Ana", c("a passagem da Ana é amanhã")), false);
+  assertEquals(nomeEscritoNaConversa("Ana", c("minha filha Ana vai sexta")), false);
+  // a mesma pessoa, uma vez como dela e outra não: vale
+  assertEquals(nomeEscritoNaConversa("Ana", c("pra mim, Ana, e pra minha mãe Ana")), true);
+  // equipe ou perfil não contam
+  assertEquals(nomeEscritoNaConversa("Ana", [{ quem: "equipe", texto: "Bom dia, Ana" }]), false);
+});
