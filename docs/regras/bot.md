@@ -67,7 +67,8 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   cancelar as reservas do próprio cliente** depois do "sim" dele; nunca expõe dados de outros
   passageiros e só afirma ter mexido numa reserva se a ferramenta deu certo. Encomenda/frete,
   reclamação, reembolso, negociação de preço, mais de 10 passagens e trajeto que ele não resolve
-  vão para a equipe (`chamar_atendente`); encomenda **nunca** recebe valor. Depois que a equipe
+  vão para a equipe (`chamar_atendente`); encomenda **nunca** recebe valor. Na encomenda (dono, 01/12) o atendente coleta
+  onde buscar, onde deixar e o que é (qual item) e só então passa à equipe; valor perguntado antes: "depende dessas respostas". Depois que a equipe
   responde, o bot fica **2 min em silêncio** (dono, 30/11: 10 min era muito). `settings.bot_engine = 'roteiro'` volta ao motor
   antigo. O bot **nunca** cadastra cliente com o nome do perfil do WhatsApp (costuma ser apelido):
   pergunta o nome.
