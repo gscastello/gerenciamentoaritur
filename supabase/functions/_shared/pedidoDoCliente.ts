@@ -834,6 +834,17 @@ export function semFalaDeEncomenda(mensagens: MensagemDoCliente[]): MensagemDoCl
  * Datas que o cliente escreveu, contadas do DIA DE CADA MENSAGEM: hoje, amanhã
  * ("amnh", "amh"), depois de amanhã, dia da semana ("sexta", "sesta"), "dia 14", "14/11".
  */
+/**
+ * Os dias que o cliente escreveu por nome ou número ("segunda-feira", "dia 30"), sem "hoje"/"amanhã": num áudio
+ * transcrito, "amanhã" pode ser erro; o dia da semana dito não (issue #581: "hoje à noite eu vou cantar…
+ * segunda de manhã" é o pedido de segunda).
+ */
+export function datasFirmesEscritas(mensagens: MensagemDoCliente[]): string[] {
+  return datasEscritas(
+    mensagens.map((m) => ({ ...m, texto: m.texto.replace(/(?:depois de )?(?:hoje|amanh[aã])(?![\p{L}])/giu, " ") })),
+  );
+}
+
 export function datasEscritas(mensagens: MensagemDoCliente[]): string[] {
   const out: string[] = [];
   for (const m of mensagens) {

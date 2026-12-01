@@ -116,6 +116,17 @@ Deno.test("sem endereço nem ponto: não vira rascunho", () => {
   });
 });
 
+Deno.test("#581 o cliente disse hoje e a leitura trouxe amanhã: só lança se a equipe escreveu o dia", () => {
+  const amanha = new Date(Date.parse(`${ctx.hoje}T12:00:00Z`) + 86400000).toISOString().slice(0, 10);
+  const p = { data: amanha, direcao: "volta", ponto: "cantanhede", endereco: "Farmácia" };
+  const base = { ...ctx, horaAgora: "06:11", hojeDito: true, agendado: true };
+  assertEquals(validarPedidoExtraido(p, { ...base, diasDaEquipe: [], diasLidos: [amanha] }), { ok: false, motivo: "hoje_trocado" });
+  // a equipe escreveu amanhã ("só pra amanhã"): vale
+  assert(JSON.stringify(validarPedidoExtraido(p, { ...base, diasDaEquipe: [amanha], diasLidos: [amanha] })).includes("hoje_trocado") === false);
+  // "vou hoje e volto amanhã": a leitura também tem a viagem de hoje
+  assert(JSON.stringify(validarPedidoExtraido(p, { ...base, diasDaEquipe: [], diasLidos: [ctx.hoje, amanha] })).includes("hoje_trocado") === false);
+});
+
 Deno.test("#504 'para hoje' sem sentido, com o Agendado: a única viagem de hoje que ainda sai", () => {
   const hoje = ctx.hoje;
   // 07:38: a Ida já saiu, a Volta ainda sai → o sentido vem só da regra (Volta); o que faltar é outro motivo
