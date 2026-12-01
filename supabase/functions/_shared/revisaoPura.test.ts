@@ -617,3 +617,24 @@ Deno.test("#548 reserva do bot indevida com prova literal vai para a faixa verme
   assertEquals(observacaoDeReservaIndevida('Pedido sem reserva: "só queria saber o horário"', [base], conversaI), false);
   assertEquals(observacaoDeReservaIndevida(null, [base], conversaI), false);
 });
+
+Deno.test("#579: cadastro sem nome — o nome que o cliente escreveu é gravado sozinho", async () => {
+  const { nomeParaOCadastro } = await import("./revisaoPura.ts");
+  const achado = (valor: string, certeza: "alta" | "media" | "baixa" = "media") => ({
+    reserva_id: "r1", campo: "nome" as const, valor_atual: null, valor_correto: valor, evidencia: `${valor} meu nome`,
+    quem_errou: "desconhecido" as const, certeza, explicacao: "",
+  });
+  const falas = [{ quem: "cliente" as const, texto: "Ana Teste meu nome", em: "2026-11-30T12:00:00Z" }];
+  assertEquals(nomeParaOCadastro([achado("Ana Teste")], { nomeAtual: null, falas })?.nome, "Ana Teste");
+  assertEquals(nomeParaOCadastro([achado("Ana Teste")], { nomeAtual: "", falas })?.resolvidos.length, 1);
+  // já tem nome, certeza baixa, nome que não está numa fala do cliente, dois nomes, endereço: fica com a equipe
+  assertEquals(nomeParaOCadastro([achado("Ana Teste")], { nomeAtual: "Maria", falas }), null);
+  assertEquals(nomeParaOCadastro([achado("Ana Teste", "baixa")], { nomeAtual: null, falas }), null);
+  assertEquals(nomeParaOCadastro([achado("Joana Teste")], { nomeAtual: null, falas }), null);
+  assertEquals(nomeParaOCadastro([achado("Ana Teste")], { nomeAtual: null, falas: [{ ...falas[0], quem: "equipe" as const }] }), null);
+  const casal = [{ quem: "cliente" as const, texto: "Ana e Beto", em: falas[0].em }];
+  assertEquals(nomeParaOCadastro([achado("Ana e Beto")], { nomeAtual: null, falas: casal }), null);
+  assertEquals(nomeParaOCadastro([achado("Ana Teste"), achado("Beto")], { nomeAtual: null, falas }), null);
+  const rua = [{ quem: "cliente" as const, texto: "Rua do Sol", em: falas[0].em }];
+  assertEquals(nomeParaOCadastro([achado("Rua do Sol")], { nomeAtual: null, falas: rua }), null);
+});

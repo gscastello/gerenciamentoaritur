@@ -45,6 +45,8 @@ import {
   avisoDoAgendado,
   notaDoAgendadoQueNaoLancou,
   assinaturaDaLeitura,
+  clienteRespondeuAPergunta,
+  duvidasDoConferir,
   duvidasDoPassageiro,
   naoPerguntarPorAudioNaoLido,
   leituraDaMaioria,
@@ -71,6 +73,7 @@ import {
   agendadoPrecisaReler,
   cidadeEscritaPeloCliente,
   perguntaAoCliente,
+  perguntaDesnecessaria,
   proximaViagemPeloLugar,
   viagemDeHojeJaSaiu,
   viagemDeHojePeloAgendado,
@@ -1333,9 +1336,14 @@ export async function lancarPeloAgendado(
   const lancadas: string[] = [];
   /** criadas AGORA (não as repetidas pela idempotência): vão na confirmação ao cliente (issue #310) */
   const paraConfirmar: ReservaParaConfirmar[] = [];
+  // o cliente escreveu o nome na conversa (a leitura trouxe): a confirmação não pede o nome (issue #579)
+  let nomeLido = false;
   let hojeDoAgendado = "";
   let nomeDoCliente: string | null = null;
   const pendentes: string[] = [];
+  // dúvidas que o cliente resolve e as viagens delas (issue #579)
+  const perguntasDoConferir: string[] = [];
+  const viagensComDuvida: string[] = [];
   let lidos = 0;
   let motivosLidos: string[] = [];
   let erro: string | null = null;
@@ -1376,6 +1384,8 @@ export async function lancarPeloAgendado(
       await avisarAgendadoQueFalhou(entrada, avisoDoAgendado({ lancadas: 0, pedidos: lidos, motivos: motivosLidos, pendentes: [] }), {
         pendentes: duvidasDoPassageiro(motivosLidos, []),
         nome: nomeDoCliente,
+        viagens: [],
+        hoje: lido.hoje,
       });
       return { lancadas, pendentes: ["sem_rascunho"], erro, resumo };
     }
@@ -1401,6 +1411,8 @@ export async function lancarPeloAgendado(
       if (pendencia) {
         await anotarPendencia(d.id, pendencia.motivo, peloBot);
         pendentes.push(pendencia.codigo);
+        if (pendencia.codigo === "conferir") perguntasDoConferir.push(...duvidasDoConferir(pendencia.motivo));
+        viagensComDuvida.push(`${d.trip_date}|${direcao}`);
         continue;
       }
       // encomenda sempre com uma pessoa (§10): o bot sozinho nunca lança
@@ -1498,6 +1510,7 @@ export async function lancarPeloAgendado(
       }
       if (res.message === "created") {
         const outraPessoa = d.phone && !variantesTelefone(entrada.telefone).includes(normalizarTelefone(d.phone));
+        if (!outraPessoa && String(d.customer_name ?? "").trim()) nomeLido = true;
         // embarque numa cidade do caminho: o lugar e a hora do cronograma (issue #533)
         const noCaminho = encomenda
           ? null
@@ -1545,13 +1558,20 @@ export async function lancarPeloAgendado(
     return { lancadas, pendentes, erro, resumo };
   }
   // o cliente confere o que foi reservado (issue #310): é ele quem mais sabe o que pediu
-  if (paraConfirmar.length) await confirmarAoCliente(entrada, paraConfirmar, { hoje: hojeDoAgendado, nome: nomeDoCliente });
+  if (paraConfirmar.length) {
+    await confirmarAoCliente(entrada, paraConfirmar, { hoje: hojeDoAgendado, nome: nomeDoCliente, pedirNome: !nomeDoCliente && !nomeLido });
+  }
   // não virou reserva (ou só parte): pendência na aba Pendências + sino, com o motivo (dono, 10/11)
   await avisarAgendadoQueFalhou(
     entrada,
     avisoDoAgendado({ lancadas: lancadas.length, pedidos: lidos, motivos: motivosLidos, pendentes, erro }),
     // sem o dia escrito, quem sabe é o passageiro: pergunta a ele (autorizado pelo dono, 14/11)
-    { pendentes: duvidasDoPassageiro(motivosLidos, pendentes), nome: nomeDoCliente },
+    {
+      pendentes: duvidasDoPassageiro(motivosLidos, [...pendentes, ...perguntasDoConferir]),
+      nome: nomeDoCliente,
+      viagens: viagensComDuvida,
+      hoje: hojeDoAgendado,
+    },
     !!falhaDoServicoDaIa(erro),
   );
   // a IA recusou ou caiu: a equipe fica sabendo na hora; voltou a ler: o aviso fecha (issue #462)
@@ -1578,22 +1598,35 @@ export async function lancarPeloAgendado(
  * `settings.agendado_confirmacao` ({ ativo }), ligado por padrão a pedido do dono.
  * Melhor esforço: falhar aqui nunca desfaz a reserva.
  */
+/** Dúvidas que só o cliente resolve; `viagens` = "AAAA-MM-DD|sentido" dos rascunhos com dúvida. */
+type Duvidas = { pendentes: string[]; nome: string | null; viagens: string[]; hoje: string };
+
 /** Faz ao cliente a pergunta da dúvida pendente ainda não perguntada; devolve o código perguntado. */
 async function perguntarAoCliente(
   entrada: Entrada,
-  duvidas: { pendentes: string[]; nome: string | null },
+  duvidas: Duvidas,
   jaPerguntadas: string[],
 ): Promise<string | null> {
-  const pergunta = perguntaAoCliente(duvidas.pendentes, jaPerguntadas, duvidas.nome);
+  if (!perguntaAoCliente(duvidas.pendentes, jaPerguntadas, duvidas.nome, true)) return null;
+  // o cliente já tem reserva ativa para a viagem da dúvida: não pergunta o que já está resolvido (issue #579)
+  const { data: conv } = await supabaseAdmin.from("whatsapp_conversations").select("customer_id").eq("id", entrada.conversationId).maybeSingle();
+  const reservadas = await viagensJaReservadas(conv?.customer_id ?? null, duvidas.hoje || diaCivil(new Date()));
+  if (perguntaDesnecessaria({ viagens: duvidas.viagens, reservadas, pendentes: duvidas.pendentes, hoje: duvidas.hoje || diaCivil(new Date()) })) {
+    evento("bot_pergunta_ja_reservada", { conversa: entrada.chatwootConversationId });
+    return null;
+  }
+  const { data: falas } = await supabaseAdmin
+    .from("bot_observations")
+    .select("author, content, created_at")
+    .eq("chatwoot_conversation_id", entrada.chatwootConversationId)
+    .in("author", ["cliente", "bot"])
+    .gte("created_at", new Date(Date.now() - 72 * 3600 * 1000).toISOString());
+  const lista = ((falas ?? []) as Bloco[]).map((o) => ({ quem: String(o.author), texto: String(o.content ?? ""), em: String(o.created_at) }));
+  // 2ª pergunta (de outro jeito) só se o cliente respondeu depois da última (issue #579)
+  const pergunta = perguntaAoCliente(duvidas.pendentes, jaPerguntadas, duvidas.nome, clienteRespondeuAPergunta(lista));
   if (!pergunta) return null;
   // áudio do cliente sem transcrição: a resposta pode estar nele e a equipe já ouviu — não pergunta (issue #480)
-  const { data: dele } = await supabaseAdmin
-    .from("bot_observations")
-    .select("content")
-    .eq("chatwoot_conversation_id", entrada.chatwootConversationId)
-    .eq("author", "cliente")
-    .gte("created_at", new Date(Date.now() - 72 * 3600 * 1000).toISOString());
-  if (naoPerguntarPorAudioNaoLido(((dele ?? []) as Bloco[]).map((o) => String(o.content ?? "")))) {
+  if (naoPerguntarPorAudioNaoLido(lista.filter((f) => f.quem === "cliente").map((f) => f.texto))) {
     evento("bot_pergunta_adiada_audio", { conversa: entrada.chatwootConversationId, duvida: pergunta.codigo });
     return null;
   }
@@ -1609,11 +1642,11 @@ async function perguntarAoCliente(
   }
 }
 
-async function confirmarAoCliente(entrada: Entrada, reservas: ReservaParaConfirmar[], ctx: { hoje: string; nome: string | null }) {
+async function confirmarAoCliente(entrada: Entrada, reservas: ReservaParaConfirmar[], ctx: { hoje: string; nome: string | null; pedirNome: boolean }) {
   try {
     const { data: cfg } = await supabaseAdmin.from("settings").select("value").eq("key", "agendado_confirmacao").maybeSingle();
     if (cfg?.value?.ativo === false) return;
-    const texto = mensagemDeConfirmacao(reservas, { hoje: ctx.hoje || diaCivil(new Date()), nome: ctx.nome });
+    const texto = mensagemDeConfirmacao(reservas, { hoje: ctx.hoje || diaCivil(new Date()), nome: ctx.nome, pedirNome: ctx.pedirNome });
     if (!texto) return;
     await chatwootClient.postMessage(entrada.chatwootConversationId, texto);
     evento("bot_confirmacao_enviada", { conversa: entrada.chatwootConversationId, reservas: reservas.length });
@@ -1629,7 +1662,7 @@ async function confirmarAoCliente(entrada: Entrada, reservas: ReservaParaConfirm
 async function avisarAgendadoQueFalhou(
   entrada: Entrada,
   aviso: { assunto: string; detalhe: string } | null,
-  duvidas: { pendentes: string[]; nome: string | null } = { pendentes: [], nome: null },
+  duvidas: Duvidas = { pendentes: [], nome: null, viagens: [], hoje: "" },
   /** a leitura falhou por erro técnico (serviço da IA): o revisor tenta de novo (issue #462) */
   erroTecnico = false,
 ) {
