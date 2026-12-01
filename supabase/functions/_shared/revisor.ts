@@ -23,6 +23,7 @@ import {
   nomeParaOCadastro,
   duplicadasDaRevisao,
   camposMudadosPelaEquipe,
+  complementoDoEmbarque,
   type FalaDaRevisao,
   FERRAMENTA_DA_REVISAO,
   instrucoesDoRevisor,
@@ -557,8 +558,10 @@ export async function revisarCliente(
         try {
           await aplicarCorrecao(c, alvo, { botId });
           aplicados.push(...c.motivos);
-          alteradas.push(`${alvo.direcao === "ida" ? "Ida" : "Volta"} ${ddmm(alvo.data)}: ${c.motivos.join("; ")}`);
-          mudouParaOCliente = true;
+          // só acrescentou ao embarque (nº da casa): diz só o acréscimo e não avisa o cliente (issue #589)
+          const acrescimo = complementoDoEmbarque(c, alvo);
+          alteradas.push(`${alvo.direcao === "ida" ? "Ida" : "Volta"} ${ddmm(alvo.data)}: ${acrescimo ? `completou o embarque com "${acrescimo}"` : c.motivos.join("; ")}`);
+          if (!acrescimo) mudouParaOCliente = true;
         } catch (err) {
           pendenciasTexto.push(`Não consegui corrigir ${alvo.direcao} ${alvo.data}: ${String(err).slice(0, 120)} — ${c.motivos.join("; ")}`);
         }
