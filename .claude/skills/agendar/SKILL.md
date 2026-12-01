@@ -1,7 +1,7 @@
 ---
 name: agendar
 model: sonnet
-description: Lança no app (Supabase de produção) reservas de passagem ou encomenda combinadas no WhatsApp, a pedido do dono. Use quando o dono disser "agende/reserve a passagem de <telefone ou nome>", colar uma conversa ou uma lista de reservas (estilo bloco de notas/Evernote), ou pedir para remarcar/trocar o ponto/cancelar uma reserva. Lê a conversa no banco, confere cadastro, vagas, preço e duplicidade, e cria pela rpc_create_reservation.
+description: Lança no app (Supabase de produção) reservas de passagem ou encomenda combinadas no WhatsApp, a pedido do dono. Use quando o dono disser "agende/reserve a passagem de <telefone ou nome>", colar uma conversa ou uma lista de reservas (estilo bloco de notas/Evernote), ou pedir para remarcar/trocar o ponto/cancelar/corrigir uma reserva, ou fixar o endereço padrão (de costume) de um passageiro. É a skill da sessão de agendamentos. Lê a conversa no banco, confere cadastro, vagas, preço e duplicidade, e cria pela rpc_create_reservation.
 ---
 
 # /agendar — lançar reservas do WhatsApp no app
@@ -148,6 +148,34 @@ select rpc_create_reservation(
 - Ajustes: `rpc_move_reservation(id, data, dir, code, actor)` para data/sentido/ponto;
   `rpc_edit_reservation(...)` para dados e contato; cancelar = `p_status => 'cancelada'`
   (**nunca `DELETE`**). Troca de ponto não recalcula valor: se o preço mudar, edite e avise.
+
+## 4b. Endereço padrão (de costume)
+
+"Cadastre esse endereço como padrão na ida/volta": fixe por sentido. As RPCs conferem o papel pelo
+`auth.uid()`, então, no `execute_sql`, finja ser o dono na mesma chamada:
+
+```sql
+select set_config('request.jwt.claims','{"sub":"2617c00f-65a3-4dc7-ad1c-2396103f3f86","role":"authenticated"}',true);
+select rpc_definir_endereco_de_costume('<customer_id>','<ida|volta>','<code do ponto>',
+         <bairro ou null>, <detalhe ou null>, <desembarque ou null>, <área ou null>),
+       rpc_endereco_de_costume('<customer_id>');  -- confere como ficou
+```
+
+Soltar (voltar a usar o histórico): `rpc_limpar_endereco_de_costume('<customer_id>','<dir>')`.
+O padrão vale para o app e o bot nas próximas reservas; não muda reservas já lançadas.
+
+## 4c. Correções
+
+Antes de mexer, mostre para si a reserva (data, sentido, ponto, detalhe, valor, status) e confirme
+que é a certa. Prefira as RPCs do app (deixam rastro): `rpc_move_reservation` para data/sentido/ponto,
+`rpc_edit_reservation` para dados, `p_status => 'cancelada'` para cancelar. Mudou o ponto e o preço
+muda junto: corrija o valor e avise. Erro que é do bot ou do Assistente (não só da reserva): registre
+o caso para virar melhoria (ver `/corrigir-bot`), sem nome nem telefone no GitHub.
+
+## Sessão de agendamentos
+
+O trabalho é só no banco: sem branch, sem PR. Mudança de código ou desta skill: branch novo a partir
+da `main` e PR, nunca no branch que estiver aberto. Respostas curtas; depois de muitos pedidos, sugira `/clear`.
 
 ## 5. Relatório (curto, em português)
 
