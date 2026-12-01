@@ -795,3 +795,11 @@ Deno.test("#587: nome de rua não é bairro", async () => {
   const aviso = conferenciaFinal({ trip_date: "2026-12-02", direction: "ida", pickup_neighborhood: "Santa Fé" }, msgs, { hoje: "2026-12-01", pedidosLidos: 1 });
   assertEquals(aviso.some((a) => a.startsWith("o cliente escreveu o bairro")), true);
 });
+
+Deno.test("#568: Vila Itamar sem pedir busca em casa é Outros, sem pendência; pedindo, é busca", async () => {
+  const { pontoEscrito } = await import("./pedidoDoCliente.ts");
+  const pontos = ["rodoviaria", "retorno", "busca", "outro"];
+  assertEquals(pontoEscrito(["Amanhã cedo, Vila Itamar"], pontos) === "busca", false);
+  assertEquals(pontoEscrito(["fico na BR na vila itamar"], pontos) === "busca", false);
+  assertEquals(pontoEscrito(["pode me buscar em casa na vila itamar"], pontos), "busca");
+});
