@@ -150,9 +150,10 @@ export function mensagemDeConfirmacao(
   if (faltaEndereco) pedidos.push("Me manda, por favor, o endereço onde a van te pega.");
   if (faltaDiaDaVolta) pedidos.push("A volta é no mesmo dia? Se for outro dia, me avisa qual.");
   if (ordenadas.some((r) => r.tipo === "encomenda")) pedidos.push("A equipe confirma com você o valor da encomenda.");
-  // cadastro sem nome (issue #579): o nome que o cliente mandar o revisor grava, com a frase dele como prova
+  // cadastro sem nome (issue #579): o nome que o cliente mandar o revisor grava, com a frase dele como prova;
+  // pede o nome do dono do telefone, que é o do cadastro (issue #583)
   if (ctx.pedirNome && !nome && ordenadas.some((r) => r.tipo === "passagem" && !r.passageiro)) {
-    pedidos.push("Me diz também o nome de quem vai viajar, por favor.");
+    pedidos.push("Me diz também o seu nome, por favor.");
   }
 
   return [

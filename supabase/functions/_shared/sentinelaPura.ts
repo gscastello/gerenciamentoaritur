@@ -310,12 +310,21 @@ export function deveReservarSozinho(p: {
   return { ok: true };
 }
 
-/** O cliente escreveu o nome na conversa? Senão o bot cadastra sem nome (nunca o perfil do WhatsApp nem o
- * "Bom dia, Maria" da equipe, que pode ser de outra pessoa). */
-export function nomeEscritoNaConversa(nome: string | null | undefined, mensagens: { quem: string; texto: string }[]): boolean {
+// o nome logo depois disto é de quem viaja, não do dono do telefone: "pra minha mãe Ana", "passagem da Ana" (issue #583)
+const RE_NOME_DE_OUTRA_PESSOA =
+  / (?:(?:pra|para|pro|pros|pras)(?: (?:a|o|as|os|minha|meu|minhas|meus|nossa|nosso|sua|seu))?|(?:passage[mn]s?|vagas?|reservas?|lugar(?:es)?) (?:da|do|de)|(?:mae|pai|filh[oa]s?|espos[oa]|marido|mulher|irma[o]?s?|ti[oa]s?|avo|vovo|sobrinh[oa]s?|net[oa]s?|prim[oa]s?|cunhad[oa]s?|sogr[oa]s?|genro|nora|amig[oa]s?|colega|patra[o]|patroa|comadre|compadre|menin[oa]s?))$/;
+
+/** O cliente escreveu o nome na conversa, como dele (o dono do telefone)? Senão o bot cadastra sem nome (nunca o
+ * perfil do WhatsApp, o "Bom dia, Maria" da equipe nem o "pra minha mãe Maria", que são de outra pessoa — #583). */
+export function nomeEscritoNaConversa(nome: string | null | undefined, mensagens: { quem?: string; texto: string }[]): boolean {
   const n = norm(String(nome ?? "")).trim();
   if (n.length < 2) return false;
-  return mensagens.some((m) => m.quem === "cliente" && norm(m.texto).includes(` ${n} `));
+  return mensagens.some((m) => {
+    if (m.quem !== "cliente") return false;
+    const partes = norm(m.texto).split(` ${n} `);
+    // basta uma vez em que o nome não vem logo depois de "pra/pro…", "minha mãe…" ou "passagem da…"
+    return partes.slice(0, -1).some((antes) => !RE_NOME_DE_OUTRA_PESSOA.test(` ${antes.trim()}`));
+  });
 }
 
 /** Rascunho com telefone de outra pessoa: o bot sozinho não lança (a equipe confirma). */

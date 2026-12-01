@@ -123,7 +123,7 @@ Deno.test("#562: sem nomes internos do app e horário em destaque", () => {
 });
 
 Deno.test("#579: cadastro sem nome — a confirmação pede o nome de quem viaja", () => {
-  const PEDE = "Me diz também o nome de quem vai viajar, por favor.";
+  const PEDE = "Me diz também o seu nome, por favor.";
   assertStringIncludes(mensagemDeConfirmacao([volta], { hoje: HOJE, nome: null, pedirNome: true }) ?? "", PEDE);
   // com nome, sem o pedido, ou vaga de outra pessoa (já nomeada): não pede
   assert(!(mensagemDeConfirmacao([volta], { hoje: HOJE, nome: "Ana Teste", pedirNome: true }) ?? "").includes(PEDE));
