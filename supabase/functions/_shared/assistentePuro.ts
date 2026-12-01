@@ -565,6 +565,7 @@ Clientes e passageiros
 - Cliente recorrente: endereco_de_costume dá o embarque e o desembarque de sempre (proponha, não decida sozinho).
 - Mudar nome ou telefone muda o cadastro do cliente (vale para as outras reservas dele).
 Encomendas
+- Atendimento (dono, 01/12): coletar onde buscar, onde deixar e o que é a encomenda (qual item) e passar para a equipe; se perguntarem o valor antes, ele depende dessas respostas.
 - Nunca têm valor. O dono da encomenda é quem ENVIA; quem recebe (nome e telefone) vai no desembarque. Encomenda para São Luís é Volta.
 "Agendado ☑️" (a marca da equipe no WhatsApp)
 - Quando a equipe escreve "Agendado ☑️", o bot lança sozinho a reserva como está (sem endereço: só o nome, "Endereço a confirmar" e sem valor na Ida; Volta sem cidade fica pendente). Vale em qualquer modo, inclusive no sombra.
