@@ -141,6 +141,19 @@ export type Correcao = {
   motivos: string[];
 };
 
+/**
+ * A correção só ACRESCENTA ao embarque ("…, casa 43") e não mexe em mais nada: devolve o trecho novo.
+ * Complemento não é mudança para o cliente (sem "Atualizei sua reserva") — issue #589.
+ */
+export function complementoDoEmbarque(c: Correcao, atual: { embarque?: string | null }): string | null {
+  const outros = [c.data, c.sentido, c.ponto, c.bairro, c.desembarque, c.quantidade].some((v) => v !== undefined);
+  if (outros || !c.embarque || !atual.embarque) return null;
+  const antes = normalizarTexto(atual.embarque).trim();
+  const depois = normalizarTexto(c.embarque).trim();
+  if (!antes || depois === antes || !depois.startsWith(antes)) return null;
+  return c.embarque.slice(atual.embarque.length).replace(/^[\s,;.-]+/, "").trim() || null;
+}
+
 const DATA = /^\d{4}-\d{2}-\d{2}$/;
 const txt = (v: unknown, max = 200): string | null => {
   const s = typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : typeof v === "number" ? String(v) : "";

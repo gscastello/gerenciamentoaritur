@@ -638,3 +638,12 @@ Deno.test("#579: cadastro sem nome — o nome que o cliente escreveu é gravado 
   const rua = [{ quem: "cliente" as const, texto: "Rua do Sol", em: falas[0].em }];
   assertEquals(nomeParaOCadastro([achado("Rua do Sol")], { nomeAtual: null, falas: rua }), null);
 });
+
+Deno.test("#589 acrescentar o número da casa ao embarque é complemento, não mudança", async () => {
+  const { complementoDoEmbarque } = await import("./revisaoPura.ts");
+  const atual = { embarque: "Localização enviada pelo cliente (https://maps.google.com/?q=-2.55,-44.27)" };
+  const c = { reserva_id: "r", embarque: `${atual.embarque}, casa 43`, motivos: [] };
+  if (complementoDoEmbarque(c, atual) !== "casa 43") throw new Error("devia ser complemento");
+  if (complementoDoEmbarque({ ...c, embarque: "Rua Nova, 10" }, atual) !== null) throw new Error("troca não é complemento");
+  if (complementoDoEmbarque({ ...c, data: "2026-12-03" }, atual) !== null) throw new Error("com outro campo não é complemento");
+});
