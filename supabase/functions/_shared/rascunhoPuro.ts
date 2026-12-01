@@ -617,7 +617,11 @@ export function localDeOutros(textos: (string | null | undefined)[], locais: str
   let achado: string | null = null;
   for (const l of locais) {
     const n = normalizarTexto(l);
-    if (n.length >= 3 && t.includes(` ${n} `) && (!achado || n.length > normalizarTexto(achado).length)) achado = l;
+    // áudio: "ao Oleama" sai "ao Lema" (o "o" do nome gruda no "ao"/"no"/"do") — issue #593
+    const resto = n.slice(1);
+    const semOInicial = n.startsWith("o") && !resto.includes(" ") && resto.length >= 4 &&
+      [...t.matchAll(/ (?:ao|no|do) ([a-z]{4,}) /g)].some((m) => palavraParecida(m[1], resto));
+    if (n.length >= 3 && (t.includes(` ${n} `) || semOInicial) && (!achado || n.length > normalizarTexto(achado).length)) achado = l;
   }
   return achado;
 }

@@ -1372,3 +1372,13 @@ Deno.test("#579: não pergunta o que já está reservado", async () => {
   assertEquals(perguntaDesnecessaria({ viagens: [], reservadas: new Set(["2026-12-05|ida"]), pendentes: ["sem_data"], hoje: "2026-11-26" }), false);
   assertEquals(perguntaDesnecessaria({ viagens: [], reservadas: new Set(), pendentes: ["sem_data"], hoje: "2026-11-26" }), false);
 });
+
+Deno.test("#593: local da BR transcrito sem o 'o' inicial ('ao Lema' = Oleama)", async () => {
+  const { localDeOutros } = await import("./rascunhoPuro.ts");
+  const locais = ["Oleama", "Estiva", "Pedrinhas"];
+  assertEquals(localDeOutros(["[áudio: deixa uma vaga pra mim aqui em frente ao Lema, aqui na Vila Teste]"], locais), "Oleama");
+  assertEquals(localDeOutros(["fico no Oleama"], locais), "Oleama");
+  // "Lema" sem "ao/no/do" antes, ou outra palavra: não
+  assertEquals(localDeOutros(["o lema da casa é paz"], locais), null);
+  assertEquals(localDeOutros(["rua do Leme"], locais), null);
+});
