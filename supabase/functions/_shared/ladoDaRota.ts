@@ -237,7 +237,11 @@ export function pontoCorrigidoPorProva(
   textosDoCliente: string[],
   locaisDeOutros: string[],
 ): { route_point_code: string; pickup_detail: string } | null {
-  if (r.route_point_code === "busca" && buscaNoPontoFixo(r)) {
+  // "Outros" com o embarque "Retorno das Vans"/"Rodoviária" e o cliente dizendo o ponto também é o ponto fixo,
+  // menos o "retorno do <local da BR>" (issue #591: "ela vai encontrar vocês no retorno" virou Outros)
+  const outroNoPontoFixo = r.route_point_code === "outro" && !!buscaNoPontoFixo({ ...r, route_point_code: "busca" }) &&
+    !retornoDeOutros(textosDoCliente.map((t) => ` ${normalizarTexto(t)} `), locaisDeOutros);
+  if ((r.route_point_code === "busca" && buscaNoPontoFixo(r)) || outroNoPontoFixo) {
     const embarque = ` ${normalizarTexto([r.pickup_detail, r.pickup_neighborhood].filter(Boolean).join(" "))} `;
     const ponto = / rodoviaria /.test(embarque) ? "rodoviaria" : "retorno";
     if (pontoEscrito(textosDoCliente, [ponto]) !== ponto) return null;
