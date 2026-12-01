@@ -845,3 +845,13 @@ Deno.test("#568: Vila Itamar sem pedir busca em casa é Outros, sem pendência; 
   assertEquals(pontoEscrito(["fico na BR na vila itamar"], pontos) === "busca", false);
   assertEquals(pontoEscrito(["pode me buscar em casa na vila itamar"], pontos), "busca");
 });
+
+Deno.test("#591: pergunta numa frase não apaga o ponto dito em outra", async () => {
+  const { pontoEscrito } = await import("./pedidoDoCliente.ts");
+  const p = ["rodoviaria", "retorno", "busca", "outro"];
+  assertEquals(pontoEscrito(["[áudio: Ela vai encontrar vocês no retorno, tá bom? Amanhã de manhã, vocês saem às seis, né?]"], p), "retorno");
+  assertEquals(pontoEscrito(["Tem vaga amanhã? Fico esperando na rodoviária"], p), "rodoviaria");
+  // a pergunta continua não contando
+  assertEquals(pontoEscrito(["Desce na rodoviária ou na casa?"], p), null);
+  assertEquals(pontoEscrito(["Vocês passam no retorno?"], p), null);
+});

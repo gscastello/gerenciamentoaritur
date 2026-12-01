@@ -167,3 +167,16 @@ Deno.test("#530: no máximo 5 passageiros em pé", async () => {
   const { cabeEmPe } = await import("./ladoDaRota.ts");
   assertEquals([cabeEmPe(0, 5), cabeEmPe(4, 1), cabeEmPe(4, 2), cabeEmPe(5, 1), cabeEmPe(Number.POSITIVE_INFINITY, 1)], [true, true, false, false, false]);
 });
+
+Deno.test("#591: Outros com embarque no Retorno das Vans e o cliente dizendo o retorno vira o ponto Retorno", () => {
+  const locais = ["Maracanã", "Vila Itamar"];
+  const outro = (pickup_detail: string) => ({ route_point_code: "outro", pickup_detail, pickup_neighborhood: null });
+  assertEquals(pontoCorrigidoPorProva(outro("Retorno das Vans"), ["[áudio: ela vai encontrar vocês no retorno, tá bom?]"], locais), {
+    route_point_code: "retorno",
+    pickup_detail: "Retorno das Vans",
+  });
+  // retorno de um local da BR continua Outros; sem o cliente dizer o ponto, não muda
+  assertEquals(pontoCorrigidoPorProva(outro("Retorno das Vans"), ["me pega no retorno do Maracanã"], locais), null);
+  assertEquals(pontoCorrigidoPorProva(outro("Retorno das Vans"), ["amanhã cedo"], locais), null);
+  assertEquals(pontoCorrigidoPorProva(outro("BR - Maracanã"), ["fico no retorno"], locais), null);
+});
