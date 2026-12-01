@@ -12,6 +12,7 @@
 
 import { normalizarTexto, TAG_FINAL } from "./grafia.ts";
 import { lugaresContraOSentido, REGRA_DO_LUGAR } from "./ladoDaRota.ts";
+import { nomeEscritoNaConversa } from "./sentinelaPura.ts";
 import { ehMarcaDeAgendado, ehMarcaDeCorrecao, nomePareceEndereco, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
 
 /** Uma fala da conversa (cliente ou equipe) com a hora em que foi escrita. */
@@ -206,6 +207,8 @@ export function nomeParaOCadastro(
   if (!/^[\p{L}' ]+$/u.test(nome) || palavras.length > 4 || palavras.includes("e") || nomePareceEndereco(nome)) return null;
   const doCliente = ctx.falas.filter((f) => f.quem === "cliente").map((f) => ` ${normalizarTexto(f.texto)} `);
   if (!doCliente.some((t) => palavras.every((p) => t.includes(` ${p} `)))) return null;
+  // nome de outra pessoa ("pra minha mãe Ana") não vai para o cadastro deste telefone (issue #583)
+  if (!nomeEscritoNaConversa(nome, ctx.falas)) return null;
   return { nome, resolvidos: deNome };
 }
 
