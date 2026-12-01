@@ -845,3 +845,12 @@ Deno.test("#587: nome de rua não é bairro", async () => {
   const aviso = conferenciaFinal({ trip_date: "2026-12-02", direction: "ida", pickup_neighborhood: "Santa Fé" }, msgs, { hoje: "2026-12-01", pedidosLidos: 1 });
   assertEquals(aviso.some((a) => a.startsWith("o cliente escreveu o bairro")), true);
 });
+
+Deno.test("#581: dia escrito pelo nome vale; hoje e amanhã não", async () => {
+  const { datasFirmesEscritas } = await import("./pedidoDoCliente.ts");
+  const em = "2026-11-28T20:00:00Z"; // sábado
+  assertEquals(datasFirmesEscritas([{ texto: "hoje à noite eu vou cantar; quero uma vaga segunda-feira de manhã", em }]), ["2026-11-30"]);
+  assertEquals(datasFirmesEscritas([{ texto: "vou deixar uma vaga para amanhã", em }]), []);
+  assertEquals(datasFirmesEscritas([{ texto: "tem vaga hoje?", em }]), []);
+  assertEquals(datasFirmesEscritas([{ texto: "depois de amanhã", em }]), []);
+});
