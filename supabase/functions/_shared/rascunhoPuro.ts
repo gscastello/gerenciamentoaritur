@@ -305,6 +305,10 @@ export function validarPedidoExtraido(
      * calado se a viagem lida já saiu (issue #307).
      */
     hojeDito?: boolean;
+    /** dias que a equipe escreveu ou confirmou (inclui a marca): só eles trocam o "hoje" do cliente */
+    diasDaEquipe?: string[];
+    /** dias de todas as viagens da leitura */
+    diasLidos?: string[];
     /** sentido que o CLIENTE escreveu ("pra São Luís" = volta), se escreveu (pedidoDoCliente.sentidoEscrito) */
     sentidoDito?: "ida" | "volta" | null;
     /** endereço de costume do cliente por sentido: completa o embarque que ele não disse */
@@ -327,6 +331,13 @@ export function validarPedidoExtraido(
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return { ok: false, motivo: "sem_data" };
   if (data < ctx.hoje) return { ok: false, motivo: "data_passada" };
   if (data > somarDias(ctx.hoje, HORIZONTE_DIAS)) return { ok: false, motivo: "data_longe" };
+  // o cliente disse HOJE e a leitura trouxe outro dia que ninguém da equipe escreveu: a equipe confere
+  // (issue #581: "hoje?" e um áudio transcrito "amanhã"; a Volta de hoje foi lançada para amanhã)
+  // "vou hoje e volto amanhã" lê uma viagem para hoje: aí o outro dia é pedido de verdade
+  if (ctx.hojeDito && data !== ctx.hoje && ctx.diasDaEquipe && !ctx.diasDaEquipe.includes(data) &&
+    !ctx.diasLidos?.includes(ctx.hoje)) {
+    return { ok: false, motivo: "hoje_trocado" };
+  }
 
   const pontoBruto = texto(p.ponto, 40)?.toLowerCase() ?? null;
   let direcao: "ida" | "volta" | null = p.direcao === "ida" || p.direcao === "volta" ? p.direcao : null;
@@ -1200,6 +1211,7 @@ const MOTIVO_LEGIVEL: Record<string, string> = {
     "uma viagem veio de uma leitura anterior e a leitura final do Agendado não a confirmou (pode não ter sido pedida)",
   sem_data: "o dia da viagem não aparece na conversa",
   data_passada: "o dia lido já passou",
+  hoje_trocado: "o cliente pediu hoje, mas a leitura trouxe outro dia que ninguém da equipe escreveu (confira o dia)",
   hoje_ja_saiu: "o cliente pediu hoje, mas a viagem desse sentido já saiu (confira se é a do outro sentido ou outro dia)",
   pedido_faltando: "o cliente pediu também outro dia que a leitura da conversa não trouxe (confira e lance pela Agenda)",
   qual_viagem: "a Ida de hoje já saiu e o endereço existe em São Luís e em Pirapemas/Cantanhede: Volta de hoje ou Ida de amanhã?",
