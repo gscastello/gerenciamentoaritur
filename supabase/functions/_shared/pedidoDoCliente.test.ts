@@ -779,3 +779,12 @@ Deno.test("simulação 29/11: ponto confirmado com 'sim' ('Você se refere ao Re
     null,
   );
 });
+
+Deno.test("#581: dia escrito pelo nome vale; hoje e amanhã não", async () => {
+  const { datasFirmesEscritas } = await import("./pedidoDoCliente.ts");
+  const em = "2026-11-28T20:00:00Z"; // sábado
+  assertEquals(datasFirmesEscritas([{ texto: "hoje à noite eu vou cantar; quero uma vaga segunda-feira de manhã", em }]), ["2026-11-30"]);
+  assertEquals(datasFirmesEscritas([{ texto: "vou deixar uma vaga para amanhã", em }]), []);
+  assertEquals(datasFirmesEscritas([{ texto: "tem vaga hoje?", em }]), []);
+  assertEquals(datasFirmesEscritas([{ texto: "depois de amanhã", em }]), []);
+});

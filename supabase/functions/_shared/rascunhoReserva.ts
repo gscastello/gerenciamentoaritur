@@ -102,6 +102,7 @@ import {
   conferenciaFinal,
   conferirPeloCliente,
   datasEscritas,
+  datasFirmesEscritas,
   desembarqueEraEmbarque,
   semSugestoesRecusadas,
   sugestoesRecusadas,
@@ -904,8 +905,8 @@ async function lerEGravar(
       horaAgora,
       // o cliente escreveu o dia de hoje: não vira amanhã calado (issue #307)
       hojeDito: datasEscritas(mensagensDoCliente).includes(hoje),
-      // outro dia no lugar do "hoje" só se a equipe o escreveu (issue #581)
-      diasDaEquipe: [...datasDaEquipe, ...confirmadas],
+      // outro dia no lugar do "hoje" só se a equipe o escreveu ou o cliente o disse pelo nome (issue #581)
+      diasDaEquipe: [...datasDaEquipe, ...confirmadas, ...datasFirmesEscritas(mensagensDoCliente)],
       diasLidos: pedidos.map((x) => x.data).filter(Boolean) as string[],
       // "passagem para hoje" sem sentido depois que a viagem saiu = a outra de hoje (issue #387)
       sentidoDito: sentidoEscrito(textosDoCliente),
