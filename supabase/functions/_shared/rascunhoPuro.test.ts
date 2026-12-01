@@ -1306,3 +1306,58 @@ Deno.test("#568: endereço com palavra que o cliente não escreveu", () => {
   assertEquals(palavrasInventadas("Rua 2, Cohatrac", ["rua 2 coatrac"], ["Cohatrac"]), []);
   assertEquals(palavrasInventadas(null, cliente), []);
 });
+
+Deno.test("#579: o que não bate com o cliente vira pergunta do campo que diverge", async () => {
+  const { duvidasDoConferir } = await import("./rascunhoPuro.ts");
+  assertEquals(duvidasDoConferir("o que foi lido não bate com o que o cliente escreveu: o cliente escreveu o dia 03/12"), ["sem_data"]);
+  assertEquals(duvidasDoConferir("a reserva pronta não bate: o cliente escreveu Volta (pra São Luís) e a reserva ficou na Ida"), ["onde_embarca"]);
+  // viagem a mais que a leitura inventou: não é dúvida do cliente, fica com a equipe
+  assertEquals(duvidasDoConferir("o cliente só pediu a Ida; a Volta não foi pedida"), []);
+  assertEquals(duvidasDoConferir("o cliente vai esperar no Retorno (São Luís) e a reserva ficou na Volta"), ["onde_embarca"]);
+  assertEquals(duvidasDoConferir("o cliente escreveu pirapemas e a Volta ficou saindo de cantanhede"), ["cidade"]);
+  assertEquals(duvidasDoConferir("o cliente escreveu 3 passagem(ns) e a reserva ficou com 2"), ["quantidade"]);
+  assertEquals(duvidasDoConferir("o cliente escreveu o embarque retorno; o cliente escreveu o bairro Cohatrac"), ["embarque"]);
+  // o resto do "conferir" fica com a equipe
+  assertEquals(duvidasDoConferir('o nome do passageiro ("Rua X") parece endereço'), []);
+  assertEquals(duvidasDoConferir(null), []);
+  // e passa pelo filtro do que o passageiro resolve
+  assertEquals(duvidasDoPassageiro([], ["conferir", ...duvidasDoConferir("o cliente escreveu o embarque retorno")]), ["embarque"]);
+  assertEquals(perguntaAoCliente(["embarque"], [], "Ana Teste")?.texto, "Ana, só pra confirmar sua vaga: em qual rua e bairro (ou ponto) a van te pega? 😊");
+});
+
+Deno.test("#579: resposta fora do formato — pergunta uma 2ª vez, de outro jeito, e só se o cliente respondeu", async () => {
+  const { clienteRespondeuAPergunta } = await import("./rascunhoPuro.ts");
+  // sem repetir: igual a antes
+  assertEquals(perguntaAoCliente(["cidade"], ["cidade"], "Ana"), null);
+  const de_novo = perguntaAoCliente(["cidade"], ["cidade"], "Ana", true);
+  assertEquals(de_novo?.codigo, "cidade");
+  assertEquals(de_novo?.texto, "Ana, só pra eu não errar: de qual cidade a van te pega: Pirapemas ou Cantanhede? 😊");
+  // no máximo 2 vezes
+  assertEquals(perguntaAoCliente(["cidade"], ["cidade", "cidade"], "Ana", true), null);
+  // dúvida nova antes da repetida
+  assertEquals(perguntaAoCliente(["cidade", "sem_data"], ["cidade"], null, true)?.codigo, "sem_data");
+
+  const t = (m: number) => new Date(Date.UTC(2026, 10, 30, 12, m)).toISOString();
+  const pergunta = { quem: "bot", texto: "Só pra confirmar sua vaga: você embarca em Pirapemas ou em Cantanhede? 😊", em: t(0) };
+  assertEquals(clienteRespondeuAPergunta([pergunta, { quem: "cliente", texto: "Eu vou pra são Luís", em: t(1) }]), true);
+  // a equipe marcou de novo e o cliente não escreveu depois da pergunta
+  assertEquals(clienteRespondeuAPergunta([{ quem: "cliente", texto: "quero ir hoje", em: t(-5) }, pergunta]), false);
+  assertEquals(clienteRespondeuAPergunta([{ quem: "cliente", texto: "oi", em: t(1) }]), false);
+  // a 2ª pergunta também conta como pergunta
+  const segunda = { quem: "bot", texto: "Só pra eu não errar: de qual cidade a van te pega: Pirapemas ou Cantanhede? 😊", em: t(2) };
+  assertEquals(clienteRespondeuAPergunta([pergunta, { quem: "cliente", texto: "x", em: t(1) }, segunda]), false);
+});
+
+Deno.test("#579: não pergunta o que já está reservado", async () => {
+  const { perguntaDesnecessaria } = await import("./rascunhoPuro.ts");
+  const reservadas = new Set(["2026-11-26|volta"]);
+  // a cidade da Volta de 26/11, que o cliente já tem reservada
+  assertEquals(perguntaDesnecessaria({ viagens: ["2026-11-26|volta"], reservadas, pendentes: ["cidade"], hoje: "2026-11-26" }), true);
+  assertEquals(perguntaDesnecessaria({ viagens: ["2026-11-26|volta", "2026-11-28|ida"], reservadas, pendentes: ["cidade"], hoje: "2026-11-26" }), false);
+  assertEquals(perguntaDesnecessaria({ viagens: ["2026-11-26|ida"], reservadas, pendentes: ["cidade"], hoje: "2026-11-26" }), false);
+  // sem dia lido ("Aceito"): já tem reserva hoje ou amanhã → não pergunta o dia
+  assertEquals(perguntaDesnecessaria({ viagens: [], reservadas, pendentes: ["sem_data"], hoje: "2026-11-26" }), true);
+  assertEquals(perguntaDesnecessaria({ viagens: [], reservadas, pendentes: ["sem_data"], hoje: "2026-11-25" }), true);
+  assertEquals(perguntaDesnecessaria({ viagens: [], reservadas: new Set(["2026-12-05|ida"]), pendentes: ["sem_data"], hoje: "2026-11-26" }), false);
+  assertEquals(perguntaDesnecessaria({ viagens: [], reservadas: new Set(), pendentes: ["sem_data"], hoje: "2026-11-26" }), false);
+});

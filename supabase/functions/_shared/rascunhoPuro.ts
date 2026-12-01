@@ -1342,7 +1342,59 @@ export const PERGUNTAS_AO_CLIENTE: Record<string, string> = {
   sem_data: "qual o dia da sua viagem?",
   // a quantidade foi falada num áudio e a transcrição estragou (issue #504): pergunta, nunca assume 1
   quantidade: "quantas passagens são?",
+  // o embarque lido não bate com o que o cliente escreveu (issue #579)
+  embarque: "em qual rua e bairro (ou ponto) a van te pega?",
 };
+
+/** A 2ª vez (a resposta veio fora do formato, issue #579): a mesma dúvida dita de outro jeito. */
+const PERGUNTAS_DE_NOVO: Record<string, string> = {
+  qual_viagem: "você quer viajar hoje, saindo de Pirapemas/Cantanhede para São Luís, ou amanhã, saindo de São Luís?",
+  onde_embarca: "de qual cidade a van sai com você: de São Luís ou de Pirapemas/Cantanhede?",
+  // "Eu vou pra São Luís" respondia o destino, não o embarque
+  cidade: "de qual cidade a van te pega: Pirapemas ou Cantanhede?",
+  sem_data: "pra qual dia é a passagem (hoje, amanhã ou outra data)?",
+  quantidade: "quantas pessoas vão viajar?",
+  embarque: "qual o endereço onde a van te pega (rua, número e bairro)?",
+};
+
+/**
+ * "conferir" (a leitura não bate com o que o cliente escreveu, issue #579): o campo que diverge vira
+ * pergunta ao cliente, em vez de pendência calada. Lê as frases fixas de `conferirPeloCliente` e
+ * `conferenciaFinal`; o resto do "conferir" (nome parece endereço, outro passageiro…) fica com a equipe.
+ */
+export function duvidasDoConferir(motivo: string | null | undefined): string[] {
+  const m = String(motivo ?? "");
+  const out: string[] = [];
+  if (/o cliente escreveu o dia/.test(m)) out.push("sem_data");
+  if (/escreveu (Volta \(pra São Luís\)|Ida \(saindo de São Luís\))|esperar no Retorno/.test(m)) out.push("onde_embarca");
+  if (/a Volta ficou saindo de/.test(m)) out.push("cidade");
+  if (/passagem\(ns\)/.test(m)) out.push("quantidade");
+  if (/o cliente escreveu o (embarque|bairro)/.test(m)) out.push("embarque");
+  return out;
+}
+
+/**
+ * Pode perguntar de novo só se o cliente escreveu DEPOIS da última pergunta do bot (issue #579):
+ * a equipe marcando de novo sem o cliente responder não repete a pergunta.
+ */
+export function clienteRespondeuAPergunta(falas: { quem: string; em: string; texto: string }[]): boolean {
+  const pergunta = falas.filter((f) => f.quem === "bot" && /pra (confirmar sua vaga|eu não errar):/.test(f.texto)).map((f) => Date.parse(f.em));
+  if (!pergunta.length) return false;
+  const ultima = Math.max(...pergunta);
+  return falas.some((f) => f.quem === "cliente" && Date.parse(f.em) > ultima);
+}
+
+/**
+ * A dúvida já está resolvida por uma reserva ativa (issue #579): todas as viagens da dúvida já estão
+ * reservadas; sem viagem (não leu o dia), o cliente já tem reserva hoje ou amanhã — o pedido é essa.
+ * `reservadas` no formato "AAAA-MM-DD|ida".
+ */
+export function perguntaDesnecessaria(p: { viagens: string[]; reservadas: Set<string>; pendentes: string[]; hoje: string }): boolean {
+  if (p.viagens.length) return p.viagens.every((v) => p.reservadas.has(v));
+  if (!p.pendentes.includes("sem_data")) return false;
+  const amanha = new Date(Date.parse(`${p.hoje}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  return [...p.reservadas].some((v) => v.startsWith(`${p.hoje}|`) || v.startsWith(`${amanha}|`));
+}
 
 /**
  * As dúvidas do Agendado que o PASSAGEIRO resolve, venham dos motivos da leitura (sem_data…) ou
@@ -1361,12 +1413,18 @@ export function perguntaAoCliente(
   pendentes: string[],
   jaPerguntadas: string[],
   nome?: string | null,
+  /** o cliente respondeu e a dúvida continua: pergunta uma 2ª vez, de outro jeito (issue #579) */
+  repetir = false,
 ): { codigo: string; texto: string } | null {
-  const codigo = Object.keys(PERGUNTAS_AO_CLIENTE).find((c) => pendentes.includes(c) && !jaPerguntadas.includes(c));
-  if (!codigo) return null;
+  const vezes = (c: string) => jaPerguntadas.filter((x) => x === c).length;
+  const codigos = Object.keys(PERGUNTAS_AO_CLIENTE).filter((c) => pendentes.includes(c));
   const primeiro = String(nome ?? "").trim().split(/\s+/)[0];
-  const saudacao = primeiro && primeiro.length >= 2 ? `${primeiro}, só` : "Só";
-  return { codigo, texto: `${saudacao} pra confirmar sua vaga: ${PERGUNTAS_AO_CLIENTE[codigo]} 😊` };
+  const temNome = primeiro && primeiro.length >= 2;
+  const nova = codigos.find((c) => vezes(c) === 0);
+  if (nova) return { codigo: nova, texto: `${temNome ? `${primeiro}, só` : "Só"} pra confirmar sua vaga: ${PERGUNTAS_AO_CLIENTE[nova]} 😊` };
+  const outra = repetir ? codigos.find((c) => vezes(c) === 1) : undefined;
+  if (!outra) return null;
+  return { codigo: outra, texto: `${temNome ? `${primeiro}, só` : "Só"} pra eu não errar: ${PERGUNTAS_DE_NOVO[outra]} 😊` };
 }
 
 /**
