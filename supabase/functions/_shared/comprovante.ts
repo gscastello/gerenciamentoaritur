@@ -6,7 +6,7 @@
 //   * tudo bate → rpc_baixa_por_comprovante (o banco confere valor e repetido de
 //     novo) e a reserva fica paga, com o comprovante anexado;
 //   * qualquer dúvida → pendência para a equipe, com o motivo;
-//   * não é comprovante → nada.
+//   * não é comprovante → nada (mas o texto da imagem volta para a conversa — issue #558).
 // É trabalho de escritório, não conversa: vale em qualquer modo (ia, manual,
 // sombra). Quem fala com o cliente é o conversationEngine, só no modo ia.
 
@@ -29,8 +29,8 @@ const TAMANHO_MAXIMO = 4_500_000;
 
 export type ResultadoDoComprovante =
   | { resultado: "baixa"; leitura: LeituraDoComprovante; reservas: ReservaParaBaixa[] }
-  | { resultado: "pendencia"; motivo: string }
-  | { resultado: "nao_e_comprovante" }
+  | { resultado: "pendencia"; motivo: string; leitura?: LeituraDoComprovante }
+  | { resultado: "nao_e_comprovante"; leitura?: LeituraDoComprovante }
   | { resultado: "nao_lido"; motivo: string };
 
 function evento(nome: string, dados: Record<string, unknown>) {
@@ -54,7 +54,7 @@ async function lerComOModelo(bytes: Uint8Array, tipo: string, hoje: string): Pro
     headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
     body: JSON.stringify({
       model: MODELO,
-      max_tokens: 800,
+      max_tokens: 1500, // cabe o texto da imagem (issue #558)
       system: instrucoesDoComprovante(hoje),
       tools: [FERRAMENTA_DO_COMPROVANTE],
       tool_choice: { type: "tool", name: FERRAMENTA_DO_COMPROVANTE.name },
@@ -124,7 +124,7 @@ export async function processarComprovante(e: {
   if (bytes.length > TAMANHO_MAXIMO) return { resultado: "nao_lido", motivo: "arquivo grande demais" };
 
   const leitura = await lerComOModelo(bytes, tipo, hoje);
-  if (!leitura.eh_comprovante) return { resultado: "nao_e_comprovante" };
+  if (!leitura.eh_comprovante) return { resultado: "nao_e_comprovante", leitura };
 
   const [customerId, { data: cfg }] = await Promise.all([
     clienteDoTelefone(e.telefone),
@@ -160,12 +160,12 @@ export async function processarComprovante(e: {
     }
     const motivo = MOTIVOS_DO_BANCO[r?.motivo] ?? `Não consegui dar baixa (${error?.message ?? r?.motivo ?? "erro"}).`;
     await registrarPendencia(leitura, customerId, e.conversationId, arquivo, motivo);
-    return { resultado: "pendencia", motivo };
+    return { resultado: "pendencia", motivo, leitura };
   }
 
-  if (decisao.tipo === "nao_e_comprovante") return { resultado: "nao_e_comprovante" };
+  if (decisao.tipo === "nao_e_comprovante") return { resultado: "nao_e_comprovante", leitura };
   await registrarPendencia(leitura, customerId, e.conversationId, erroArquivo ? null : arquivo, decisao.motivo);
-  return { resultado: "pendencia", motivo: decisao.motivo };
+  return { resultado: "pendencia", motivo: decisao.motivo, leitura };
 }
 
 async function registrarPendencia(

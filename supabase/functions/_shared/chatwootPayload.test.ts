@@ -286,3 +286,21 @@ Deno.test("#482 transcrição feita pelo bot: o que baixar, onde pôr o texto e 
   assertEquals(transcricaoRepetida("Quero ir amanhã", [{ file_type: "audio" }]), false);
   assertEquals(transcricaoRepetida("[áudio: Quero ir amanhã]", []), false);
 });
+
+Deno.test("#558 foto lida pelo bot: conteúdo [imagem: …] e a leitura pela API vê o texto", async () => {
+  const { conteudoDaImagem, comTranscricoesDoBot, transcricaoRepetida } = await import("./chatwootPayload.ts");
+  assertEquals(conteudoDaImagem(" Ida  dia 05\n saída 6h "), "[imagem: Ida dia 05 saída 6h]");
+  assertEquals(conteudoDaImagem(""), "[imagem sem texto]");
+  assertEquals(conteudoDaImagem(null), "[imagem sem texto]");
+  const foto = { file_type: "image", extension: "jpg", data_url: "https://exemplo.test/f.jpg" };
+  const figurinha = { file_type: "image", extension: "webp", data_url: "https://exemplo.test/f.webp" };
+  const lidas = comTranscricoesDoBot(
+    [{ id: 20, content: "olha", attachments: [foto] }, { id: 21, content: "", attachments: [figurinha] }],
+    new Map([[20, "olha [imagem: Ida dia 05]"], [21, "[imagem: não deve trocar]"]]),
+  );
+  assertEquals(lidas[0], { id: 20, content: "olha [imagem: Ida dia 05]", attachments: [] });
+  assertEquals(lidas[1].attachments, [figurinha]);
+  // a legenda que volta num message_updated não é edição da foto já lida
+  assertEquals(transcricaoRepetida("olha [imagem: Ida dia 05]", [foto]), true);
+  assertEquals(transcricaoRepetida("olha", [foto]), false);
+});
