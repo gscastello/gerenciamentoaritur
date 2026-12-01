@@ -88,6 +88,7 @@ import {
   deveLerDeNovoNoFim,
   codigoDaRecusa,
   enderecoSemMarcaDeBairro,
+  palavrasInventadas,
   notasSemReservaSemEndereco,
   sentidoPeloLugarDoEmbarque,
   idaPeloEmbarqueEmSaoLuis,
@@ -954,6 +955,18 @@ async function lerEGravar(
         .slice(0, 300);
       r.pickup_neighborhood = parecido.bairro.neighborhood;
     }
+    // o leitor não achou bairro da tabela, mas o cliente escreveu um com erro ("alonco. Costa" = Alonso
+    // Costa): vale o escrito pelo cliente, com aviso (issue #568)
+    if (r.route_point_code === "busca" && !bairroDaTabela(r.pickup_neighborhood, ctx.bairrosTabela) && r.client_excerpt) {
+      const doCliente = bairroDaTabela(r.client_excerpt, ctx.bairrosTabela) ?? bairroParecido(r.client_excerpt, ctx.bairrosTabela)?.bairro ?? null;
+      if (doCliente) {
+        r.notes = [r.notes, `Bairro pelo que o cliente escreveu: ${doCliente.neighborhood}${r.pickup_neighborhood ? ` (não ${r.pickup_neighborhood})` : ""}. Confira.`]
+          .filter(Boolean)
+          .join(" ")
+          .slice(0, 300);
+        r.pickup_neighborhood = doCliente.neighborhood;
+      }
+    }
     // o endereço do cliente cita outro bairro da tabela que o leitor não usou: vale o escrito (issue #297)
     if (r.route_point_code === "busca") {
       const escrito = bairroEscritoNoEndereco(r.pickup_neighborhood, r.pickup_detail, r.client_excerpt, ctx.bairrosTabela);
@@ -985,6 +998,23 @@ async function lerEGravar(
       r.pickup_neighborhood = null;
       if (!r.pickup_detail && !v.aConfirmar.includes("endereco")) v.aConfirmar.push("endereco");
     }
+    // endereço com palavra que ninguém escreveu ("alonco. Costa" lido como "alongo Costa"): o endereço
+    // volta às palavras do cliente e o bairro fora da tabela, tirado dessa leitura, sai (issue #568)
+    if (r.route_point_code === "busca" && r.pickup_detail) {
+      const conhecidas = ctx.bairrosTabela.map((b) => b.neighborhood);
+      const inventadas = palavrasInventadas(r.pickup_detail, textosDaConversa, conhecidas);
+      if (inventadas.length) {
+        evento("bot_endereco_inventado", { conversa: entrada.chatwootConversationId, palavras: inventadas });
+        const literal = r.client_excerpt && !palavrasInventadas(r.client_excerpt, textosDaConversa, conhecidas).length ? r.client_excerpt : null;
+        if (literal) r.pickup_detail = literal;
+        const tirado = r.pickup_neighborhood && !bairroDaTabela(r.pickup_neighborhood, ctx.bairrosTabela) ? r.pickup_neighborhood : null;
+        if (tirado) r.pickup_neighborhood = null;
+        r.notes = [r.notes, `Endereço lido com "${inventadas.join(", ")}", que o cliente não escreveu: ficou como ele escreveu${tirado ? `; bairro ${tirado} não confirmado` : ""}. Confira.`]
+          .filter(Boolean)
+          .join(" ")
+          .slice(0, 300);
+      }
+    }
     // busca em casa com condomínio/residencial fora da tabela: descobre o bairro (issue #270)
     if (r.route_point_code === "busca" && !bairroDaTabela(r.pickup_neighborhood, ctx.bairrosTabela)) {
       const original = [r.pickup_neighborhood, r.pickup_detail].filter(Boolean).join(", ");
@@ -1011,6 +1041,10 @@ async function lerEGravar(
         const i = v.aConfirmar.indexOf("endereco");
         if (i >= 0) v.aConfirmar.splice(i, 1);
         evento("bot_busca_na_br", { conversa: entrada.chatwootConversationId, local });
+        // o cliente pediu "buscar em casa" ali (ex.: Vila Itamar): a equipe vê se dá para buscar (dono, 30/11 — issue #568)
+        if (pontoEscrito(falasDoDia(mensagensDoCliente, r.trip_date).map((m) => m.texto), ["busca"]) === "busca") {
+          pendencia = { motivo: `o cliente pediu busca em casa em ${local}, que é embarque na BR: veja se dá para buscar`, codigo: "busca_na_br" };
+        }
       }
     }
     // "vou esperar em frente ao Pátio Norte": lugar da cidade é busca pelo bairro, não Outros (issue #419)

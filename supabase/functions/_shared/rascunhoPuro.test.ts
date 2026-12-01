@@ -32,6 +32,7 @@ import {
   pendenciasAtuais,
   planejarAtualizacao,
   semMarcaDoDia,
+  palavrasInventadas,
 } from "./rascunhoPuro.ts";
 
 const pontos = { ida: ["busca", "rodoviaria", "postocarone", "retorno", "br", "outro"], volta: ["pirapemas", "cantanhede"] };
@@ -1306,6 +1307,15 @@ Deno.test("#545/#416 trava do sentido só pelo costume não barra hábito firme"
   // o cliente falou o sentido, ou o sentido não veio do costume: não barra
   assert(!sentidoSoPeloCostumeSemHabitoFirme({ ...base, sentidoFalado: true, viagens: [], costume: soVolta }));
   assert(!sentidoSoPeloCostumeSemHabitoFirme({ ...base, sentidoDoHabito: null, embarquePeloCostume: false, viagens: [], costume: null }));
+});
+
+Deno.test("#568: endereço com palavra que o cliente não escreveu", () => {
+  const cliente = ["Rua das flores q a casa 18  alonco. Costa."];
+  assertEquals(palavrasInventadas("Rua das Flores, casa 18, alongo Costa (localização enviada)", cliente), ["alongo"]);
+  assertEquals(palavrasInventadas("Rua das Flores, casa 18, alonco Costa (localização enviada)", cliente), []);
+  // nome da tabela pode ser corrigido pelo leitor sem contar como inventado
+  assertEquals(palavrasInventadas("Rua 2, Cohatrac", ["rua 2 coatrac"], ["Cohatrac"]), []);
+  assertEquals(palavrasInventadas(null, cliente), []);
 });
 
 Deno.test("#579: o que não bate com o cliente vira pergunta do campo que diverge", async () => {
