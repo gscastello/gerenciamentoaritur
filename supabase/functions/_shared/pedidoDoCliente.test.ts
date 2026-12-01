@@ -787,3 +787,45 @@ Deno.test("#568: Vila Itamar sem pedir busca em casa é Outros, sem pendência; 
   assertEquals(pontoEscrito(["fico na BR na vila itamar"], pontos) === "busca", false);
   assertEquals(pontoEscrito(["pode me buscar em casa na vila itamar"], pontos), "busca");
 });
+
+Deno.test("#585: o embarque tem de ter algo da resposta do cliente a 'qual o endereço pra lhe buscar'", async () => {
+  const { embarqueForaDaResposta, respostaDoEndereco } = await import("./pedidoDoCliente.ts");
+  const e = (texto: string) => ({ quem: "equipe", texto });
+  const c = (texto: string) => ({ quem: "cliente", texto });
+  const conversa = [
+    c("Parque Exemplo, à noite quando chegar em casa lhe mando a localização"),
+    e("Agendado ☑️"),
+    c("não estou em casa, assim que chegar mando a localização"),
+    c("Quero agendar minha passagem de volta amanhã"),
+    e("Qual o endereço pra lhe buscar"),
+    c("Rua Exemplo perto da escola"),
+    e("Agendado ☑️"),
+  ];
+  assertEquals(respostaDoEndereco(conversa), "Rua Exemplo perto da escola");
+  // o cliente mandou o lugar depois de outra conversa com a equipe: ainda é a resposta
+  const depois = [e("Qual o endereço pra lhe buscar"), c("Bairro Teste avenida Exemplo bloco 9"), e("Boa tarde"), c("Reserva uma passagem de Miranda para São Luís"), e("Agendado ☑️")];
+  assertEquals(embarqueForaDaResposta({ pickup_detail: "Miranda do Norte" }, depois), null);
+  // resposta sem cara de endereço (pergunta de valor/horário): não decide
+  const semEndereco = [e("Qual o endereço pra lhe buscar"), c("Vou querer uma"), c("Pra buscar na península é quanto?"), e("Agendado ☑️")];
+  assertEquals(embarqueForaDaResposta({ pickup_detail: "R. Exemplo, 32 - Ponta D'areia" }, semEndereco), null);
+  const audio = [e("Qual o endereço pra lhe buscar"), c("[áudio sem transcrição — ouça no WhatsApp]"), e("Agendado ☑️")];
+  assertEquals(embarqueForaDaResposta({ pickup_detail: "Rua da Vitória, 33" }, audio), null);
+  // leitura que pegou a mensagem do pedido anterior: não bate
+  const aviso = embarqueForaDaResposta({ pickup_detail: "assim que chegar mando a localização" }, conversa);
+  assertEquals(aviso?.startsWith("o cliente escreveu o embarque"), true);
+  // a leitura certa passa
+  assertEquals(embarqueForaDaResposta({ pickup_detail: "Rua Exemplo, perto da escola" }, conversa), null);
+  // erro de escrita do cliente ou da tabela passa
+  const coatrac = [e("Qual o endereço pra lhe buscar"), c("rua 2 coatrac"), e("Agendado ☑️")];
+  assertEquals(embarqueForaDaResposta({ pickup_detail: "Rua 2", pickup_neighborhood: "Cohatrac" }, coatrac), null);
+  const fio = [e("Qual o endereço pra lhe buscar"), c("Beira do fio"), e("Beira do rio"), e("Agendado ☑️")];
+  assertEquals(embarqueForaDaResposta({ pickup_detail: "Beira do rio (Beira do fio)" }, fio), null);
+  // sem pergunta, só a localização, ou leitura vazia: não decide
+  assertEquals(embarqueForaDaResposta({ pickup_detail: "Rua X" }, [c("Rua Exemplo"), e("Agendado ☑️")]), null);
+  const pino = [e("Qual o endereço pra lhe buscar"), c("[localização — https://maps.google.com/?q=-2.5,-44.2]"), e("Agendado ☑️")];
+  assertEquals(embarqueForaDaResposta({ pickup_detail: "Localização enviada pelo cliente" }, pino), null);
+  assertEquals(embarqueForaDaResposta({ pickup_detail: null }, conversa), null);
+  // ponto fixo dito na resposta: "no retorno" bate com "Retorno das Vans"
+  const retorno = [e("Qual o endereço pra lhe buscar"), c("Vou esperar no retorno"), e("Agendado ☑️")];
+  assertEquals(embarqueForaDaResposta({ pickup_detail: "Retorno das Vans" }, retorno), null);
+});
