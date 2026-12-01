@@ -1,7 +1,8 @@
 // supabase/functions/_shared/celularPuro.ts
 //
 // Texto da notificação que vai ao celular (issues #570 e #576). Puro: sem rede, sem Deno.env.
-// Título fixo "AriTur Gestão" e uma frase curta embaixo; o sino do app guarda o texto completo.
+// Só a frase curta, como título (#578): o celular já mostra "from AriTur Gestão" por conta própria.
+// O sino do app guarda o texto completo.
 
 export type Aviso = {
   id: string;
@@ -13,7 +14,6 @@ export type Aviso = {
   meta?: Record<string, unknown> | null;
 };
 
-const TITULO = "AriTur Gestão";
 const LIMITE = 180;
 
 function cortar(texto: string, limite: number): string {
@@ -52,7 +52,7 @@ function frase(aviso: Aviso, hoje: string): string {
 
 /** O que o service worker mostra. `tag` por aviso: dois avisos não se apagam um ao outro. */
 export function conteudoDoCelular(aviso: Aviso, hoje: string) {
-  return { title: TITULO, body: cortar(frase(aviso, hoje), LIMITE), tag: `aviso-${aviso.id}`, url: "/" };
+  return { title: cortar(frase(aviso, hoje), LIMITE) || "AriTur", body: "", tag: `aviso-${aviso.id}`, url: "/" };
 }
 
 /** Aparelho que o serviço de push diz não existir mais: apagar para não tentar de novo. */
