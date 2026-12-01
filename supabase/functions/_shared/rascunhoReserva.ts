@@ -126,6 +126,7 @@ import {
   falasDoDia,
   semPedidosPassados,
   cidadeNaRespostaDoEndereco,
+  embarqueForaDaResposta,
   diasSoPerguntados,
   passagemSemProvaDeEncomenda,
   umPassageiroSo,
@@ -1185,6 +1186,9 @@ async function lerEGravar(
       origem: origemUnica,
       sentidoDaEquipe: dadosMarca.direcao ?? null,
     });
+    // o embarque tem de ter algo do que o cliente respondeu a "qual o endereço pra lhe buscar" (issue #585)
+    const foraDaResposta = pedidos.length === 1 && r.type !== "encomenda" ? embarqueForaDaResposta(r, falasDoPedido) : null;
+    if (foraDaResposta) naoBate.push(foraDaResposta);
     if (naoBate.length) {
       evento("bot_conferencia_final", { conversa: entrada.chatwootConversationId, agendado: opcoes.confirmadoPelaEquipe, nao_bate: naoBate.length });
       r.notes = [r.notes, `Não bate com o cliente: ${naoBate.join("; ")}.`].filter(Boolean).join(" ").slice(0, 300);
