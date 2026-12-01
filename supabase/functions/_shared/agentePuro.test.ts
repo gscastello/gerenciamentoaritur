@@ -8,6 +8,8 @@ import {
   cronogramaValido,
   lugarNoCronograma,
   bairroDaTabela,
+  semPontoEhBusca,
+  bairroEscritoNoEndereco as escritoNoEndereco,
   bairroPorApelido,
   trechoDoPedido,
   calcularTotal,
@@ -773,4 +775,15 @@ Deno.test("#524: horário de um dia só com os horários daquele dia consultados
   assertEquals(n("Amanhã, terça, passamos às 5:40.", true), 0);
   assertEquals(n("Amanhã temos vaga sim.", false), 0);
   assertEquals(n("A van sai do Retorno a partir das 6h.", false), 0);
+});
+
+Deno.test("semPontoEhBusca: Ida sem ponto e endereço com bairro da tabela vira busca (#572)", () => {
+  const tabela = [{ neighborhood: "Planalto Pingão" }, { neighborhood: "Turu" }];
+  const ida = { route_point_code: null, direction: "ida", pickup_detail: "Planalto Pingao, Estrada Principal, km 1, casa 10" };
+  assertEquals(semPontoEhBusca(ida, tabela), true);
+  // depois de virar busca, a regra que já existia preenche o bairro vazio
+  assertEquals(escritoNoEndereco(null, ida.pickup_detail, "", tabela)?.neighborhood, "Planalto Pingão");
+  assertEquals(semPontoEhBusca({ ...ida, route_point_code: "rodoviaria" }, tabela), false);
+  assertEquals(semPontoEhBusca({ ...ida, direction: "volta" }, tabela), false);
+  assertEquals(semPontoEhBusca({ ...ida, pickup_detail: "Rua das Flores, 12" }, tabela), false);
 });

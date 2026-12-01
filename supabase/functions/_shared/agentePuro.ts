@@ -863,6 +863,17 @@ export function bairroEscritoNoEndereco<T extends { neighborhood: string }>(
 }
 
 /**
+ * Ida sem ponto, com embarque que cita um bairro da tabela ("Bairro X, Estrada Y, km 1"): é busca em casa.
+ * Sem o ponto, as regras do bairro (todas da busca) não rodavam e o bairro ficava vazio (issue #572).
+ */
+export function semPontoEhBusca<T extends { neighborhood: string }>(
+  r: { route_point_code?: string | null; direction?: string | null; pickup_detail?: string | null },
+  tabela: T[],
+): boolean {
+  return !r.route_point_code && r.direction === "ida" && !!bairroDaTabela(r.pickup_detail, tabela);
+}
+
+/**
  * Trecho com cidade intermediária (issue #326, dono 11/11): R$ 50 ou mais é reserva normal;
  * abaixo disso só pede confirmação em dia cheio — para não faltar lugar a quem vai até São
  * Luís (R$ 60). "Dia cheio" = sobram menos de `vagasMinimas` depois desta reserva.
