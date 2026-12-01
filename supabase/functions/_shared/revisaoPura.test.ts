@@ -637,6 +637,15 @@ Deno.test("desistência ou Atualizado da equipe pulam a triagem barata (#566)", 
   assert(podeTriar([fala("o cliente desistiu?", "equipe")], false));
 });
 
+Deno.test("#564: mudança só no desembarque não avisa o cliente; dia, embarque ou quantidade avisam", async () => {
+  const { mudaOQueOClienteVe } = await import("./revisaoPura.ts");
+  const { assertEquals } = await import("jsr:@std/assert");
+  assertEquals(mudaOQueOClienteVe({ reserva_id: "r", desembarque: "Cohatrac", motivos: [] }), false);
+  assertEquals(mudaOQueOClienteVe({ reserva_id: "r", desembarque: "Cohatrac", embarque: "Rua 2", motivos: [] }), true);
+  assertEquals(mudaOQueOClienteVe({ reserva_id: "r", data: "2026-12-01", motivos: [] }), true);
+  assertEquals(mudaOQueOClienteVe({ reserva_id: "r", quantidade: 2, motivos: [] }), true);
+});
+
 Deno.test("#579: cadastro sem nome — o nome que o cliente escreveu é gravado sozinho", async () => {
   const { nomeParaOCadastro } = await import("./revisaoPura.ts");
   const achado = (valor: string, certeza: "alta" | "media" | "baixa" = "media") => ({

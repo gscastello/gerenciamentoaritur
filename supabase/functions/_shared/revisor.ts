@@ -20,6 +20,7 @@ import {
   type Correcao,
   decidirCancelamentos,
   decidirRevisao,
+  mudaOQueOClienteVe,
   nomeParaOCadastro,
   duplicadasDaRevisao,
   camposMudadosPelaEquipe,
@@ -576,7 +577,7 @@ export async function revisarCliente(
           await aplicarCorrecao(c, alvo, { botId });
           aplicados.push(...c.motivos);
           alteradas.push(`${alvo.direcao === "ida" ? "Ida" : "Volta"} ${ddmm(alvo.data)}: ${c.motivos.join("; ")}`);
-          mudouParaOCliente = true;
+          if (mudaOQueOClienteVe(c)) mudouParaOCliente = true;
         } catch (err) {
           pendenciasTexto.push(`Não consegui corrigir ${alvo.direcao} ${alvo.data}: ${String(err).slice(0, 120)} — ${c.motivos.join("; ")}`);
         }

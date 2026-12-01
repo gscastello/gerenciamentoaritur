@@ -141,6 +141,14 @@ export type Correcao = {
   motivos: string[];
 };
 
+/**
+ * A correção muda algo que a mensagem de atualização mostra ao cliente (dia, sentido, embarque,
+ * quantidade)? Só o desembarque, não: ele não aparece na mensagem (#403), então não avisa (#564).
+ */
+export function mudaOQueOClienteVe(c: Correcao): boolean {
+  return (["data", "sentido", "ponto", "bairro", "embarque", "quantidade"] as const).some((k) => k in c);
+}
+
 const DATA = /^\d{4}-\d{2}-\d{2}$/;
 const txt = (v: unknown, max = 200): string | null => {
   const s = typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : typeof v === "number" ? String(v) : "";
