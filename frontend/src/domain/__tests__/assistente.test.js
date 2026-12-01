@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   pedidoDaPendencia,
   pendenciaProntaParaFechar,
+  podeLancarComoExtra,
   propostaParaAVoz,
   relogio,
   respostaDaFala,
@@ -95,5 +96,18 @@ describe("assistente na tela (#516)", () => {
     expect(relogio(7900)).toBe("0:07");
     expect(relogio(61_000)).toBe("1:01");
     expect(relogio(-5)).toBe("0:00");
+  });
+
+  it("oferece lançar como extra só na reserva nova recusada por lotação (#547)", () => {
+    const lotada = "CAPACIDADE_EXCEDIDA: viagem x já tem 15 de 15 lugares ocupados";
+    const erro = (o) => ({ tipo: "criar", estado: "erro", resultado: lotada, ...o });
+    expect(podeLancarComoExtra(erro())).toBe(true);
+    expect(podeLancarComoExtra(erro({ tipo: "lancar_rascunho" }))).toBe(true);
+    expect(podeLancarComoExtra(erro({ resultado: "Viagem lotada." }))).toBe(true);
+    expect(podeLancarComoExtra(erro({ tipo: "mudar" }))).toBe(false);
+    expect(podeLancarComoExtra(erro({ estado: "proposta" }))).toBe(false);
+    expect(podeLancarComoExtra(erro({ resultado: "Sem conexão." }))).toBe(false);
+    expect(podeLancarComoExtra(erro({ fora_lotacao: true }))).toBe(false);
+    expect(podeLancarComoExtra(undefined)).toBe(false);
   });
 });
