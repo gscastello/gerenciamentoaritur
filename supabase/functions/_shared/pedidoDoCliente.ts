@@ -1006,11 +1006,21 @@ export function quantidadeIncerta(textos: string[]): boolean {
 const RE_RETORNO_E_VIAGEM =
   / (e retorno|retorno (no|na|dia|em|segunda|terca|quarta|quinta|sexta|sabado|domingo|amanha|depois|semana|de manha|a tarde|pra|para)) /;
 
+// "…, tá bom?", "né?", "certo?": confirmação no fim da frase, não pergunta (issue #591)
+const RE_PERGUNTA_DE_CONFIRMACAO = /[,\s]*\b(?:t[aá] bom|n[eé]|certo|ok|viu|t[aá]|beleza|blz)\s*\?+/gi;
+
+/** As frases que não são pergunta: "Tem vaga? Fico na rodoviária" → ["Fico na rodoviária"] (issue #591). */
+function frasesSemPergunta(texto: string): string[] {
+  return texto
+    .replace(RE_PERGUNTA_DE_CONFIRMACAO, ".")
+    .split(/(?<=[.!?\n])/)
+    .filter((f) => !f.includes("?") && f.trim());
+}
+
 export function pontoEscrito(textos: string[], pontos: string[]): string | null {
   const achados: string[] = [];
-  for (const t of textos) {
+  for (const t of textos.flatMap(frasesSemPergunta)) {
     // pergunta ("Desce na rodoviária ou na casa?") e fala de onde DESCE não dizem onde ele embarca (issue #401)
-    if (t.includes("?")) continue;
     const n = ` ${normalizarTexto(t)} `;
     if (/ (desco|desce|descer|desembarco|desembarque|me deixa|deixar|deixa) /.test(n)) continue;
     // "Ficar no retorno do Tirirical" / "Até no retorno" é onde DESCE; "fico esperando no retorno" é onde embarca (issue #454)
