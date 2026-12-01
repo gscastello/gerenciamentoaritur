@@ -39,7 +39,7 @@ Deno.serve(async (req: Request) => {
 
   const { data: aviso, error: e1 } = await supabaseAdmin
     .from("app_notifications")
-    .select("id, kind, title, body")
+    .select("id, kind, title, body, trip_date, direction, meta")
     .eq("id", id)
     .maybeSingle();
   const { data: aparelhos, error: e2 } = await supabaseAdmin.rpc("fn_aparelhos_do_aviso", { p_id: id });
@@ -49,7 +49,9 @@ Deno.serve(async (req: Request) => {
   }
 
   webpush.setVapidDetails("https://gerenciamentoaritur.vercel.app", VAPID_PUBLIC, VAPID_PRIVATE);
-  const conteudo = JSON.stringify(conteudoDoCelular(aviso));
+  // "hoje" no fuso da operação (Maranhão), para "volta de hoje" / "de amanhã"
+  const hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Fortaleza" }).format(new Date());
+  const conteudo = JSON.stringify(conteudoDoCelular(aviso, hoje));
   let enviados = 0;
   let mortos = 0;
   let falhas = 0;
