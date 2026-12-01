@@ -27,7 +27,8 @@ import React, { useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { cidadeIntermediariaDaVolta } from "../domain/cidades.js";
 import { ehExtra } from "../domain/vagas.js";
-import { Presence, Skeleton, fadeSlideDown } from "../ui/motion/index.js";
+import { useAvisoNoAparelho } from "../hooks/useAvisosNoCelular.js";
+import { Presence, ProgressBar, Skeleton, fadeSlideDown } from "../ui/motion/index.js";
 
 /* ============================================================================
  * Helpers, tokens, contexts and UI primitives shared by every tab.
@@ -536,7 +537,7 @@ export function BuscaChip({ r, onCycle, dense = false }) {
 
 // Reconhece dd/mm, dd/mm/aaaa, dd-mm, aaaa-mm-dd → ISO aaaa-mm-dd.
 
-const NOTIF_META = {
+export const NOTIF_META = {
   lotacao: { label: "Lotação", Icon: Users },
   cancelamento: { label: "Cancelamento", Icon: X },
   mudanca_embarque: { label: "Mudança de embarque", Icon: MapPin },
@@ -574,6 +575,56 @@ function posicaoDoPainel(botao) {
     return { top: topo, left: 12, right: 12, maxHeight: `calc(100dvh - ${topo + 96}px)` };
   const direita = Math.min(Math.max(12, vw - (r ? r.right : vw - 12)), vw - 12 - largura);
   return { top: topo, right: direita, width: largura, maxHeight: `calc(100dvh - ${topo + 24}px)` };
+}
+
+// Interruptor "receber neste celular" (issue #570). O que chega é o que o admin escolheu em
+// Sistema > Equipe; pendência, só a urgente (vinda do WhatsApp).
+function AvisoNoCelular() {
+  const { estado, erro, ocupado, alternar } = useAvisoNoAparelho();
+  if (estado === "carregando") return null;
+  const ligado = estado === "ligado";
+  const dica = {
+    sem_suporte: "No iPhone, adicione o app à tela de início e abra por lá para receber.",
+    bloqueado: "As notificações do app estão bloqueadas nas configurações do celular.",
+    ligado: "Os avisos chegam neste celular mesmo com o app fechado.",
+    desligado: "Receba os avisos neste celular mesmo com o app fechado.",
+  }[estado];
+  return (
+    <div className="px-4 py-2.5 border-b" style={{ borderColor: C.borderSoft }}>
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-xs leading-snug" style={{ color: C.inkSoft }}>
+          {dica}
+        </span>
+        {(estado === "ligado" || estado === "desligado") && (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={ligado}
+            aria-label="Notificações neste celular"
+            disabled={ocupado}
+            onClick={alternar}
+            className="btn-press shrink-0 text-[12px] px-2.5 min-h-[36px] rounded-lg font-semibold disabled:opacity-50"
+            style={{
+              background: ligado ? C.greenSoft : C.brand,
+              color: ligado ? C.green : "#fff",
+            }}
+          >
+            {ocupado ? "…" : ligado ? "Ligado" : "Ligar"}
+          </button>
+        )}
+      </div>
+      {ocupado && (
+        <div className="mt-2">
+          <ProgressBar label="Mudando as notificações" />
+        </div>
+      )}
+      {erro && (
+        <span className="block text-[11px] mt-1" style={{ color: C.brand }}>
+          {erro}
+        </span>
+      )}
+    </div>
+  );
 }
 
 export function SinoNotificacoes() {
@@ -673,6 +724,7 @@ export function SinoNotificacoes() {
                     )}
                   </span>
                 </div>
+                <AvisoNoCelular />
                 {loading && notificacoes.length === 0 && (
                   <div className="px-4 py-4 space-y-3" aria-label="Carregando notificações">
                     <Skeleton height={14} width="70%" />

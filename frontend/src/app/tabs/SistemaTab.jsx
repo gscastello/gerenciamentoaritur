@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useAuth } from "../../auth/AuthProvider.jsx";
+import { usePreferenciasDeAviso } from "../../hooks/useAvisosNoCelular.js";
 import { useBackup } from "../../hooks/useBackup.js";
 import { useDiagnostics } from "../../hooks/useDiagnostics.js";
 import { useErrorLog } from "../../hooks/useErrorLog.js";
@@ -48,6 +49,7 @@ import {
   Card,
   Field,
   Header,
+  NOTIF_META,
   Select,
   SubTabs,
   TextInput,
@@ -1032,6 +1034,80 @@ function SistemaEquipe() {
   );
 }
 
+// Quem recebe cada tipo de aviso no celular (issue #570). Sem escolha gravada = recebe.
+// Vencimento só aparece para admin e financeiro (é quem o vê no sino).
+function SistemaAvisosNoCelular() {
+  const equipe = useUsersList();
+  const prefs = usePreferenciasDeAviso();
+  const [pessoaId, setPessoaId] = useState("");
+  const [erro, setErro] = useState("");
+  const pessoas = equipe.users.filter((u) => u.active && !u.somente_leitura);
+  const pessoa = pessoas.find((u) => u.id === pessoaId) || pessoas[0];
+  const tipos = Object.entries(NOTIF_META).filter(
+    ([kind]) => kind !== "vencimento" || ["admin", "financeiro"].includes(pessoa?.role),
+  );
+  const mudar = async (kind, ativo) => {
+    setErro("");
+    try {
+      await prefs.definir(pessoa.id, kind, ativo);
+    } catch (e) {
+      setErro(mensagemAmigavel(e, "Não foi possível salvar."));
+    }
+  };
+  return (
+    <Card className="anim-fadeUp">
+      <div className="text-sm font-semibold mb-1">Notificações no celular</div>
+      <p className="text-[11px] mb-3" style={{ color: C.inkFaint }}>
+        Escolha o que chega no celular de cada pessoa. Ela liga o celular dela no sino. Pendência só
+        chega quando é urgente (vinda do WhatsApp).
+      </p>
+      {(equipe.loading || prefs.loading) && !pessoa ? (
+        <div className="space-y-2" aria-label="Carregando">
+          <Skeleton height={36} />
+          <Skeleton height={14} width="60%" />
+          <Skeleton height={14} width="50%" />
+        </div>
+      ) : pessoa ? (
+        <>
+          <Field label="Pessoa">
+            <Select value={pessoa.id} onChange={(e) => setPessoaId(e.target.value)}>
+              {pessoas.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name} — {papelLabel(u.role)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <ul className="mt-2">
+            {tipos.map(([kind, meta]) => (
+              <li key={kind}>
+                <label
+                  className="toque-at flex items-center justify-between gap-3 py-2 border-t text-sm"
+                  style={{ borderColor: C.borderSoft }}
+                >
+                  <span>{kind === "pendencia" ? "Pendência urgente" : meta.label}</span>
+                  <input
+                    type="checkbox"
+                    className="w-5 h-5 shrink-0"
+                    checked={prefs.recebe(pessoa.id, kind)}
+                    disabled={prefs.salvando}
+                    onChange={(e) => mudar(kind, e.target.checked)}
+                  />
+                </label>
+              </li>
+            ))}
+          </ul>
+          {erro && (
+            <p className="text-xs mt-2" style={{ color: C.red }}>
+              {erro}
+            </p>
+          )}
+        </>
+      ) : null}
+    </Card>
+  );
+}
+
 // Preferência de movimento (por dispositivo). "Automático" respeita o
 // ajuste de "reduzir animações" do sistema; "Ligado" força os heros a
 // animar mesmo assim. Ver src/lib/motion.js.
@@ -1400,7 +1476,12 @@ export default function SistemaTab({
             </button>
           </div>
         )}
-        {secao === "equipe" && <SistemaEquipe />}
+        {secao === "equipe" && (
+          <>
+            <SistemaEquipe />
+            <SistemaAvisosNoCelular />
+          </>
+        )}
 
         {secao === "precos" && (
           <>

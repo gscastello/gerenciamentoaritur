@@ -20,6 +20,7 @@ import {
   type Correcao,
   decidirCancelamentos,
   decidirRevisao,
+  nomeParaOCadastro,
   duplicadasDaRevisao,
   camposMudadosPelaEquipe,
   type FalaDaRevisao,
@@ -585,6 +586,16 @@ export async function revisarCliente(
         await chatwootClient
           .postMessage(conversa.chatwoot, notaDoBot("alterou", alteradas.join(" | ")), { private: true })
           .catch((err) => evento("bot_aviso", { aviso: "nota_do_bot", erro: String(err).slice(0, 200) }));
+      }
+      // cadastro sem nome e o cliente disse o nome: grava sozinho com a frase dele (issue #579)
+      const nomeNovo = nomeParaOCadastro(decisao.pendencias, { nomeAtual: cliente.name, falas: conversa.falas });
+      if (nomeNovo && !simular) {
+        const { error: erroNome } = await supabaseAdmin.from("customers").update({ name: nomeNovo.nome }).eq("id", cliente.id).or("name.is.null,name.eq.");
+        if (!erroNome) {
+          decisao.pendencias = decisao.pendencias.filter((a) => !nomeNovo.resolvidos.includes(a));
+          aplicados.push(`nome: — → ${nomeNovo.nome}`);
+          evento("revisor_nome_gravado", { cliente: cliente.id });
+        }
       }
       for (const a of decisao.pendencias) {
         pendenciasTexto.push(`${a.campo}: está "${a.valor_atual ?? "—"}", parece "${a.valor_correto ?? "—"}" (${a.certeza}) — "${a.evidencia}". ${a.explicacao}`);
