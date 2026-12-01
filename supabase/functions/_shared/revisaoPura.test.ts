@@ -408,6 +408,12 @@ Deno.test("#490 desistência: cancela sozinho só quando é claro; qualquer dúv
   vira({ texto: "Posso cancelar minha passagem?" }, "pergunta");
   vira({ texto: "Vou desmarcar segunda e marca pra quarta" }, "mudança de dia");
   vira({ texto: "Cancela, vou remarcar depois" }, "mudança de dia");
+  // "adiar" sem dizer para quando é desistir; com o dia novo, é mudança (issue #595)
+  assertEquals(
+    cancela({ texto: "[áudio: Ei, eu não vou com a mesmo, não vai dar pra mim agora de tarde, não, que eu tô sem previsão aqui, entendeu? Aí a gente vai adiar essa viagem.]" }),
+    ["r1"],
+  );
+  assertEquals(cancela({ texto: "Não vou mais, vamos adiar essa viagem pra sexta" }), []);
   vira({ pagas: ["r1"] }, "paga");
   vira({ depois: [{ quem: "cliente", texto: "mudei de ideia, vou sim" }] }, "voltado atrás");
   vira({ depois: [{ quem: "equipe", texto: "Agendado ☑️" }] }, "marcou a conversa depois");

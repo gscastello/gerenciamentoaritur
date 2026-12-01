@@ -669,7 +669,11 @@ const RE_VOLTOU_ATRAS =
   / (vou sim|vou mesmo|ainda vou|mudei de ideia|(quero|vou querer) (remarcar|marcar|agendar|reservar|a passagem|uma passagem|a vaga)|remarc\w*|(agend|marc|reserv)\w* de novo|deixa (marcad|agendad|reservad)\w*|nao cancel\w*|nao desmarc\w*) /;
 /** Mudar de dia não é desistir: "desmarca segunda e marca pra quarta", "passa pra terça", "adiar". */
 const RE_MUDANCA =
-  / (remarc\w*|marc(a|ar|ando)|agend(a|ar|e)|reservar|adi(a|ar|e|ando)|trocar?|troca|mud(a|ar|e|ando)|passa(r)? (pra|para)|outro dia|outra data|no lugar) /;
+  / (remarc\w*|marc(a|ar|ando)|agend(a|ar|e)|reservar|trocar?|troca|mud(a|ar|e|ando)|passa(r)? (pra|para)|outro dia|outra data|no lugar) /;
+/** "Adiar" só é mudança de dia quando diz para quando; "vamos adiar essa viagem" sozinho é desistência (issue #595). */
+const RE_ADIAR = / adi(a|ar|e|ando|ei|ou) /;
+const RE_OUTRO_DIA =
+  / (amanha|depois de amanha|segunda|terca|quarta|quinta|sexta|sabado|domingo|semana que vem|proxima semana|outro dia|outra data|dia \d{1,2}|\d{1,2} \d{1,2}) /;
 /** Pergunta sem interrogação: "tem como desmarcar", "posso cancelar". */
 const RE_PERGUNTA = /(?<!nao) (tem como|teria como|posso|podemos|da pra|da para|daria|sera que|consigo|queria saber|e se) /;
 /** Quem não vai é outra pessoa: "a menina que ia comigo não vai mais". */
@@ -802,7 +806,7 @@ function travaDaDesistencia(
   if (!(Date.parse(fala.em) > Date.parse(r.criada_em))) return "a frase é de antes da reserva";
   if (!dizQueDesiste(fala.texto) && !despachoRespondido(fala, ctx.falas)) return "a frase não diz que ele desiste";
   if (desistenciaPerguntada(fala.texto) || RE_PERGUNTA.test(n)) return "é uma pergunta";
-  if (RE_MUDANCA.test(n)) return "parece mudança de dia, não desistência";
+  if (RE_MUDANCA.test(n) || (RE_ADIAR.test(n) && RE_OUTRO_DIA.test(n))) return "parece mudança de dia, não desistência";
   if (RE_TROCA_DE_HORARIO.test(n)) return "parece troca de horário, não desistência";
   if (RE_TERCEIRO.test(n) || RE_TERCEIRO_PELO_NOME.test(n)) return "parece que quem não vai é outra pessoa";
   if (RE_CONDICAO.test(n)) return "é uma condição, não desistência";
