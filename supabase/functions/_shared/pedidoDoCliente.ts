@@ -1119,7 +1119,14 @@ const ddmm = (d: string) => d.split("-").reverse().slice(0, 2).join("/");
  * forma clara; o que ele não escreveu não conta contra.
  */
 export function conferenciaFinal(
-  r: { type?: string | null; trip_date: string; direction: string; quantity?: number | null; route_point_code?: string | null },
+  r: {
+    type?: string | null;
+    trip_date: string;
+    direction: string;
+    quantity?: number | null;
+    route_point_code?: string | null;
+    pickup_neighborhood?: string | null;
+  },
   mensagens: MensagemDoCliente[],
   ctx: {
     hoje: string;
@@ -1172,7 +1179,28 @@ export function conferenciaFinal(
   if (r.direction === "volta" && ctx.cidadeEscrita && r.route_point_code && r.route_point_code !== ctx.cidadeEscrita) {
     naoBate.push(`o cliente escreveu ${ctx.cidadeEscrita} e a Volta ficou saindo de ${r.route_point_code}`);
   }
+  if (bairroSoComoNomeDeRua(r.pickup_neighborhood, textos)) {
+    naoBate.push(`o cliente escreveu o bairro ${r.pickup_neighborhood} só como nome de rua`);
+  }
   return naoBate;
+}
+
+// "R. Santa Fé, 100": o nome logo depois de rua/avenida/travessa é a rua, não o bairro (issue #587)
+const RE_ANTES_DO_NOME_DA_RUA = / (?:rua|r|av|avenida|travessa|tv|alameda|estrada)(?: (?:da|de|do|das|dos))?$/;
+
+/** O bairro lido só aparece na conversa como nome de rua ("Rua Santa Fé")? Então não é o bairro (issue #587). */
+export function bairroSoComoNomeDeRua(bairro: string | null | undefined, textos: string[]): boolean {
+  const b = normalizarTexto(bairro ?? "");
+  if (b.length < 3) return false;
+  let vezes = 0;
+  for (const t of textos) {
+    const partes = ` ${normalizarTexto(t)} `.split(` ${b} `);
+    for (const antes of partes.slice(0, -1)) {
+      vezes++;
+      if (!RE_ANTES_DO_NOME_DA_RUA.test(` ${antes.trim()}`)) return false;
+    }
+  }
+  return vezes > 0;
 }
 
 // ---------------------------------------------------------------------------

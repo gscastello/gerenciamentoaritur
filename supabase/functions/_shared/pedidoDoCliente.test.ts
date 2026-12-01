@@ -779,3 +779,19 @@ Deno.test("simulação 29/11: ponto confirmado com 'sim' ('Você se refere ao Re
     null,
   );
 });
+
+Deno.test("#587: nome de rua não é bairro", async () => {
+  const { bairroSoComoNomeDeRua, conferenciaFinal } = await import("./pedidoDoCliente.ts");
+  const pino = "[localização: Residencial Teste, R. Santa Fé, 100, São Luís, MA, BR — https://maps.google.com/?q=-2.5,-44.2]";
+  assertEquals(bairroSoComoNomeDeRua("Santa Fé", [pino, "Isso mesmo"]), true);
+  assertEquals(bairroSoComoNomeDeRua("Santa Fé", ["Rua da Santa Fé, casa 2"]), true);
+  // escrito como bairro em algum lugar: vale
+  assertEquals(bairroSoComoNomeDeRua("Santa Fé", [pino, "fico no bairro Santa Fé"]), false);
+  assertEquals(bairroSoComoNomeDeRua("Santa Fé", ["Santa Fé, rua 2"]), false);
+  // não escrito, ou vazio: não é esta regra
+  assertEquals(bairroSoComoNomeDeRua("Cohatrac", [pino]), false);
+  assertEquals(bairroSoComoNomeDeRua(null, [pino]), false);
+  const msgs = [{ texto: pino, em: "2026-12-01T10:00:00Z" }];
+  const aviso = conferenciaFinal({ trip_date: "2026-12-02", direction: "ida", pickup_neighborhood: "Santa Fé" }, msgs, { hoje: "2026-12-01", pedidosLidos: 1 });
+  assertEquals(aviso.some((a) => a.startsWith("o cliente escreveu o bairro")), true);
+});
