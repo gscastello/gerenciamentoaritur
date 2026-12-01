@@ -8,7 +8,8 @@ self.addEventListener("push", (event) => {
     d = { body: event.data ? event.data.text() : "" };
   }
   event.waitUntil(
-    self.registration.showNotification(d.title || "AriTur", {
+    // título vazio de propósito (#578): o celular já mostra o nome do app; o texto quebra linha
+    self.registration.showNotification(d.title ?? "AriTur", {
       body: d.body || "",
       tag: d.tag,
       icon: "/icons/icon-192.png",
