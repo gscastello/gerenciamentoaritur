@@ -9,6 +9,8 @@ import {
   precoRevisado,
   type ReservaRevisada,
   reservasParaOPrompt,
+  podeTriar,
+  triagemLimpa,
   valorNaProva,
 } from "./revisaoPura.ts";
 
@@ -616,6 +618,23 @@ Deno.test("#548 reserva do bot indevida com prova literal vai para a faixa verme
   assertEquals(observacaoDeReservaIndevida(obs, [{ ...base, criada_pelo_bot: false }], conversaI), false);
   assertEquals(observacaoDeReservaIndevida('Pedido sem reserva: "só queria saber o horário"', [base], conversaI), false);
   assertEquals(observacaoDeReservaIndevida(null, [base], conversaI), false);
+});
+
+Deno.test("triagem do revisor só fecha sem achado, cancelamento nem pendência (#566)", () => {
+  assert(triagemLimpa({ achados: [], cancelamentos: [], equipe_precisa_agir: false }));
+  assert(triagemLimpa({}));
+  assert(!triagemLimpa(null));
+  assert(!triagemLimpa({ achados: [], equipe_precisa_agir: true }));
+  assert(!triagemLimpa({ cancelamentos: [{ reserva_id: "r1", evidencia: "não vou mais" }] }));
+});
+
+Deno.test("desistência ou Atualizado da equipe pulam a triagem barata (#566)", () => {
+  const fala = (texto: string, quem: "cliente" | "equipe" = "cliente") => ({ em: "2026-11-30T10:00:00Z", texto, quem });
+  assert(podeTriar([fala("bom dia, amanhã cedo tô lá")], false));
+  assert(!podeTriar([fala("bom dia")], true));
+  assert(!podeTriar([fala("não vou mais, pode cancelar")], false));
+  assert(!podeTriar([fala("pode despachar minha passagem")], false));
+  assert(podeTriar([fala("o cliente desistiu?", "equipe")], false));
 });
 
 Deno.test("#579: cadastro sem nome — o nome que o cliente escreveu é gravado sozinho", async () => {

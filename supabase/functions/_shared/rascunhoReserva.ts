@@ -12,6 +12,7 @@
 // → bairro); vaga validada pelo banco. Se faltar algo, o rascunho fica na lista
 // com o motivo. Melhor esforço: erro aqui nunca derruba o atendimento.
 
+import { registrarCustoDaIa } from "./custoDaIa.ts";
 import { acharPonto, lugaresNasCidades, valorDoPedido } from "./agenteFerramentas.ts";
 import { avisoDoBairro, resolverBairro } from "./bairroResolver.ts";
 import {
@@ -274,6 +275,7 @@ async function lerPedidos(
   const corpo = await res.json();
   if (corpo.stop_reason === "max_tokens") throw new Error("Leitura do pedido cortada (max_tokens).");
   const uso = corpo.usage;
+  await registrarCustoDaIa("agendado", modelo, uso);
   const bloco = (corpo.content ?? []).find((b: Bloco) => b.type === "tool_use" && b.name === FERRAMENTA_PEDIDOS.name);
   const pedidos = Array.isArray(bloco?.input?.pedidos) ? (bloco.input.pedidos as PedidoExtraido[]) : [];
   // até 4: ida e volta de duas pessoas (cortar em 2 perdia passageiro)
