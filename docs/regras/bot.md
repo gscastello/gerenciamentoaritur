@@ -68,9 +68,17 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   passageiros e só afirma ter mexido numa reserva se a ferramenta deu certo. Encomenda/frete,
   reclamação, reembolso, negociação de preço, mais de 10 passagens e trajeto que ele não resolve
   vão para a equipe (`chamar_atendente`); encomenda **nunca** recebe valor. Depois que a equipe
-  responde, o bot fica **10 min em silêncio**. `settings.bot_engine = 'roteiro'` volta ao motor
+  responde, o bot fica **2 min em silêncio** (dono, 30/11: 10 min era muito). `settings.bot_engine = 'roteiro'` volta ao motor
   antigo. O bot **nunca** cadastra cliente com o nome do perfil do WhatsApp (costuma ser apelido):
   pergunta o nome.
+- **Jeito do atendente** (dono, 30/11 — issue #560): frases curtas, direto, **sem emoji**; na primeira resposta se
+  apresenta como **atendente da AriTur** (clientes confundem com o Ari); se perguntarem diretamente se é robô, não mente.
+  Resumo antes de gravar só com os dados da reserva e "Posso confirmar?"; depois de gravar, só "reservado", sem repetir
+  os dados. **Não fala de forma de pagamento** (quase todos pagam ao cobrador); chave Pix só se o cliente pedir. Embarque
+  é janela, nunca hora exata: Pirapemas "a partir das 12h" (até ~13h), Cantanhede 13h–14h. O que ele não resolve vai
+  para a equipe; o chamado abre a pendência "Cliente pediu atendente", que fica na **faixa vermelha do topo do app**,
+  em primeiro, até ser resolvida. Com **5 vagas ou menos**, cada nova reserva avisa no sino quantas restam
+  (`database/144`).
 - **Cliente recorrente / endereço de costume** (issue #228, `WHATSAPP.md §6d`): por cliente e sentido, fixado pela
   equipe (Passageiros) ou o mais frequente no histórico (`rpc_endereco_de_costume`, regra única no banco). No app dá
   *Agendar Ida/Volta* com a nova reserva já preenchida; no bot é a ferramenta `endereco_de_costume`, que propõe o

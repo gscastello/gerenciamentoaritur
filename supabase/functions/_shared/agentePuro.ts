@@ -74,7 +74,7 @@ export function existeTextoNovoDoCliente(brutas: MensagemBruta[], idAtual: numbe
 
 export const FUSO = "America/Fortaleza";
 export const MAX_PASSAGENS_POR_PEDIDO = 10;
-export const SILENCIO_APOS_EQUIPE_MIN = 10;
+export const SILENCIO_APOS_EQUIPE_MIN = 2; // dono, 30/11: 10 min era muito
 
 const ROTULO: Record<MensagemDaConversa["quem"], string> = {
   cliente: "CLIENTE",
@@ -149,7 +149,7 @@ export function formatarHistorico(mensagens: MensagemDaConversa[], max = 40, max
     .join("\n");
 }
 
-/** A equipe respondeu há pouco? Então o bot não atropela (silêncio de 10 min). */
+/** A equipe respondeu há pouco? Então o bot não atropela (silêncio de 2 min). */
 export function equipeRespondeuRecentemente(
   mensagens: MensagemDaConversa[],
   agora: Date,

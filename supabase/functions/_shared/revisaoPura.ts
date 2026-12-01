@@ -12,7 +12,7 @@
 
 import { normalizarTexto, TAG_FINAL } from "./grafia.ts";
 import { lugaresContraOSentido, REGRA_DO_LUGAR } from "./ladoDaRota.ts";
-import { ehMarcaDeAgendado, ehMarcaDeCorrecao, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
+import { ehMarcaDeAgendado, ehMarcaDeCorrecao, nomePareceEndereco, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
 
 /** Uma fala da conversa (cliente ou equipe) com a hora em que foi escrita. */
 export type FalaDaRevisao = { em: string; texto: string; quem?: "cliente" | "equipe" };
@@ -195,6 +195,28 @@ export function achadosValidos(bruto: unknown): Achado[] {
 
 const semAcento = (t: string) => t.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 /** Alguma palavra do valor (4 letras ou mais) está na prova escrita? */
+/**
+ * Cadastro sem nome e o cliente escreveu o nome (o bot pede na confirmação, issue #579): grava sozinho,
+ * com a frase do CLIENTE como prova (nunca o perfil do WhatsApp). Só UM nome de pessoa (1 a 4 palavras,
+ * sem "e"/vírgula: "nomes do casal" fica com a equipe), com todas as palavras numa mesma fala do cliente.
+ * Devolve o nome e os achados de nome que ele resolve; null = segue como pendência.
+ */
+export function nomeParaOCadastro(
+  achados: Achado[],
+  ctx: { nomeAtual: string | null | undefined; falas: FalaDaRevisao[] },
+): { nome: string; resolvidos: Achado[] } | null {
+  if (String(ctx.nomeAtual ?? "").trim()) return null;
+  const deNome = achados.filter((a) => a.campo === "nome" && (a.certeza === "alta" || a.certeza === "media") && a.valor_correto);
+  const nomes = [...new Set(deNome.map((a) => String(a.valor_correto).trim().replace(/\s+/g, " ")))];
+  if (nomes.length !== 1) return null;
+  const nome = nomes[0];
+  const palavras = normalizarTexto(nome).split(" ").filter(Boolean);
+  if (!/^[\p{L}' ]+$/u.test(nome) || palavras.length > 4 || palavras.includes("e") || nomePareceEndereco(nome)) return null;
+  const doCliente = ctx.falas.filter((f) => f.quem === "cliente").map((f) => ` ${normalizarTexto(f.texto)} `);
+  if (!doCliente.some((t) => palavras.every((p) => t.includes(` ${p} `)))) return null;
+  return { nome, resolvidos: deNome };
+}
+
 export function valorNaProva(valor: string | null | undefined, evidencia: string | null | undefined): boolean {
   const prova = ` ${semAcento(String(evidencia ?? "")).replace(/[^a-z0-9 ]+/g, " ")} `;
   return semAcento(String(valor ?? ""))
