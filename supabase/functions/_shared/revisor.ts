@@ -670,8 +670,8 @@ export async function revisarPelaMarca(entrada: { telefone: string; chatwootConv
 }
 
 /**
- * Mais passagens na reserva que outro telefone marcou (issue #603): contato dela + "mais N na reserva
- * dela" + a marca da equipe. `true` = tratado aqui (somou ou abriu pendência): não lançar outra reserva.
+ * Mais passagens na reserva que outro telefone marcou (issue #603): o bot age sozinho, pela fala do
+ * cliente (somaPura). `true` = tratado aqui (somou ou abriu pendência): não lançar outra reserva.
  * Nada é mandado a quem pediu: os dados da reserva são de outra pessoa.
  */
 export async function somarNaReservaDeOutro(entrada: { telefone: string; chatwootConversationId: number }): Promise<boolean> {
@@ -680,14 +680,23 @@ export async function somarNaReservaDeOutro(entrada: { telefone: string; chatwoo
     const conversa = await conversaDoCliente(entrada.telefone);
     pedido = somaNaReservaDeOutro(conversa.falas);
     if (!pedido) return false;
+    const oQue = pedido.somar ? `mais ${pedido.somar}` : `${pedido.total} no total`;
     const pendencia = async (detalhe: string) => {
+      // roda a cada mensagem do cliente: uma pendência por conversa
+      const { data: aberta } = await supabaseAdmin
+        .from("support_tickets")
+        .select("id")
+        .eq("status", "aberta")
+        .eq("meta->>soma_conversa", String(entrada.chatwootConversationId))
+        .limit(1);
+      if (aberta?.length) return true;
       await supabaseAdmin.rpc("rpc_open_support_ticket", {
         p_subject: "Somar passagem em outra reserva",
-        p_detail: `${detalhe} Pediram mais ${pedido?.somar} na reserva do telefone ${pedido?.telefone}.`,
+        p_detail: `${detalhe} Pediram ${oQue} na reserva do telefone ${pedido?.telefone}.`,
         p_phone: entrada.telefone,
         p_customer_id: null,
         p_source: "whatsapp",
-        p_meta: { chatwoot_conversation_id: entrada.chatwootConversationId },
+        p_meta: { chatwoot_conversation_id: entrada.chatwootConversationId, soma_conversa: entrada.chatwootConversationId },
       });
       return true;
     };
@@ -701,6 +710,8 @@ export async function somarNaReservaDeOutro(entrada: { telefone: string; chatwoo
     const r = reservas[0];
     // a marca repetida não soma de novo
     if (r._bruta.extra_data?.soma_de_outro === pedido.contatoEm) return true;
+    const nova = pedido.somar ? r.quantidade + pedido.somar : Number(pedido.total);
+    if (nova <= r.quantidade) return true;
     const mexida = (await mexidaPelaEquipe([r.id], botId))[r.id];
     if (mexida && Date.parse(mexida) > Date.parse(pedido.contatoEm)) {
       return await pendencia(`A reserva já foi mexida pela equipe (está com ${r.quantidade}): confira.`);
@@ -708,7 +719,7 @@ export async function somarNaReservaDeOutro(entrada: { telefone: string; chatwoo
     const { data, error } = await supabaseAdmin.rpc("rpc_edit_reservation", {
       p_reservation_id: r.id,
       p_details: null,
-      p_quantity: r.quantidade + pedido.somar,
+      p_quantity: nova,
       p_contact: null,
       p_move: null,
       p_paid: null,
@@ -718,11 +729,11 @@ export async function somarNaReservaDeOutro(entrada: { telefone: string; chatwoo
       p_actor: botId,
     });
     if (error || data?.success === false) return await pendencia(`Não consegui somar: ${String(error?.message ?? data?.message).slice(0, 120)}.`);
-    const resumo = `${r.direcao === "ida" ? "Ida" : "Volta"} ${r.data.split("-").reverse().slice(0, 2).join("/")}: quantidade ${r.quantidade} → ${r.quantidade + pedido.somar} (reserva do telefone ${pedido.telefone})`;
+    const resumo = `${r.direcao === "ida" ? "Ida" : "Volta"} ${r.data.split("-").reverse().slice(0, 2).join("/")}: quantidade ${r.quantidade} → ${nova} (reserva do telefone ${pedido.telefone})`;
     await chatwootClient
       .postMessage(entrada.chatwootConversationId, `🤖 Bot alterou: ${resumo}`, { private: true })
       .catch((err) => evento("bot_aviso", { aviso: "nota_do_bot", erro: String(err).slice(0, 200) }));
-    evento("revisor_somou_em_outra", { reserva: r.id, somou: pedido.somar });
+    evento("revisor_somou_em_outra", { reserva: r.id, de: r.quantidade, para: nova });
     return true;
   } catch (err) {
     evento("bot_erro", { etapa: "somar_em_outra", erro: String(err).slice(0, 300) });
