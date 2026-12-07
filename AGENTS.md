@@ -257,6 +257,15 @@ Detalhe em `docs/regras/dados.md` — leia inteiro antes de mexer em reserva, li
 
 ## 8. Flexibilidade IA ⇄ humano
 
+**Meta de todo o projeto (dono, 07/12): o bot é o atendente, não um secretário.** Toda mudança de atendimento, agendamento,
+bot e automações é feita para ele atender e agir **sozinho**:
+
+- Regra nova dispara pelo que o **cliente** disse. Nunca depende de "Agendado ☑️", "Atualizado ☑️" ou de alguém da equipe: as
+  marcas são só do período de aperfeiçoamento.
+- Faltou dado ou há dúvida: o caminho é o bot **perguntar ao cliente**. Pendência para a equipe é a exceção, não o padrão.
+- Antes de dar por pronto, responda: "isso funciona sem ninguém da equipe na conversa?". Se não, diga ao dono o que falta.
+- As travas abaixo continuam. Ligar o bot respondendo aos passageiros ou mandar mensagem nova ainda depende do dono.
+
 Detalhe em `docs/regras/bot.md` — **leia inteiro antes de mexer** em `supabase/functions/`, no leitor do Agendado, no
 revisor, na sentinela, nos avisos, no assistente ou em regra de agendamento. Operação do Chatwoot em `WHATSAPP.md`. Regra
 de operação combinada com o dono entra em `docs/regras/bot.md` e em `CONHECIMENTO_DA_OPERACAO`.
