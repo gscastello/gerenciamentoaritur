@@ -19,6 +19,9 @@ import {
   cancelamentosValidos,
   type Correcao,
   decidirCancelamentos,
+  desistenciasConfirmadas,
+  FERRAMENTA_DA_CONFIRMACAO,
+  INSTRUCOES_DA_CONFIRMACAO,
   decidirRevisao,
   duplicadasDaRevisao,
   camposMudadosPelaEquipe,
@@ -156,9 +159,10 @@ async function viagensPassadas(customerId: string, hoje: string): Promise<string
 }
 
 async function chamarRevisor(
-  system: ReturnType<typeof sistemaComCache>,
+  system: ReturnType<typeof sistemaComCache> | string,
   conteudo: string,
   modelo = MODELO,
+  ferramenta: { name: string } = FERRAMENTA_DA_REVISAO,
 ): Promise<{ entrada: Linha | null; custo: number }> {
   const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
   if (!apiKey) throw new Error("Falta ANTHROPIC_API_KEY nos secrets da função.");
@@ -169,7 +173,7 @@ async function chamarRevisor(
       model: modelo,
       max_tokens: 3000,
       system,
-      tools: [FERRAMENTA_DA_REVISAO],
+      tools: [ferramenta],
       // os modelos 5.5 maiores não aceitam ferramenta forçada: a instrução pede a ferramenta
       tool_choice: { type: "auto" },
       messages: [{ role: "user", content: conteudo }],
@@ -178,7 +182,7 @@ async function chamarRevisor(
   });
   if (!res.ok) throw new Error(`revisor: ${res.status} ${(await res.text()).slice(0, 200)}`);
   const corpo = await res.json();
-  const bloco = (corpo.content ?? []).find((b: Linha) => b.type === "tool_use" && b.name === FERRAMENTA_DA_REVISAO.name);
+  const bloco = (corpo.content ?? []).find((b: Linha) => b.type === "tool_use" && b.name === ferramenta.name);
   return { entrada: bloco?.input ?? null, custo: custoUsd(modelo, corpo.usage) };
 }
 
@@ -505,7 +509,24 @@ export async function revisarCliente(
       // 2a) desistência do cliente: cancela sozinho só com todas as travas (issue #490)
       const pedidosDeCancelar = cancelamentosValidos(r.entrada?.cancelamentos);
       const idsDeCancelar = pedidosDeCancelar.map((c) => c.reserva_id).filter((id) => ativas.some((x) => x.id === id));
+      let confirmadas: string[] = [];
+      if (pedidosDeCancelar.some((c) => c.certeza !== "baixa")) {
+        const apontadas = pedidosDeCancelar.map((c) => `- ${c.reserva_id}: "${c.evidencia}"`).join("\n");
+        // falhou a segunda leitura: segue só com a lista de frases (vira pendência, nunca cancela a mais)
+        const segunda = await chamarRevisor(
+          INSTRUCOES_DA_CONFIRMACAO,
+          `${conteudo}\n\nDESISTÊNCIAS APONTADAS (confira):\n${apontadas}`,
+          MODELO,
+          FERRAMENTA_DA_CONFIRMACAO,
+        ).catch((err) => {
+          evento("bot_aviso", { aviso: "confirmacao_de_desistencia", erro: String(err).slice(0, 200) });
+          return null;
+        });
+        custo += segunda?.custo ?? 0;
+        confirmadas = desistenciasConfirmadas(segunda?.entrada ?? null);
+      }
       const desistencias = decidirCancelamentos(pedidosDeCancelar, {
+        confirmadas,
         reservas: ativas,
         conversa: conversa.prova,
         falas: conversa.falas,
