@@ -87,6 +87,7 @@ import {
   deveLerDeNovoNoFim,
   codigoDaRecusa,
   enderecoSemMarcaDeBairro,
+  palavrasInventadas,
   notasSemReservaSemEndereco,
   sentidoPeloLugarDoEmbarque,
   idaPeloEmbarqueEmSaoLuis,
@@ -96,12 +97,13 @@ import {
   A_CONFIRMAR,
   nomePareceEndereco,
 } from "./rascunhoPuro.ts";
-import { horarioDoEmbarque, mensagemDeConfirmacao, type ReservaParaConfirmar } from "./confirmacaoAoCliente.ts";
+import { enderecoTrocado, horarioDoEmbarque, mensagemDeConfirmacao, type ReservaParaConfirmar } from "./confirmacaoAoCliente.ts";
 import { aplicarDadosDaMarca, dadosDaMarca } from "./marcaDaEquipe.ts";
 import {
   conferenciaFinal,
   conferirPeloCliente,
   datasEscritas,
+  datasFirmesEscritas,
   desembarqueEraEmbarque,
   semSugestoesRecusadas,
   sugestoesRecusadas,
@@ -126,6 +128,7 @@ import {
   falasDoDia,
   semPedidosPassados,
   cidadeNaRespostaDoEndereco,
+  embarqueForaDaResposta,
   diasSoPerguntados,
   passagemSemProvaDeEncomenda,
   umPassageiroSo,
@@ -904,6 +907,9 @@ async function lerEGravar(
       horaAgora,
       // o cliente escreveu o dia de hoje: não vira amanhã calado (issue #307)
       hojeDito: datasEscritas(mensagensDoCliente).includes(hoje),
+      // outro dia no lugar do "hoje" só se a equipe o escreveu ou o cliente o disse pelo nome (issue #581)
+      diasDaEquipe: [...datasDaEquipe, ...confirmadas, ...datasFirmesEscritas(mensagensDoCliente)],
+      diasLidos: pedidos.map((x) => x.data).filter(Boolean) as string[],
       // "passagem para hoje" sem sentido depois que a viagem saiu = a outra de hoje (issue #387)
       sentidoDito: sentidoEscrito(textosDoCliente),
       costume,
@@ -949,6 +955,18 @@ async function lerEGravar(
         .slice(0, 300);
       r.pickup_neighborhood = parecido.bairro.neighborhood;
     }
+    // o leitor não achou bairro da tabela, mas o cliente escreveu um com erro ("alonco. Costa" = Alonso
+    // Costa): vale o escrito pelo cliente, com aviso (issue #568)
+    if (r.route_point_code === "busca" && !bairroDaTabela(r.pickup_neighborhood, ctx.bairrosTabela) && r.client_excerpt) {
+      const doCliente = bairroDaTabela(r.client_excerpt, ctx.bairrosTabela) ?? bairroParecido(r.client_excerpt, ctx.bairrosTabela)?.bairro ?? null;
+      if (doCliente) {
+        r.notes = [r.notes, `Bairro pelo que o cliente escreveu: ${doCliente.neighborhood}${r.pickup_neighborhood ? ` (não ${r.pickup_neighborhood})` : ""}. Confira.`]
+          .filter(Boolean)
+          .join(" ")
+          .slice(0, 300);
+        r.pickup_neighborhood = doCliente.neighborhood;
+      }
+    }
     // o endereço do cliente cita outro bairro da tabela que o leitor não usou: vale o escrito (issue #297)
     if (r.route_point_code === "busca") {
       const escrito = bairroEscritoNoEndereco(r.pickup_neighborhood, r.pickup_detail, r.client_excerpt, ctx.bairrosTabela);
@@ -980,6 +998,23 @@ async function lerEGravar(
       r.pickup_neighborhood = null;
       if (!r.pickup_detail && !v.aConfirmar.includes("endereco")) v.aConfirmar.push("endereco");
     }
+    // endereço com palavra que ninguém escreveu ("alonco. Costa" lido como "alongo Costa"): o endereço
+    // volta às palavras do cliente e o bairro fora da tabela, tirado dessa leitura, sai (issue #568)
+    if (r.route_point_code === "busca" && r.pickup_detail) {
+      const conhecidas = ctx.bairrosTabela.map((b) => b.neighborhood);
+      const inventadas = palavrasInventadas(r.pickup_detail, textosDaConversa, conhecidas);
+      if (inventadas.length) {
+        evento("bot_endereco_inventado", { conversa: entrada.chatwootConversationId, palavras: inventadas });
+        const literal = r.client_excerpt && !palavrasInventadas(r.client_excerpt, textosDaConversa, conhecidas).length ? r.client_excerpt : null;
+        if (literal) r.pickup_detail = literal;
+        const tirado = r.pickup_neighborhood && !bairroDaTabela(r.pickup_neighborhood, ctx.bairrosTabela) ? r.pickup_neighborhood : null;
+        if (tirado) r.pickup_neighborhood = null;
+        r.notes = [r.notes, `Endereço lido com "${inventadas.join(", ")}", que o cliente não escreveu: ficou como ele escreveu${tirado ? `; bairro ${tirado} não confirmado` : ""}. Confira.`]
+          .filter(Boolean)
+          .join(" ")
+          .slice(0, 300);
+      }
+    }
     // busca em casa com condomínio/residencial fora da tabela: descobre o bairro (issue #270)
     if (r.route_point_code === "busca" && !bairroDaTabela(r.pickup_neighborhood, ctx.bairrosTabela)) {
       const original = [r.pickup_neighborhood, r.pickup_detail].filter(Boolean).join(", ");
@@ -1006,6 +1041,10 @@ async function lerEGravar(
         const i = v.aConfirmar.indexOf("endereco");
         if (i >= 0) v.aConfirmar.splice(i, 1);
         evento("bot_busca_na_br", { conversa: entrada.chatwootConversationId, local });
+        // o cliente pediu "buscar em casa" ali (ex.: Vila Itamar): a equipe vê se dá para buscar (dono, 30/11 — issue #568)
+        if (pontoEscrito(falasDoDia(mensagensDoCliente, r.trip_date).map((m) => m.texto), ["busca"]) === "busca") {
+          pendencia = { motivo: `o cliente pediu busca em casa em ${local}, que é embarque na BR: veja se dá para buscar`, codigo: "busca_na_br" };
+        }
       }
     }
     // "vou esperar em frente ao Pátio Norte": lugar da cidade é busca pelo bairro, não Outros (issue #419)
@@ -1185,6 +1224,9 @@ async function lerEGravar(
       origem: origemUnica,
       sentidoDaEquipe: dadosMarca.direcao ?? null,
     });
+    // o embarque tem de ter algo do que o cliente respondeu a "qual o endereço pra lhe buscar" (issue #585)
+    const foraDaResposta = pedidos.length === 1 && r.type !== "encomenda" ? embarqueForaDaResposta(r, falasDoPedido) : null;
+    if (foraDaResposta) naoBate.push(foraDaResposta);
     if (naoBate.length) {
       evento("bot_conferencia_final", { conversa: entrada.chatwootConversationId, agendado: opcoes.confirmadoPelaEquipe, nao_bate: naoBate.length });
       r.notes = [r.notes, `Não bate com o cliente: ${naoBate.join("; ")}.`].filter(Boolean).join(" ").slice(0, 300);
@@ -1895,6 +1937,7 @@ export async function atualizarReservasAConfirmar(entrada: Omit<Entrada, "mensag
     const ctx = await contexto();
     const { data: bot } = await supabaseAdmin.from("users").select("id").eq("name", "Bot WhatsApp").maybeSingle();
     const feitas: string[] = [];
+    let trocouEndereco = false;
     for (const a of atualizacoes) {
       const r = abertas[Number(a.reserva) - 1];
       if (!r) continue;
@@ -1951,9 +1994,35 @@ export async function atualizarReservasAConfirmar(entrada: Omit<Entrada, "mensag
         evento("bot_aviso", { aviso: "reserva_nao_completada", conversa, erro: erroEdicao.message.slice(0, 200) });
         continue;
       }
+      trocouEndereco ||= enderecoTrocado(
+        { bairro: r.pickup_neighborhood, embarque: r.pickup_detail },
+        { bairro: plano.pickupNeighborhood, embarque: plano.pickupDetail },
+      );
       feitas.push(plano.novaData ? "dia" : plano.recalcularValor ? "endereco" : "confirmacao");
     }
-    if (feitas.length) evento("bot_reserva_completada", { conversa, feitas });
+    if (!feitas.length) return;
+    evento("bot_reserva_completada", { conversa, feitas });
+    // toda mudança do bot é avisada ao cliente (dono, 07/12)
+    const { data: novas } = await supabaseAdmin
+      .from("reservations")
+      .select("type, quantity, pickup_detail, pickup_neighborhood, dropoff_location, extra_data, route_points(code, name), trips!inner(trip_date, direction)")
+      .in("id", abertas.map((r) => r.id));
+    const lista2: ReservaParaConfirmar[] = ((novas ?? []) as Bloco[]).map((r) => ({
+      tipo: r.type === "encomenda" ? "encomenda" : "passagem",
+      direcao: r.trips.direction,
+      data: r.trips.trip_date,
+      pontoCodigo: r.route_points?.code ?? null,
+      pontoNome: r.route_points?.name ?? null,
+      bairro: r.pickup_neighborhood,
+      detalhe: r.pickup_detail,
+      desembarque: r.dropoff_location,
+      quantidade: r.quantity ?? 1,
+      aConfirmar: pendenciasAtuais(r.extra_data?.a_confirmar, r.pickup_detail),
+    }));
+    const texto = mensagemDeConfirmacao(lista2, { hoje, nome: null, atualizacao: true });
+    const { data: cfg } = await supabaseAdmin.from("settings").select("value").eq("key", "agendado_confirmacao").maybeSingle();
+    // completou o endereço ou só o valor: sem mensagem (dono, 07/12)
+    if ((feitas.includes("dia") || trocouEndereco) && texto && cfg?.value?.ativo !== false) await chatwootClient.postMessage(conversa, texto);
   } catch (err) {
     evento("bot_aviso", { aviso: "reserva_a_confirmar_falhou", conversa, erro: String(err).slice(0, 200) });
   }

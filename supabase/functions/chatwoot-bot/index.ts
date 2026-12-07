@@ -60,7 +60,7 @@ import { assinaturaChatwootValida } from "../_shared/chatwootSignature.ts";
 import { handleIncomingMessage } from "../_shared/conversationEngine.ts";
 import { registrarObservacao } from "../_shared/observacoes.ts";
 import { MENSAGEM_ILEGIVEL, ehMarcaDeAgendado, ehMarcaDeCorrecao, textoEditado } from "../_shared/rascunhoPuro.ts";
-import { revisarPelaMarca } from "../_shared/revisor.ts";
+import { revisarPelaMarca, somarNaReservaDeOutro } from "../_shared/revisor.ts";
 import {
   atualizarReservasAConfirmar,
   lancarPeloAgendado,
@@ -283,7 +283,9 @@ async function processar(body: any, opcoes: { transcricao?: boolean } = {}) {
     atividade.texto &&
     atividade.mensagemId &&
     conversaEspelhada &&
-    ehMarcaDeAgendado(atividade.texto)
+    ehMarcaDeAgendado(atividade.texto) &&
+    // pedido que é da reserva de outro telefone não vira reserva nova (issue #603)
+    !(await somarNaReservaDeOutro({ telefone: atividade.telefone, chatwootConversationId: atividade.chatwootConversationId }))
   ) {
     // em qualquer modo, inclusive no sombra: a marca da equipe é a confirmação (dono, 10/11)
     await lancarPeloAgendado({
@@ -301,7 +303,8 @@ async function processar(body: any, opcoes: { transcricao?: boolean } = {}) {
     atividade.texto &&
     atividade.mensagemId &&
     conversaEspelhada &&
-    ehMarcaDeCorrecao(atividade.texto)
+    ehMarcaDeCorrecao(atividade.texto) &&
+    !(await somarNaReservaDeOutro({ telefone: atividade.telefone, chatwootConversationId: atividade.chatwootConversationId }))
   ) {
     const r = await revisarPelaMarca({ telefone: atividade.telefone, chatwootConversationId: atividade.chatwootConversationId });
     if (r.semReserva) {
@@ -326,6 +329,11 @@ async function processar(body: any, opcoes: { transcricao?: boolean } = {}) {
       return false;
     });
     if (tratada) return;
+  }
+
+  // pediu mais passagens na reserva que outro telefone marcou: o bot altera sozinho (issue #603)
+  if (atividade?.autor === "cliente" && atividade.texto && conversaEspelhada) {
+    await somarNaReservaDeOutro({ telefone: atividade.telefone, chatwootConversationId: atividade.chatwootConversationId });
   }
 
   // o cliente completou depois do Agendado ☑️ (dia, quantidade…) e ele não tinha lançado: tenta de novo (issue #286)

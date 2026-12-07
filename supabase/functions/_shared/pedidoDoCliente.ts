@@ -624,6 +624,53 @@ export function cidadeNaRespostaDoEndereco(falas: { quem: string; texto: string 
   return cidade;
 }
 
+// palavras que não identificam o lugar ("rua", "perto", "casa"…): não contam para comparar endereços (issue #585)
+const PALAVRAS_COMUNS_DO_ENDERECO = new Set([
+  "rua", "casa", "perto", "proximo", "proxima", "frente", "bairro", "numero", "travessa", "avenida", "aqui", "para",
+  "onde", "minha", "buscar", "mesmo", "isso", "localizacao", "enviada", "embarque", "quero", "amanha", "hoje", "lado",
+  "depois", "antes", "esquina", "favor", "obrigado", "obrigada", "certo", "pode", "seria", "fica", "estou", "esperar",
+  "audio", "tarde", "noite", "manha", "bom", "boa", "dia", "pois", "entao", "senhor", "senhora", "valor", "passagem",
+  "passagens", "vaga", "vagas", "horas", "horario", "querer", "qual", "passa", "quanto", "endereco", "confirmar",
+]);
+
+function palavrasDoLugar(texto: string): string[] {
+  return normalizarTexto(texto.replace(/https?:\/\/\S+/g, " "))
+    .split(" ")
+    .filter((p) => p.length >= 4 && !/^\d+$/.test(p) && !PALAVRAS_COMUNS_DO_ENDERECO.has(p));
+}
+
+/** Tudo o que o cliente escreveu depois da ÚLTIMA pergunta da equipe sobre onde buscar (issue #585). */
+export function respostaDoEndereco(falas: { quem: string; texto: string }[]): string | null {
+  let resposta: string[] | null = null;
+  for (const f of falas) {
+    if (f.quem === "equipe" && RE_ONDE_BUSCAR.test(` ${normalizarTexto(f.texto)} `)) resposta = [];
+    else if (f.quem === "cliente" && resposta) resposta.push(f.texto);
+  }
+  return resposta?.length ? resposta.join(" | ") : null;
+}
+
+// a resposta descreve um lugar: rua, número, casa, perto de…, condomínio, vila…
+const RE_CARA_DE_ENDERECO =
+  / (?:rua|r|av|avenida|travessa|tv|alameda|estrada|rodovia|bairro|casa|perto|proximo|proxima|frente|lado|esquina|condominio|residencial|conjunto|vila|povoado|bloco|apto|ap|numero|n|\d+\w?) /;
+
+/**
+ * A equipe perguntou onde buscar, o cliente respondeu, e a leitura pôs no embarque um lugar sem NENHUMA palavra
+ * dessa resposta (issue #585: o embarque saiu de uma mensagem do pedido anterior). Devolve o aviso de "não bate"
+ * (o bot pergunta o embarque ao cliente; no Agendado, pendência) ou null. Erro de escrita é tolerado.
+ */
+export function embarqueForaDaResposta(
+  lido: { pickup_detail?: string | null; pickup_neighborhood?: string | null },
+  falas: { quem: string; texto: string }[],
+): string | null {
+  const resposta = respostaDoEndereco(falas);
+  if (!resposta || !RE_CARA_DE_ENDERECO.test(` ${normalizarTexto(resposta.replace(/https?:\/\/\S+|\[[^\]]*sem transcri[^\]]*\]/g, " "))} `)) return null;
+  const daResposta = palavrasDoLugar(resposta);
+  const lidas = normalizarTexto(`${lido.pickup_detail ?? ""} ${lido.pickup_neighborhood ?? ""}`).split(" ").filter(Boolean);
+  if (!daResposta.length || !lidas.length) return null;
+  if (daResposta.some((p) => lidas.some((l) => l === p || (l.length >= 4 && palavraParecida(l, p))))) return null;
+  return `o cliente escreveu o embarque "${resposta.slice(0, 80)}" e a reserva ficou com "${String(lido.pickup_detail ?? lido.pickup_neighborhood).slice(0, 80)}"`;
+}
+
 /** Cidade de embarque da Volta (o ponto): Campestre vai no ponto Pirapemas; outra cidade do caminho, no Cantanhede (#326). */
 export function pontoDaVoltaPelaOrigem(de: Parada): "pirapemas" | "cantanhede" | null {
   if (de === "pirapemas" || de === "campestre") return "pirapemas";
@@ -787,6 +834,17 @@ export function semFalaDeEncomenda(mensagens: MensagemDoCliente[]): MensagemDoCl
  * Datas que o cliente escreveu, contadas do DIA DE CADA MENSAGEM: hoje, amanhã
  * ("amnh", "amh"), depois de amanhã, dia da semana ("sexta", "sesta"), "dia 14", "14/11".
  */
+/**
+ * Os dias que o cliente escreveu por nome ou número ("segunda-feira", "dia 30"), sem "hoje"/"amanhã": num áudio
+ * transcrito, "amanhã" pode ser erro; o dia da semana dito não (issue #581: "hoje à noite eu vou cantar…
+ * segunda de manhã" é o pedido de segunda).
+ */
+export function datasFirmesEscritas(mensagens: MensagemDoCliente[]): string[] {
+  return datasEscritas(
+    mensagens.map((m) => ({ ...m, texto: m.texto.replace(/(?:depois de )?(?:hoje|amanh[aã])(?![\p{L}])/giu, " ") })),
+  );
+}
+
 export function datasEscritas(mensagens: MensagemDoCliente[]): string[] {
   const out: string[] = [];
   for (const m of mensagens) {
@@ -1119,7 +1177,14 @@ const ddmm = (d: string) => d.split("-").reverse().slice(0, 2).join("/");
  * forma clara; o que ele não escreveu não conta contra.
  */
 export function conferenciaFinal(
-  r: { type?: string | null; trip_date: string; direction: string; quantity?: number | null; route_point_code?: string | null },
+  r: {
+    type?: string | null;
+    trip_date: string;
+    direction: string;
+    quantity?: number | null;
+    route_point_code?: string | null;
+    pickup_neighborhood?: string | null;
+  },
   mensagens: MensagemDoCliente[],
   ctx: {
     hoje: string;
@@ -1172,7 +1237,28 @@ export function conferenciaFinal(
   if (r.direction === "volta" && ctx.cidadeEscrita && r.route_point_code && r.route_point_code !== ctx.cidadeEscrita) {
     naoBate.push(`o cliente escreveu ${ctx.cidadeEscrita} e a Volta ficou saindo de ${r.route_point_code}`);
   }
+  if (bairroSoComoNomeDeRua(r.pickup_neighborhood, textos)) {
+    naoBate.push(`o cliente escreveu o bairro ${r.pickup_neighborhood} só como nome de rua`);
+  }
   return naoBate;
+}
+
+// "R. Santa Fé, 100": o nome logo depois de rua/avenida/travessa é a rua, não o bairro (issue #587)
+const RE_ANTES_DO_NOME_DA_RUA = / (?:rua|r|av|avenida|travessa|tv|alameda|estrada)(?: (?:da|de|do|das|dos))?$/;
+
+/** O bairro lido só aparece na conversa como nome de rua ("Rua Santa Fé")? Então não é o bairro (issue #587). */
+export function bairroSoComoNomeDeRua(bairro: string | null | undefined, textos: string[]): boolean {
+  const b = normalizarTexto(bairro ?? "");
+  if (b.length < 3) return false;
+  let vezes = 0;
+  for (const t of textos) {
+    const partes = ` ${normalizarTexto(t)} `.split(` ${b} `);
+    for (const antes of partes.slice(0, -1)) {
+      vezes++;
+      if (!RE_ANTES_DO_NOME_DA_RUA.test(` ${antes.trim()}`)) return false;
+    }
+  }
+  return vezes > 0;
 }
 
 // ---------------------------------------------------------------------------

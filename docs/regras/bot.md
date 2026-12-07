@@ -230,7 +230,7 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   como confirmação: certeza média basta, inclusive para dia e sentido (`confirmadoPelaEquipe`). Sem reserva futura, vale
   como Agendado; nada a mudar vira pendência "Atualizado ☑️ não mudou nada".
   **Desistência do cliente** (dono, 22/11 — issue #490, `decidirCancelamentos`): em qualquer modo, o revisor cancela
-  sozinho quando o CLIENTE desmarca com todas as letras, depois da reserva, com certeza alta, e a reserva é a única que
+  sozinho quando o CLIENTE desiste, depois da reserva, com QUALQUER frase (a própria leitura diz a intenção, sem 2ª chamada), com certeza alta, e a reserva é a única que
   a frase pode querer dizer; avisa o cliente (`mensagemDeCancelamento`, mesma chave da confirmação). Pergunta, mudança de
   dia, só uma de várias passagens, encomenda, reserva paga, cliente que voltou atrás, equipe que marcou ou mexeu depois →
   pendência, nunca cancela.
@@ -482,3 +482,10 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   Liga/desliga em `settings.lembrete_viagem.ativo` (autorizado pelo dono em 14/11; ligado em 17/11, modelo `aviso_horario` aprovado na Meta).
 - **Dados na marca** (issue #420, `marcaDaEquipe.ts`): "Agendado ☑️ seg Ida Estiva 2P" — dia, sentido, quantidade,
   ponto/local, bairro e cidade da Volta escritos pela equipe na marca **vencem a leitura**. A marca sozinha continua igual.
+
+## Passagem a mais na reserva de outro telefone (#603)
+
+O bot faz sozinho, na mensagem do cliente: contato de quem marcou + o cliente dizendo que foi essa pessoa que marcou (ou "na
+reserva dela") + "mais N passagem" (soma) ou "serão N" (total). Só falas do cliente (`somaPura.ts`, sem IA), na única reserva
+futura daquele número. Zero ou várias reservas, lotação, ou reserva mexida pela equipe depois do contato → pendência. Nada é
+enviado a quem pediu. A sentinela não abre "Pedido sem reserva" nesse caso.

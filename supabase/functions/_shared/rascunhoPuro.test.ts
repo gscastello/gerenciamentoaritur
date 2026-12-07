@@ -32,6 +32,7 @@ import {
   pendenciasAtuais,
   planejarAtualizacao,
   semMarcaDoDia,
+  palavrasInventadas,
 } from "./rascunhoPuro.ts";
 
 const pontos = { ida: ["busca", "rodoviaria", "postocarone", "retorno", "br", "outro"], volta: ["pirapemas", "cantanhede"] };
@@ -113,6 +114,17 @@ Deno.test("sem endereço nem ponto: não vira rascunho", () => {
     ok: false,
     motivo: "sem_cidade",
   });
+});
+
+Deno.test("#581 o cliente disse hoje e a leitura trouxe amanhã: só lança se a equipe escreveu o dia", () => {
+  const amanha = new Date(Date.parse(`${ctx.hoje}T12:00:00Z`) + 86400000).toISOString().slice(0, 10);
+  const p = { data: amanha, direcao: "volta", ponto: "cantanhede", endereco: "Farmácia" };
+  const base = { ...ctx, horaAgora: "06:11", hojeDito: true, agendado: true };
+  assertEquals(validarPedidoExtraido(p, { ...base, diasDaEquipe: [], diasLidos: [amanha] }), { ok: false, motivo: "hoje_trocado" });
+  // a equipe escreveu amanhã ("só pra amanhã"): vale
+  assert(JSON.stringify(validarPedidoExtraido(p, { ...base, diasDaEquipe: [amanha], diasLidos: [amanha] })).includes("hoje_trocado") === false);
+  // "vou hoje e volto amanhã": a leitura também tem a viagem de hoje
+  assert(JSON.stringify(validarPedidoExtraido(p, { ...base, diasDaEquipe: [], diasLidos: [ctx.hoje, amanha] })).includes("hoje_trocado") === false);
 });
 
 Deno.test("#504 'para hoje' sem sentido, com o Agendado: a única viagem de hoje que ainda sai", () => {
@@ -1295,6 +1307,15 @@ Deno.test("#545/#416 trava do sentido só pelo costume não barra hábito firme"
   // o cliente falou o sentido, ou o sentido não veio do costume: não barra
   assert(!sentidoSoPeloCostumeSemHabitoFirme({ ...base, sentidoFalado: true, viagens: [], costume: soVolta }));
   assert(!sentidoSoPeloCostumeSemHabitoFirme({ ...base, sentidoDoHabito: null, embarquePeloCostume: false, viagens: [], costume: null }));
+});
+
+Deno.test("#568: endereço com palavra que o cliente não escreveu", () => {
+  const cliente = ["Rua das flores q a casa 18  alonco. Costa."];
+  assertEquals(palavrasInventadas("Rua das Flores, casa 18, alongo Costa (localização enviada)", cliente), ["alongo"]);
+  assertEquals(palavrasInventadas("Rua das Flores, casa 18, alonco Costa (localização enviada)", cliente), []);
+  // nome da tabela pode ser corrigido pelo leitor sem contar como inventado
+  assertEquals(palavrasInventadas("Rua 2, Cohatrac", ["rua 2 coatrac"], ["Cohatrac"]), []);
+  assertEquals(palavrasInventadas(null, cliente), []);
 });
 
 Deno.test("#579: o que não bate com o cliente vira pergunta do campo que diverge", async () => {
