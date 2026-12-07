@@ -232,7 +232,7 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   como confirmação: certeza média basta, inclusive para dia e sentido (`confirmadoPelaEquipe`). Sem reserva futura, vale
   como Agendado; nada a mudar vira pendência "Atualizado ☑️ não mudou nada".
   **Desistência do cliente** (dono, 22/11 — issue #490, `decidirCancelamentos`): em qualquer modo, o revisor cancela
-  sozinho quando o CLIENTE desmarca com todas as letras, depois da reserva, com certeza alta, e a reserva é a única que
+  sozinho quando o CLIENTE desiste, depois da reserva, com QUALQUER frase (uma segunda leitura da IA confirma a intenção), e a reserva é a única que
   a frase pode querer dizer; avisa o cliente (`mensagemDeCancelamento`, mesma chave da confirmação). Pergunta, mudança de
   dia, só uma de várias passagens, encomenda, reserva paga, cliente que voltou atrás, equipe que marcou ou mexeu depois →
   pendência, nunca cancela.
