@@ -12,7 +12,7 @@ import { areaDoDesembarque, diaCivil } from "./agentePuro.ts";
 import { custoUsd, MODELOS } from "./assistentePuro.ts";
 import { chatwootClient } from "./chatwootClient.ts";
 import { embarqueNoCaminhoDe } from "./embarqueNoCaminho.ts";
-import { mensagemDeConfirmacao, type ReservaParaConfirmar } from "./confirmacaoAoCliente.ts";
+import { mensagemDeConfirmacao, mensagemDeValor, type ReservaParaConfirmar } from "./confirmacaoAoCliente.ts";
 import {
   achadosValidos,
   ASSUNTO_DIA_OU_SENTIDO,
@@ -309,6 +309,16 @@ async function abrirPendencia(customerId: string, telefone: string, detalhe: str
   });
 }
 
+/** Aviso de ação do bot ao cliente (mesma chave das confirmações). Falha não desfaz a alteração. */
+async function avisarTexto(chatwoot: number, texto: string) {
+  try {
+    const { data: cfg } = await supabaseAdmin.from("settings").select("value").eq("key", "agendado_confirmacao").maybeSingle();
+    if (cfg?.value?.ativo !== false) await chatwootClient.postMessage(chatwoot, texto);
+  } catch (err) {
+    evento("bot_aviso", { aviso: "cliente_sem_aviso", erro: String(err).slice(0, 200) });
+  }
+}
+
 async function avisarCliente(chatwoot: number, reservas: ReservaRevisada[], nome: string | null, hoje: string) {
   const { data: cfg } = await supabaseAdmin.from("settings").select("value").eq("key", "agendado_confirmacao").maybeSingle();
   if (cfg?.value?.ativo === false) return;
@@ -581,7 +591,11 @@ export async function revisarCliente(
     const depois = await reservasDoCliente(customerId, hoje, botId);
     for (const r of depois) {
       const mudou = await conferirPreco(r, { botId });
-      if (mudou) aplicados.push(`${r.direcao} ${r.data}: ${mudou}`);
+      if (!mudou) continue;
+      aplicados.push(`${r.direcao} ${r.data}: ${mudou}`);
+      // quando há outra mudança, o resumo geral já sai; aqui vai o valor novo
+      const valor = Number(mudou.match(/→ R\$ ([\d.]+)/)?.[1]);
+      if (valor && conversa.chatwoot) await avisarTexto(conversa.chatwoot, mensagemDeValor(r, valor));
     }
 
     // 4) cliente vê o resumo atualizado; o resto vira pendência

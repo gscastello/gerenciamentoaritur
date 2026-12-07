@@ -1758,7 +1758,28 @@ export async function atualizarReservasAConfirmar(entrada: Omit<Entrada, "mensag
       }
       feitas.push(plano.novaData ? "dia" : plano.recalcularValor ? "endereco" : "confirmacao");
     }
-    if (feitas.length) evento("bot_reserva_completada", { conversa, feitas });
+    if (!feitas.length) return;
+    evento("bot_reserva_completada", { conversa, feitas });
+    // toda mudança do bot é avisada ao cliente (dono, 07/12)
+    const { data: novas } = await supabaseAdmin
+      .from("reservations")
+      .select("type, quantity, pickup_detail, pickup_neighborhood, dropoff_location, extra_data, route_points(code, name), trips!inner(trip_date, direction)")
+      .in("id", abertas.map((r) => r.id));
+    const lista2: ReservaParaConfirmar[] = ((novas ?? []) as Bloco[]).map((r) => ({
+      tipo: r.type === "encomenda" ? "encomenda" : "passagem",
+      direcao: r.trips.direction,
+      data: r.trips.trip_date,
+      pontoCodigo: r.route_points?.code ?? null,
+      pontoNome: r.route_points?.name ?? null,
+      bairro: r.pickup_neighborhood,
+      detalhe: r.pickup_detail,
+      desembarque: r.dropoff_location,
+      quantidade: r.quantity ?? 1,
+      aConfirmar: pendenciasAtuais(r.extra_data?.a_confirmar, r.pickup_detail),
+    }));
+    const texto = mensagemDeConfirmacao(lista2, { hoje, nome: null, atualizacao: true });
+    const { data: cfg } = await supabaseAdmin.from("settings").select("value").eq("key", "agendado_confirmacao").maybeSingle();
+    if (texto && cfg?.value?.ativo !== false) await chatwootClient.postMessage(conversa, texto);
   } catch (err) {
     evento("bot_aviso", { aviso: "reserva_a_confirmar_falhou", conversa, erro: String(err).slice(0, 200) });
   }
