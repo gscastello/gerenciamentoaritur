@@ -12,7 +12,7 @@ import { areaDoDesembarque, diaCivil } from "./agentePuro.ts";
 import { custoUsd, MODELOS } from "./assistentePuro.ts";
 import { chatwootClient } from "./chatwootClient.ts";
 import { embarqueNoCaminhoDe } from "./embarqueNoCaminho.ts";
-import { mensagemDeConfirmacao, mensagemDeSoma, type ReservaParaConfirmar } from "./confirmacaoAoCliente.ts";
+import { enderecoTrocado, mensagemDeConfirmacao, mensagemDeSoma, type ReservaParaConfirmar } from "./confirmacaoAoCliente.ts";
 import {
   achadosValidos,
   ASSUNTO_DIA_OU_SENTIDO,
@@ -569,8 +569,8 @@ export async function revisarCliente(
           await aplicarCorrecao(c, alvo, { botId });
           aplicados.push(...c.motivos);
           alteradas.push(`${alvo.direcao === "ida" ? "Ida" : "Volta"} ${ddmm(alvo.data)}: ${c.motivos.join("; ")}`);
-          // só dia, sentido, ponto ou quantidade geram aviso; endereço não (dono, 07/12)
-          if (c.data || c.sentido || c.ponto || c.quantidade) mudouParaOCliente = true;
+          // dia, sentido, ponto, quantidade ou OUTRO endereço geram aviso; completar não (dono, 07/12)
+          if (c.data || c.sentido || c.ponto || c.quantidade || enderecoTrocado(alvo, c)) mudouParaOCliente = true;
         } catch (err) {
           pendenciasTexto.push(`Não consegui corrigir ${alvo.direcao} ${alvo.data}: ${String(err).slice(0, 120)} — ${c.motivos.join("; ")}`);
         }
