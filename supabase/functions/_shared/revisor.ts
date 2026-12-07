@@ -19,9 +19,6 @@ import {
   cancelamentosValidos,
   type Correcao,
   decidirCancelamentos,
-  desistenciasConfirmadas,
-  FERRAMENTA_DA_CONFIRMACAO,
-  INSTRUCOES_DA_CONFIRMACAO,
   decidirRevisao,
   nomeParaOCadastro,
   duplicadasDaRevisao,
@@ -159,11 +156,7 @@ async function viagensPassadas(customerId: string, hoje: string): Promise<string
   return linhas.length ? linhas.join("\n") : "(nenhuma nos últimos 10 dias)";
 }
 
-async function chamarRevisor(
-  system: ReturnType<typeof sistemaComCache> | string,
-  conteudo: string,
-  ferramenta: { name: string } = FERRAMENTA_DA_REVISAO,
-): Promise<{ entrada: Linha | null; custo: number }> {
+async function chamarRevisor(system: ReturnType<typeof sistemaComCache>, conteudo: string): Promise<{ entrada: Linha | null; custo: number }> {
   const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
   if (!apiKey) throw new Error("Falta ANTHROPIC_API_KEY nos secrets da função.");
   const res = await fetch("https://api.anthropic.com/v1/messages", {
@@ -173,7 +166,7 @@ async function chamarRevisor(
       model: MODELO,
       max_tokens: 3000,
       system,
-      tools: [ferramenta],
+      tools: [FERRAMENTA_DA_REVISAO],
       // os modelos 5.5 maiores não aceitam ferramenta forçada: a instrução pede a ferramenta
       tool_choice: { type: "auto" },
       messages: [{ role: "user", content: conteudo }],
@@ -182,7 +175,7 @@ async function chamarRevisor(
   });
   if (!res.ok) throw new Error(`revisor: ${res.status} ${(await res.text()).slice(0, 200)}`);
   const corpo = await res.json();
-  const bloco = (corpo.content ?? []).find((b: Linha) => b.type === "tool_use" && b.name === ferramenta.name);
+  const bloco = (corpo.content ?? []).find((b: Linha) => b.type === "tool_use" && b.name === FERRAMENTA_DA_REVISAO.name);
   return { entrada: bloco?.input ?? null, custo: custoUsd(MODELO, corpo.usage) };
 }
 
@@ -499,23 +492,7 @@ export async function revisarCliente(
       // 2a) desistência do cliente: cancela sozinho só com todas as travas (issue #490)
       const pedidosDeCancelar = cancelamentosValidos(r.entrada?.cancelamentos);
       const idsDeCancelar = pedidosDeCancelar.map((c) => c.reserva_id).filter((id) => ativas.some((x) => x.id === id));
-      let confirmadas: string[] = [];
-      if (pedidosDeCancelar.some((c) => c.certeza !== "baixa")) {
-        const apontadas = pedidosDeCancelar.map((c) => `- ${c.reserva_id}: "${c.evidencia}"`).join("\n");
-        // falhou a segunda leitura: segue só com a lista de frases (vira pendência, nunca cancela a mais)
-        const segunda = await chamarRevisor(
-          INSTRUCOES_DA_CONFIRMACAO,
-          `${conteudo}\n\nDESISTÊNCIAS APONTADAS (confira):\n${apontadas}`,
-          FERRAMENTA_DA_CONFIRMACAO,
-        ).catch((err) => {
-          evento("bot_aviso", { aviso: "confirmacao_de_desistencia", erro: String(err).slice(0, 200) });
-          return null;
-        });
-        custo += segunda?.custo ?? 0;
-        confirmadas = desistenciasConfirmadas(segunda?.entrada ?? null);
-      }
       const desistencias = decidirCancelamentos(pedidosDeCancelar, {
-        confirmadas,
         reservas: ativas,
         conversa: conversa.prova,
         falas: conversa.falas,
