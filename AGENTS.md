@@ -277,6 +277,7 @@ de operação combinada com o dono entra em `docs/regras/bot.md` e em `CONHECIME
   revisor só cancela com todas as travas de `decidirCancelamentos`. Dúvida vira pendência ou pergunta, nunca reserva.
 - **Mensagem ao cliente fora do modo `ia`**: só a confirmação do Agendado, a atualização/cancelamento do revisor, a
   pergunta de dúvida e o lembrete, autorizados pelo dono. O resto só se ele pedir, com o texto dele.
+- **Toda ação do bot que modifica reserva avisa o cliente** (dono, 07/12): criar, alterar, completar, acertar valor ou cancelar.
 - **Agendado que não lançou não fica calado** (nota, faixa vermelha, pendência). Lição aprendida nunca vira preço,
   horário ou confirmação.
 - **Cache das instruções**: nada que muda por conversa ou por hora na parte fixa, e a ordem do texto não muda.
