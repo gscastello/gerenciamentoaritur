@@ -1,4 +1,5 @@
 import { assertEquals } from "jsr:@std/assert";
+import { mensagemDeSoma } from "./confirmacaoAoCliente.ts";
 import { somaNaReservaDeOutro } from "./somaPura.ts";
 
 // Issue #603 (dados fictícios)
@@ -29,4 +30,11 @@ Deno.test("falta o contato, o vínculo ou a quantidade, dois contatos ou 'não':
   assertEquals(somaNaReservaDeOutro([card, f("cliente", "não quero mais uma passagem na reserva dela")], agora), null);
   assertEquals(somaNaReservaDeOutro([card, quem, f("equipe", "mais uma passagem na reserva dela certo")], agora), null);
   assertEquals(somaNaReservaDeOutro([card, quem, mais], new Date("2026-12-20T00:00:00Z")), null);
+});
+
+Deno.test("aviso a quem pediu não leva nome nem endereço da outra pessoa", () => {
+  assertEquals(
+    mensagemDeSoma({ direcao: "ida", data: "2026-12-08" }, 2),
+    "Pronto! A reserva da Ida de 08/12 agora está com 2 passagens. Se algo estiver diferente, é só responder aqui.",
+  );
 });
