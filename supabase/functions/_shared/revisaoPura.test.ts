@@ -677,6 +677,8 @@ Deno.test("#583: nome de outra pessoa não vai para o cadastro do telefone", asy
   assertEquals(nomeParaOCadastro([achado], { nomeAtual: null, falas }), null);
   const dela = [{ ...falas[0], texto: "meu nome é Ana Teste" }];
   assertEquals(nomeParaOCadastro([achado], { nomeAtual: null, falas: dela })?.nome, "Ana Teste");
+});
+
 Deno.test("desistência com frase fora da lista cancela quando a segunda leitura confirma", async () => {
   const { decidirCancelamentos, desistenciasConfirmadas } = await import("./revisaoPura.ts");
   const falas = [{ quem: "cliente", texto: "Não irei amanhã", em: "2026-12-06T18:00:00-03:00" }];
