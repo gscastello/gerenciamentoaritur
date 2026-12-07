@@ -12,7 +12,7 @@ import { areaDoDesembarque, diaCivil } from "./agentePuro.ts";
 import { custoUsd, MODELOS } from "./assistentePuro.ts";
 import { chatwootClient } from "./chatwootClient.ts";
 import { embarqueNoCaminhoDe } from "./embarqueNoCaminho.ts";
-import { mensagemDeConfirmacao, mensagemDeSoma, mensagemDeValor, type ReservaParaConfirmar } from "./confirmacaoAoCliente.ts";
+import { mensagemDeConfirmacao, mensagemDeSoma, type ReservaParaConfirmar } from "./confirmacaoAoCliente.ts";
 import {
   achadosValidos,
   ASSUNTO_DIA_OU_SENTIDO,
@@ -572,7 +572,8 @@ export async function revisarCliente(
         try {
           await aplicarCorrecao(c, alvo, { botId });
           aplicados.push(...c.motivos);
-          mudouParaOCliente = true;
+          // só dia, sentido, ponto ou quantidade geram aviso; endereço não (dono, 07/12)
+          if (c.data || c.sentido || c.ponto || c.quantidade) mudouParaOCliente = true;
         } catch (err) {
           pendenciasTexto.push(`Não consegui corrigir ${alvo.direcao} ${alvo.data}: ${String(err).slice(0, 120)} — ${c.motivos.join("; ")}`);
         }
@@ -594,9 +595,6 @@ export async function revisarCliente(
       const mudou = await conferirPreco(r, { botId });
       if (!mudou) continue;
       aplicados.push(`${r.direcao} ${r.data}: ${mudou}`);
-      // quando há outra mudança, o resumo geral já sai; aqui vai o valor novo
-      const valor = Number(mudou.match(/→ R\$ ([\d.]+)/)?.[1]);
-      if (valor && conversa.chatwoot) await avisarTexto(conversa.chatwoot, mensagemDeValor(r, valor));
     }
 
     // 4) cliente vê o resumo atualizado; o resto vira pendência
