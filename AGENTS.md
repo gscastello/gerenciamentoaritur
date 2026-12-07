@@ -113,7 +113,7 @@ O contrato acima é validado por `npm run arch`
 **Fora do frontend:** `supabase/functions/` são Edge Functions em Deno. `_shared/`
 tem dois tipos de módulo: **puros** (sem `Deno.env`/rede — `telefone`,
 `opcoes`, `botGuard`, `chatwootSignature`, `chatwootPayload`, `dataOperacao`, `agentePuro`, `grafia`, `conversaPura`,
-`lugaresDoPedido`, `recusaPura`, `assistentePuro`, `pedidoDoCliente`, `confirmacaoAoCliente`, `comprovantePuro`, `documentoPuro`, `lembretePuro`, `celularPuro`, `sentinelaPura`, `provaPura`, `mudancaDepoisDaMarca`),
+`lugaresDoPedido`, `recusaPura`, `assistentePuro`, `pedidoDoCliente`, `confirmacaoAoCliente`, `comprovantePuro`, `documentoPuro`, `lembretePuro`, `celularPuro`, `sentinelaPura`, `provaPura`, `mudancaDepoisDaMarca`, `somaPura`),
 que **precisam de teste** (`*.test.ts`) e rodam no CI (job *Funções (Deno)*); e
 módulos com I/O (`whatsappService`, `chatwootClient`, `conversationEngine`…).
 Regra de negócio testável vai pro módulo puro.
@@ -257,6 +257,17 @@ Detalhe em `docs/regras/dados.md` — leia inteiro antes de mexer em reserva, li
 
 ## 8. Flexibilidade IA ⇄ humano
 
+**Meta de todo o projeto (dono, 07/12): o bot é o atendente, não um secretário.** Toda mudança de atendimento, agendamento,
+bot e automações é feita para ele atender e agir **sozinho**:
+
+- Regra nova dispara pelo que o **cliente** disse. Nunca depende de "Agendado ☑️", "Atualizado ☑️" ou de alguém da equipe: as
+  marcas são só do período de aperfeiçoamento.
+- **A base é a IA interpretando o pedido nas palavras do cliente** (dono, 07/12). Não reconheça intenção por lista de frases ou
+  regex: gera muito erro. Código serve para **conferir** o que a IA entendeu (preço, vaga, de quem é a reserva, prova na conversa).
+- Faltou dado ou há dúvida: o caminho é o bot **perguntar ao cliente**. Pendência para a equipe é a exceção, não o padrão.
+- Antes de dar por pronto, responda: "isso funciona sem ninguém da equipe na conversa?". Se não, diga ao dono o que falta.
+- As travas abaixo continuam. Ligar o bot respondendo aos passageiros ou mandar mensagem nova ainda depende do dono.
+
 Detalhe em `docs/regras/bot.md` — **leia inteiro antes de mexer** em `supabase/functions/`, no leitor do Agendado, no
 revisor, na sentinela, nos avisos, no assistente ou em regra de agendamento. Operação do Chatwoot em `WHATSAPP.md`. Regra
 de operação combinada com o dono entra em `docs/regras/bot.md` e em `CONHECIMENTO_DA_OPERACAO`.
@@ -265,7 +276,7 @@ de operação combinada com o dono entra em `docs/regras/bot.md` e em `CONHECIME
 
 - **Meta 99,9%**: um erro faz o passageiro perder a viagem. Nenhuma mudança no leitor do Agendado é publicada sem a
   rodada COMPLETA de avaliação sem erro novo (`feitos = ativos`); auto-merge só depois dela. Uma frase nas instruções
-  muda tudo: prefira regra em código. Diferença → repetir o caso 5 vezes na versão nova e na antiga antes de chamar de
+  muda tudo: meça antes e depois. Diferença → repetir o caso 5 vezes na versão nova e na antiga antes de chamar de
   variação. Todo erro relatado vira caso. Publique de um commit com tudo o que já está no ar.
 - **O bot não decide preço, vaga nem horário**: vêm do banco na hora (`calcular_valor`, `rpc_create_reservation`).
   Preço vazio nunca vira R$ 0; encomenda nunca recebe valor; número que não veio de ferramenta barra a resposta.
@@ -277,6 +288,7 @@ de operação combinada com o dono entra em `docs/regras/bot.md` e em `CONHECIME
   revisor só cancela com todas as travas de `decidirCancelamentos`. Dúvida vira pendência ou pergunta, nunca reserva.
 - **Mensagem ao cliente fora do modo `ia`**: só a confirmação do Agendado, a atualização/cancelamento do revisor, a
   pergunta de dúvida e o lembrete, autorizados pelo dono. O resto só se ele pedir, com o texto dele.
+- **Toda ação do bot que modifica reserva avisa o cliente** (dono, 07/12): criar, alterar ou cancelar. Exceção: mudança só de **valor**, ou só **completar** o endereço (rua, quadra, número), não gera mensagem; trocar de endereço gera.
 - **Agendado que não lançou não fica calado** (nota, faixa vermelha, pendência). Lição aprendida nunca vira preço,
   horário ou confirmação.
 - **Cache das instruções**: nada que muda por conversa ou por hora na parte fixa, e a ordem do texto não muda.

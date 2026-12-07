@@ -167,3 +167,31 @@ export function mensagemDeConfirmacao(
       : "Se algo estiver diferente, é só responder aqui.",
   ].join("\n");
 }
+
+type ViagemDoAviso = { direcao: string; data: string };
+const trecho = (r: ViagemDoAviso) => `${r.direcao === "ida" ? "Ida" : "Volta"} de ${r.data.slice(8, 10)}/${r.data.slice(5, 7)}`;
+
+/** Para quem pediu mais passagens na reserva marcada por outro telefone: sem dados da outra pessoa. */
+export const mensagemDeSoma = (r: ViagemDoAviso, total: number) =>
+  `Pronto! A reserva da ${trecho(r)} agora está com ${total} passagens. Se algo estiver diferente, é só responder aqui.`;
+
+/**
+ * O endereço de embarque virou OUTRO? Completar o que havia (rua, quadra, número) mantém tudo o que já
+ * estava escrito e não gera mensagem; trocar, sim (dono, 07/12).
+ */
+export function enderecoTrocado(
+  antes: { bairro?: string | null; embarque?: string | null },
+  depois: { bairro?: string | null; embarque?: string | null },
+): boolean {
+  const palavras = (e: typeof antes) =>
+    [e.bairro, e.embarque]
+      .filter((v) => v && !/a confirmar/i.test(v))
+      .join(" ")
+      .normalize("NFD")
+      .replace(/\p{Diacritic}/gu, "")
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean);
+  const novas = new Set(palavras({ bairro: depois.bairro ?? antes.bairro, embarque: depois.embarque ?? antes.embarque }));
+  return palavras(antes).some((p) => !novas.has(p));
+}
