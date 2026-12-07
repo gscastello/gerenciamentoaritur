@@ -170,10 +170,6 @@ export function mensagemDeConfirmacao(
 type ViagemDoAviso = { direcao: string; data: string };
 const trecho = (r: ViagemDoAviso) => `${r.direcao === "ida" ? "Ida" : "Volta"} de ${r.data.slice(8, 10)}/${r.data.slice(5, 7)}`;
 
-/** O revisor acertou só o valor: o cliente fica sabendo (dono, 07/12). */
-export const mensagemDeValor = (r: ViagemDoAviso, valor: number) =>
-  `Atualizei o valor da sua reserva da ${trecho(r)}: R$ ${valor} por passagem. Se algo estiver diferente, é só responder aqui.`;
-
 /** Para quem pediu mais passagens na reserva marcada por outro telefone: sem dados da outra pessoa. */
 export const mensagemDeSoma = (r: ViagemDoAviso, total: number) =>
   `Pronto! A reserva da ${trecho(r)} agora está com ${total} passagens. Se algo estiver diferente, é só responder aqui.`;

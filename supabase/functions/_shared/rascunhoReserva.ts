@@ -2016,7 +2016,8 @@ export async function atualizarReservasAConfirmar(entrada: Omit<Entrada, "mensag
     }));
     const texto = mensagemDeConfirmacao(lista2, { hoje, nome: null, atualizacao: true });
     const { data: cfg } = await supabaseAdmin.from("settings").select("value").eq("key", "agendado_confirmacao").maybeSingle();
-    if (texto && cfg?.value?.ativo !== false) await chatwootClient.postMessage(conversa, texto);
+    // preencheu só o endereço ou o valor: sem mensagem (dono, 07/12)
+    if (feitas.includes("dia") && texto && cfg?.value?.ativo !== false) await chatwootClient.postMessage(conversa, texto);
   } catch (err) {
     evento("bot_aviso", { aviso: "reserva_a_confirmar_falhou", conversa, erro: String(err).slice(0, 200) });
   }
