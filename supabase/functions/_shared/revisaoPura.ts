@@ -483,7 +483,7 @@ O que conferir em cada reserva:
 - Busca em casa com o BAIRRO e sem rua está completa (o taxista só precisa do bairro): não aponte nem peça o endereço.
 - Volta SEM desembarque não é erro nem dúvida: é em São Luís. Não aponte, não ponha em observacoes e não peça ação da equipe só por isso. Aponte só se o cliente ESCREVEU onde desce e a reserva não tem esse lugar (ou tem outro).
 - apartamento/bloco/casa mandados depois são complemento: o endereço tem de manter a rua e o condomínio.
-- DESISTÊNCIA: o CLIENTE escreveu, depois da reserva, que desmarca/cancela/não vai mais nesta viagem ("estou desmarcando minha passagem", "não vou mais") → ponha em cancelamentos (reserva_id + trecho LITERAL do cliente + certeza), não em achados nem em observacoes. Remarcar ("passa pra quarta") é mudança de dia, não desistência. Se ele voltou atrás depois, se só perguntou ("posso cancelar?") ou se não dá para saber de qual reserva fala, certeza "baixa".
+- DESISTÊNCIA: o CLIENTE deu a entender, depois da reserva, com QUALQUER palavra, que não vai (julgue a intenção, não a frase: "não irei amanhã", "arrumei carona", "fica pra lá") → ponha em cancelamentos (reserva_id + trecho LITERAL do cliente + intencao + certeza; "alta" quando está claro que ele não vai, seja qual for a frase). Se só PARTE das passagens não vai ("vou ficar com uma"), não é cancelamento: achado "quantidade" com o número que FICA, não em achados nem em observacoes. Remarcar ("passa pra quarta") é mudança de dia, não desistência. Se ele voltou atrás depois, se só perguntou ("posso cancelar?") ou se não dá para saber de qual reserva fala, certeza "baixa".
 - reserva repetida; pedido da conversa que ficou sem reserva (não aponte como achado: só explique em observacoes).
 - CUIDADO com pedidos antigos: a conversa traz pedidos de viagens JÁ FEITAS (listadas em VIAGENS PASSADAS). Mensagem que pediu uma viagem passada não vale para as futuras. Cada reserva futura corresponde ao pedido mais recente antes dela.
 - A resposta do cliente vale para o que a equipe perguntou ("Te buscamos aonde?" → embarque). Sugestão da equipe que o cliente negou não vale. "Parada das vans" = ponto retorno. Campestre na Volta = ponto pirapemas; outras cidades do caminho na Volta, e os povoados Palmeiral e Sozinho (entre Cantanhede e Matões do Norte), = ponto cantanhede.
@@ -528,15 +528,16 @@ export const FERRAMENTA_DA_REVISAO = {
       },
       cancelamentos: {
         type: "array",
-        description: "reservas de que o CLIENTE desistiu com todas as letras (vazio se nenhuma)",
+        description: "reservas de que o CLIENTE desistiu, com qualquer palavra (vazio se nenhuma)",
         items: {
           type: "object",
           properties: {
             reserva_id: { type: "string" },
             evidencia: { type: "string", description: "trecho LITERAL em que o cliente desiste" },
             certeza: { type: "string", enum: ["alta", "media", "baixa"] },
+            intencao: { type: "string", enum: ["cancelar_tudo", "mudar", "outro"], description: "cancelar_tudo = não vai em nenhuma passagem desta reserva" },
           },
-          required: ["reserva_id", "evidencia", "certeza"],
+          required: ["reserva_id", "evidencia", "intencao", "certeza"],
         },
       },
       observacoes: { type: "string", description: "pedido sem reserva ou dúvida que a equipe deve ver" },
@@ -577,7 +578,7 @@ export function pendenciaDeDiaOuSentido(
 // ---------------------------------------------------------------------------
 
 /** O que o modelo apontou como desistência do cliente numa reserva. */
-export type PedidoDeCancelamento = { reserva_id: string; evidencia: string; certeza: "alta" | "media" | "baixa" };
+export type PedidoDeCancelamento = { reserva_id: string; evidencia: string; certeza: "alta" | "media" | "baixa"; intencao?: string };
 
 export function cancelamentosValidos(bruto: unknown): PedidoDeCancelamento[] {
   const lista = Array.isArray(bruto) ? bruto : [];
@@ -586,7 +587,7 @@ export function cancelamentosValidos(bruto: unknown): PedidoDeCancelamento[] {
     const reserva = txt(c?.reserva_id, 60);
     const evidencia = txt(c?.evidencia, 400);
     if (!reserva || !evidencia) continue;
-    out.push({ reserva_id: reserva, evidencia, certeza: c.certeza === "alta" || c.certeza === "media" ? c.certeza : "baixa" });
+    out.push({ reserva_id: reserva, evidencia, certeza: c.certeza === "alta" || c.certeza === "media" ? c.certeza : "baixa", intencao: txt(c.intencao, 20) ?? undefined });
   }
   return out;
 }
@@ -674,6 +675,7 @@ export function decidirCancelamentos(
     const falaDele = [...ctx.falas]
       .filter((f) => f.quem === "cliente" && ` ${normalizarTexto(f.texto)} `.includes(parte))
       .sort((a, b) => b.em.localeCompare(a.em))[0];
+    const julgada = p.intencao === "cancelar_tudo" && p.certeza === "alta";
     if (!falaDele) {
       pendencia("a frase não é do cliente");
       continue;
@@ -682,7 +684,7 @@ export function decidirCancelamentos(
       pendencia("a frase é de antes da reserva");
       continue;
     }
-    if (!RE_DESISTENCIA.test(` ${normalizarTexto(falaDele.texto)} `)) {
+    if (!julgada && !RE_DESISTENCIA.test(` ${normalizarTexto(falaDele.texto)} `)) {
       pendencia("a frase não diz que ele desiste");
       continue;
     }
@@ -698,7 +700,7 @@ export function decidirCancelamentos(
       pendencia("parece que quem não vai é outra pessoa");
       continue;
     }
-    if (r.quantidade > 1 && !RE_TODAS.test(` ${normalizarTexto(falaDele.texto)} `)) {
+    if (r.quantidade > 1 && !julgada && !RE_TODAS.test(` ${normalizarTexto(falaDele.texto)} `)) {
       pendencia(`a reserva tem ${r.quantidade} passagens e a frase não diz que são todas`);
       continue;
     }
