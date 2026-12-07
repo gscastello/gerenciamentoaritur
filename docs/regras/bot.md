@@ -482,3 +482,10 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   Liga/desliga em `settings.lembrete_viagem.ativo` (autorizado pelo dono em 14/11; ligado em 17/11, modelo `aviso_horario` aprovado na Meta).
 - **Dados na marca** (issue #420, `marcaDaEquipe.ts`): "Agendado ☑️ seg Ida Estiva 2P" — dia, sentido, quantidade,
   ponto/local, bairro e cidade da Volta escritos pela equipe na marca **vencem a leitura**. A marca sozinha continua igual.
+
+## Passagem a mais na reserva de outro telefone (#603)
+
+O bot faz sozinho, na mensagem do cliente: contato de quem marcou + o cliente dizendo que foi essa pessoa que marcou (ou "na
+reserva dela") + "mais N passagem" (soma) ou "serão N" (total). Só falas do cliente (`somaPura.ts`, sem IA), na única reserva
+futura daquele número. Zero ou várias reservas, lotação, ou reserva mexida pela equipe depois do contato → pendência. Nada é
+enviado a quem pediu. A sentinela não abre "Pedido sem reserva" nesse caso.

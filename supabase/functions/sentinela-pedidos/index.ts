@@ -32,6 +32,7 @@ import {
   type ViagemLida,
 } from "../_shared/sentinelaPura.ts";
 import { variantesTelefone } from "../_shared/telefone.ts";
+import { somaNaReservaDeOutro } from "../_shared/somaPura.ts";
 import { supabaseAdmin } from "../_shared/supabaseAdmin.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -120,6 +121,12 @@ async function verificar(c: Linha, simular: boolean, quando?: Date, semMarca: Se
     const falas = ((brutas ?? []) as Linha[]).map((f) => ({ quem: f.author, texto: f.content, em: f.created_at }));
     // a conferência é gratuita e vem antes do modelo (issue #494): só perguntou, ou a conversa já encerrou o
     // pedido → não haveria aviso qualquer que fosse a leitura
+    // pedido que é da reserva de outro telefone: o chatwoot-bot já alterou ou abriu pendência (issue #603)
+    if (somaNaReservaDeOutro(falas, agora)) {
+      resultado = "reserva_de_outro";
+      detalhe = {};
+      return await fim();
+    }
     const encerrado = pedidoEncerrado(falas);
     const concretizou = clienteConcretizou(falas);
     // sem concretizar, mas com dia e sentido escritos: lê e abre a pendência (não some calado); o bot não lança
