@@ -679,17 +679,17 @@ Deno.test("#583: nome de outra pessoa não vai para o cadastro do telefone", asy
   assertEquals(nomeParaOCadastro([achado], { nomeAtual: null, falas: dela })?.nome, "Ana Teste");
 });
 
-Deno.test("desistência com frase fora da lista cancela quando a segunda leitura confirma", async () => {
-  const { decidirCancelamentos, desistenciasConfirmadas } = await import("./revisaoPura.ts");
+Deno.test("desistência com frase fora da lista cancela pela intenção lida, sem 2ª chamada", async () => {
+  const { decidirCancelamentos, cancelamentosValidos } = await import("./revisaoPura.ts");
   const falas = [{ quem: "cliente", texto: "Não irei amanhã", em: "2026-12-06T18:00:00-03:00" }];
   const reservas = [{ id: "r1", criada_em: "2026-12-06T10:00:00-03:00", data: "2026-12-07", direcao: "ida", quantidade: 1, tipo: "passagem" }];
-  const decidir = (confirmadas: string[], pagas: string[] = []) =>
+  const decidir = (intencao: string, certeza = "alta", pagas: string[] = []) =>
     decidirCancelamentos(
-      [{ reserva_id: "r1", evidencia: "Não irei amanhã", certeza: "media" }],
-      { reservas, falas, conversa: "Não irei amanhã", confirmadas, pagas } as never,
+      cancelamentosValidos([{ reserva_id: "r1", evidencia: "Não irei amanhã", certeza, intencao }]),
+      { reservas, falas, conversa: "Não irei amanhã", pagas } as never,
     ).cancelar.length;
-  const intencao = (i: string) => desistenciasConfirmadas({ intencoes: [{ reserva_id: "r1", intencao: i }] });
-  if (decidir(intencao("cancelar_tudo")) !== 1) throw new Error("deveria cancelar");
-  if (decidir(intencao("mudar")) !== 0) throw new Error("mudança não cancela");
-  if (decidir(["r1"], ["r1"]) !== 0) throw new Error("paga não cancela");
+  if (decidir("cancelar_tudo") !== 1) throw new Error("deveria cancelar");
+  if (decidir("mudar") !== 0) throw new Error("mudança não cancela");
+  if (decidir("cancelar_tudo", "media") !== 0) throw new Error("certeza média não cancela");
+  if (decidir("cancelar_tudo", "alta", ["r1"]) !== 0) throw new Error("paga não cancela");
 });
