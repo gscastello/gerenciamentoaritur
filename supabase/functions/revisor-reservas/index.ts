@@ -6,7 +6,7 @@
 // Deploy: verify_jwt = false (a autenticação é a chave da rotina).
 
 import { tentarDeNovoAgendadosQueFalharam } from "../_shared/rascunhoReserva.ts";
-import { revisarCliente, rodadaDoRevisor } from "../_shared/revisor.ts";
+import { revisarCliente, rodadaDoRevisor, tratarReservaDeOutro } from "../_shared/revisor.ts";
 import { supabaseAdmin } from "../_shared/supabaseAdmin.ts";
 
 const json = (body: unknown, status = 200) =>
@@ -20,6 +20,19 @@ Deno.serve(async (req: Request) => {
 
   // simulação (teste): revisa e devolve o que faria, sem mudar nada
   const corpo = await req.json().catch(() => ({}));
+  // passagem de outra pessoa (issue #608): {"simular": true, "outro": {"conversa": 123}} mostra o que faria
+  if (corpo?.simular === true && Number(corpo.outro?.conversa)) {
+    const { data: w } = await supabaseAdmin
+      .from("whatsapp_conversations")
+      .select("id, phone")
+      .eq("chatwoot_conversation_id", Number(corpo.outro.conversa))
+      .is("deleted_at", null)
+      .limit(1)
+      .maybeSingle();
+    if (!w) return json({ success: false, message: "Conversa não encontrada." }, 404);
+    const entrada = { telefone: String(w.phone), chatwootConversationId: Number(corpo.outro.conversa), conversationId: String(w.id) };
+    return json({ success: true, simulacao: await tratarReservaDeOutro(entrada, { simular: true }) });
+  }
   // prova da triagem (issue #566): revisa os passageiros indicados com o modelo barato primeiro, sem mudar nada
   if (corpo?.simular === true && Array.isArray(corpo.clientes) && corpo.clientes.length) {
     const triagem = typeof corpo.triagem === "string" ? corpo.triagem : undefined;

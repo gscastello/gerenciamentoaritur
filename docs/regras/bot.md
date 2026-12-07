@@ -451,9 +451,20 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
 - **Dados na marca** (issue #420, `marcaDaEquipe.ts`): "Agendado ☑️ seg Ida Estiva 2P" — dia, sentido, quantidade,
   ponto/local, bairro e cidade da Volta escritos pela equipe na marca **vencem a leitura**. A marca sozinha continua igual.
 
-## Passagem a mais na reserva de outro telefone (#603)
+## Passagem marcada por outra pessoa (#608)
 
-O bot faz sozinho, na mensagem do cliente: contato de quem marcou + o cliente dizendo que foi essa pessoa que marcou (ou "na
-reserva dela") + "mais N passagem" (soma) ou "serão N" (total). Só falas do cliente (`somaPura.ts`, sem IA), na única reserva
-futura daquele número. Zero ou várias reservas, lotação, ou reserva mexida pela equipe depois do contato → pendência. Nada é
-enviado a quem pediu. A sentinela não abre "Pedido sem reserva" nesse caso.
+Liga em `settings.reserva_de_outro = {"ativo": true}` (sem a linha, desligado). Só fora do modo ia/piloto, para telefone sem
+reserva futura e conversa que não lançou nenhuma. A IA (triagem no modelo barato) entende o pedido nas palavras do cliente,
+sem frases fixas; no máximo uma triagem por conversa a cada 2 h, salvo número novo.
+
+- Sem o número de quem marcou (contato ou digitado): pergunta. Dois números diferentes: pergunta de novo.
+- Zero ou várias passagens naquele número: pendência.
+- Consultar, somar, trocar endereço ou ponto: direto (alterações pelo revisor, com as travas dele). O resumo vai só a quem
+  marcou; quem pediu recebe texto sem dados.
+- Cancelar, trocar o dia ou o sentido: pergunta a quem marcou ("Posso fazer?"), sem dizer quem pediu. Só um sim claro, lido
+  pela IA, aplica, e só naquela reserva. Não: fica como está, pendência. Sem resposta, fora da janela de 24 h ou sem
+  conversa: pendência para a equipe.
+- Tirar parte das passagens: equipe.
+- Com pendência aberta (ou alterada há menos de 48 h), "Agendado ☑️" e "Atualizado ☑️" não lançam outra reserva (nota na
+  conversa) e a sentinela não cobra.
+- Testar sem gravar nem enviar (gasta IA): `revisor-reservas` com `{"simular": true, "outro": {"conversa": <id>}}`.

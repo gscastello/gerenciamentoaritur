@@ -36,7 +36,22 @@ import {
 } from "./revisaoPura.ts";
 import { falhaDoServicoDaIa, sistemaComCache, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
 import { situacaoDaIa } from "./rascunhoReserva.ts";
-import { somaNaReservaDeOutro } from "./somaPura.ts";
+import {
+  FERRAMENTA_RESPOSTA,
+  FERRAMENTA_TRIAGEM,
+  INSTRUCOES_RESPOSTA,
+  INSTRUCOES_TRIAGEM,
+  JANELA_MS,
+  type Mudanca,
+  passagemMarcada,
+  pedidoAoDono,
+  PERGUNTA_QUEM_MARCOU,
+  separarPorConfirmacao,
+  telefoneInformado,
+  triagemValida,
+  valeTriar,
+  VOU_CONFIRMAR,
+} from "./outraReservaPura.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -104,7 +119,7 @@ async function reservasDoCliente(customerId: string, hoje: string, botId: string
 }
 
 /** Conversa do passageiro (14 dias): o texto todo para o modelo e só cliente+equipe para a prova. */
-async function conversaDoCliente(telefone: string) {
+async function conversaDoCliente(telefone: string, aPartirDe?: string) {
   const { data: variantes } = await supabaseAdmin.rpc("fn_variantes_telefone", { p_telefone: telefone });
   const formas = ((variantes as string[] | null) ?? [telefone]).flatMap((v) => [v, `55${v}`]);
   const { data: convs } = await supabaseAdmin
@@ -114,7 +129,7 @@ async function conversaDoCliente(telefone: string) {
     .is("deleted_at", null);
   const ids = ((convs ?? []) as Linha[]).map((c) => c.id);
   if (!ids.length) return { texto: "", prova: "", falas: [] as FalaDaRevisao[], chatwoot: null as number | null };
-  const desde = new Date(Date.now() - 14 * 86400 * 1000).toISOString();
+  const desde = aPartirDe ?? new Date(Date.now() - 14 * 86400 * 1000).toISOString();
   const { data: obs } = await supabaseAdmin
     .from("bot_observations")
     .select("author, content, created_at")
@@ -160,6 +175,7 @@ async function chamarRevisor(
   system: ReturnType<typeof sistemaComCache>,
   conteudo: string,
   modelo = MODELO,
+  ferramenta: { name: string } = FERRAMENTA_DA_REVISAO,
 ): Promise<{ entrada: Linha | null; custo: number }> {
   const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
   if (!apiKey) throw new Error("Falta ANTHROPIC_API_KEY nos secrets da função.");
@@ -170,7 +186,7 @@ async function chamarRevisor(
       model: modelo,
       max_tokens: 3000,
       system,
-      tools: [FERRAMENTA_DA_REVISAO],
+      tools: [ferramenta],
       // os modelos 5.5 maiores não aceitam ferramenta forçada: a instrução pede a ferramenta
       tool_choice: { type: "auto" },
       messages: [{ role: "user", content: conteudo }],
@@ -179,7 +195,7 @@ async function chamarRevisor(
   });
   if (!res.ok) throw new Error(`revisor: ${res.status} ${(await res.text()).slice(0, 200)}`);
   const corpo = await res.json();
-  const bloco = (corpo.content ?? []).find((b: Linha) => b.type === "tool_use" && b.name === FERRAMENTA_DA_REVISAO.name);
+  const bloco = (corpo.content ?? []).find((b: Linha) => b.type === "tool_use" && b.name === ferramenta.name);
   return { entrada: bloco?.input ?? null, custo: custoUsd(modelo, corpo.usage) };
 }
 
@@ -406,8 +422,17 @@ async function avisarCancelamento(chatwoot: number, reservas: ReservaRevisada[],
 export async function revisarCliente(
   customerId: string,
   assinaturaAntes: string,
-  opcoes: { simular?: boolean; equipeConfirmou?: boolean; triagem?: string } = {},
+  opcoes: {
+    simular?: boolean;
+    equipeConfirmou?: boolean;
+    triagem?: string;
+    /** outra pessoa pede mudança na reserva deste passageiro (issue #608): a conversa é a dela */
+    pedidoDeOutro?: { telefone: string; reservaId: string; desde: string };
+  } = {},
 ) {
+  const outro = opcoes.pedidoDeOutro;
+  let aConfirmar: Mudanca | null = null;
+  const diretas: Correcao[] = [];
   const triagem = opcoes.triagem ?? TRIAGEM;
   const simular = opcoes.simular === true;
   const equipeConfirmou = opcoes.equipeConfirmou === true;
@@ -440,12 +465,15 @@ export async function revisarCliente(
     }
   };
   try {
-    const reservas = await reservasDoCliente(customerId, hoje, botId);
+    const reservas = (await reservasDoCliente(customerId, hoje, botId)).filter((r) => !outro || r.id === outro.reservaId);
     if (!reservas.length) {
       if (linhaId) await gravar({ assinatura: assinaturaAntes, resultado: "ok" });
       return { resultado: "ok", semReserva: true };
     }
-    const conversa = await conversaDoCliente(cliente.phone);
+    const conversa = await conversaDoCliente(outro?.telefone ?? cliente.phone, outro?.desde);
+    // o resumo vai sempre ao dono da reserva; quem pediu recebe texto sem dados
+    const doDono = outro ? (await conversaDoCliente(cliente.phone)).chatwoot : conversa.chatwoot;
+    const chatwootDoDono = outro && doDono === conversa.chatwoot ? null : doDono;
     const aplicados: string[] = [];
     const pendenciasTexto: string[] = [];
     let mudouParaOCliente = false;
@@ -494,12 +522,14 @@ export async function revisarCliente(
         extras,
       );
       const passadas = await viagensPassadas(customerId, hoje);
-      const marcaDaEquipe = equipeConfirmou
+      const marcaDaEquipe = outro
+        ? "QUEM ESCREVE NESTA CONVERSA NÃO É O PASSAGEIRO: é outra pessoa pedindo mudança na reserva que este passageiro marcou. Aponte só o que o pedido dela muda nesta reserva, com o trecho literal.\n\n"
+        : equipeConfirmou
         ? 'A EQUIPE ACABOU DE MARCAR "Atualizado ☑️" NA CONVERSA: as reservas têm de ficar como a conversa combinou. Aponte TODA diferença (dia, sentido, ponto, bairro, embarque, desembarque, quantidade), com o trecho literal.\n\n'
         : "";
       const conteudo = `${marcaDaEquipe}PASSAGEIRO: ${cliente.name || "(sem nome)"}\n\nRESERVAS FUTURAS (revise estas):\n${reservasParaOPrompt(ativas, nomes)}\n\nVIAGENS PASSADAS (já feitas; os pedidos delas na conversa NÃO valem para as futuras):\n${passadas}\n\nCONVERSA (mais antiga primeiro):\n${conversa.texto}`;
       // a triagem só fecha a revisão quando não acha nada; a "Atualizado ☑️" da equipe vai direto ao capaz
-      let r = triagem && podeTriar(conversa.falas, equipeConfirmou) ? await chamarRevisor(system, conteudo, triagem) : null;
+      let r = !outro && triagem && podeTriar(conversa.falas, equipeConfirmou) ? await chamarRevisor(system, conteudo, triagem) : null;
       if (r) custo += r.custo;
       if (r && triagemLimpa(r.entrada)) {
         modeloUsado = triagem;
@@ -529,6 +559,10 @@ export async function revisarCliente(
       for (const c of desistencias.cancelar) {
         const alvo = ativas.find((x) => x.id === c.reserva_id) as ReservaRevisada;
         const qual = `${alvo.direcao === "ida" ? "Ida" : "Volta"} ${alvo.data}`;
+        if (outro) {
+          aConfirmar = { cancelar: true };
+          continue;
+        }
         if (simular) {
           aplicados.push(`[simulação] cancelaria a ${qual}: "${c.evidencia}"`);
           continue;
@@ -542,8 +576,8 @@ export async function revisarCliente(
         aplicados.push(`cancelada a ${qual}: o cliente desistiu ("${c.evidencia}")`);
         evento("revisor_cancelou", { reserva: alvo.id, data: alvo.data, direcao: alvo.direcao });
       }
-      if (canceladas.length && conversa.chatwoot) {
-        await avisarCancelamento(conversa.chatwoot, canceladas, cliente.name, hoje).catch((err) =>
+      if (canceladas.length && chatwootDoDono) {
+        await avisarCancelamento(chatwootDoDono, canceladas, cliente.name, hoje).catch((err) =>
           evento("bot_aviso", { aviso: "cancelamento_sem_aviso", erro: String(err).slice(0, 200) })
         );
       }
@@ -563,8 +597,16 @@ export async function revisarCliente(
         // o lugar diz o sentido (issue #426)
         ...(await geografiaDeSaoLuis()),
       });
-      for (const c of decisao.correcoes) {
+      for (let c of decisao.correcoes) {
         const alvo = ativas.find((x) => x.id === c.reserva_id) as ReservaRevisada;
+        if (outro) {
+          const partes = separarPorConfirmacao(c, alvo);
+          // cancelamento pedido junto vence a troca de dia
+          aConfirmar ??= partes.confirmar;
+          if (partes.equipe) pendenciasTexto.push(partes.equipe);
+          if (!partes.direta) continue;
+          c = partes.direta;
+        }
         if (simular) {
           aplicados.push(...c.motivos.map((m) => `[simulação] ${alvo.direcao} ${alvo.data}: ${m}`));
           continue;
@@ -572,6 +614,7 @@ export async function revisarCliente(
         try {
           await aplicarCorrecao(c, alvo, { botId });
           aplicados.push(...c.motivos);
+          diretas.push(c);
           // dia, sentido, ponto, quantidade ou OUTRO endereço geram aviso; completar não (dono, 07/12)
           if (c.data || c.sentido || c.ponto || c.quantidade || enderecoTrocado(alvo, c)) mudouParaOCliente = true;
         } catch (err) {
@@ -588,9 +631,9 @@ export async function revisarCliente(
     // 3) preço pela tabela, com os dados já corrigidos
     if (simular) {
       evento("revisor_simulacao", { aplicados: aplicados.length, pendencias: pendenciasTexto.length, custo });
-      return { resultado: "simulacao", aplicados, pendencias: pendenciasTexto, achados, custo, modelo: modeloUsado };
+      return { resultado: "simulacao", aplicados, pendencias: pendenciasTexto, achados, custo, modelo: modeloUsado, aConfirmar, diretas };
     }
-    const depois = await reservasDoCliente(customerId, hoje, botId);
+    const depois = (await reservasDoCliente(customerId, hoje, botId)).filter((r) => !outro || r.id === outro.reservaId);
     for (const r of depois) {
       const mudou = await conferirPreco(r, { botId });
       if (!mudou) continue;
@@ -598,8 +641,8 @@ export async function revisarCliente(
     }
 
     // 4) cliente vê o resumo atualizado; o resto vira pendência
-    if (mudouParaOCliente && conversa.chatwoot) {
-      await avisarCliente(conversa.chatwoot, await reservasDoCliente(customerId, hoje, botId), cliente.name, hoje).catch(() => {});
+    if (mudouParaOCliente && chatwootDoDono) {
+      await avisarCliente(chatwootDoDono, await reservasDoCliente(customerId, hoje, botId), cliente.name, hoje).catch(() => {});
     }
     if (pendenciasTexto.length) {
       await abrirPendencia(customerId, cliente.phone, pendenciasTexto.join("\n"), assinaturaAntes, urgente);
@@ -616,7 +659,7 @@ export async function revisarCliente(
       custo,
     });
     evento("revisor_cliente", { resultado, aplicados: aplicados.length, pendencias: pendenciasTexto.length, custo, equipe: equipeConfirmou });
-    return { resultado, aplicados, pendencias: pendenciasTexto.length };
+    return { resultado, aplicados, pendencias: pendenciasTexto.length, aConfirmar, diretas };
   } catch (err) {
     await gravar({
       assinatura: assinaturaAntes,
@@ -681,81 +724,304 @@ export async function revisarPelaMarca(entrada: { telefone: string; chatwootConv
   }
 }
 
-/**
- * Mais passagens na reserva que outro telefone marcou (issue #603): o bot age sozinho, pela fala do
- * cliente (somaPura). `true` = tratado aqui (somou ou abriu pendência): não lançar outra reserva.
- * Avisa quem pediu (sem dados da reserva) e o dono da reserva (resumo atualizado).
- */
-export async function somarNaReservaDeOutro(entrada: { telefone: string; chatwootConversationId: number }): Promise<boolean> {
-  let pedido: ReturnType<typeof somaNaReservaDeOutro> = null;
+// ---------------------------------------------------------------------------
+// Passagem que OUTRA pessoa marcou (issue #608). Estado na pendência (support_tickets.meta).
+// ---------------------------------------------------------------------------
+
+const ASSUNTO_DE_OUTRO = "Passagem marcada por outra pessoa";
+const ASSUNTO_CONFIRMAR = "Confirmar com quem marcou";
+
+/** Liga em settings.reserva_de_outro = {ativo: true}. Sem a linha, desligado. */
+async function reservaDeOutroLigada(): Promise<boolean> {
+  const { data } = await supabaseAdmin.from("settings").select("value").eq("key", "reserva_de_outro").maybeSingle();
+  return data?.value?.ativo === true;
+}
+
+async function pendenciasDeOutro(chatwoot: number): Promise<Linha[]> {
+  const { data, error } = await supabaseAdmin
+    .from("support_tickets")
+    .select("id, status, meta")
+    .eq("meta->>reserva_de_outro", "true")
+    .eq("meta->>chatwoot_conversation_id", String(chatwoot))
+    .order("created_at", { ascending: false })
+    .limit(10);
+  if (error) throw new Error(`support_tickets: ${error.message}`);
+  return (data ?? []) as Linha[];
+}
+
+/** Há pedido desta conversa sobre a reserva de outro telefone? Então Agendado/Atualizado não lança outra. */
+export async function pedidoDeOutroDaConversa(chatwoot: number): Promise<boolean> {
   try {
-    const conversa = await conversaDoCliente(entrada.telefone);
-    pedido = somaNaReservaDeOutro(conversa.falas);
-    if (!pedido) return false;
-    const oQue = pedido.somar ? `mais ${pedido.somar}` : `${pedido.total} no total`;
-    const pendencia = async (detalhe: string) => {
-      // roda a cada mensagem do cliente: uma pendência por conversa
-      const { data: aberta } = await supabaseAdmin
-        .from("support_tickets")
-        .select("id")
-        .eq("status", "aberta")
-        .eq("meta->>soma_conversa", String(entrada.chatwootConversationId))
-        .limit(1);
-      if (aberta?.length) return true;
-      await supabaseAdmin.rpc("rpc_open_support_ticket", {
-        p_subject: "Somar passagem em outra reserva",
-        p_detail: `${detalhe} Pediram ${oQue} na reserva do telefone ${pedido?.telefone}.`,
-        p_phone: entrada.telefone,
-        p_customer_id: null,
-        p_source: "whatsapp",
-        p_meta: { chatwoot_conversation_id: entrada.chatwootConversationId, soma_conversa: entrada.chatwootConversationId },
+    return (await pendenciasDeOutro(chatwoot)).some(
+      (t) => t.status === "aberta" || Date.now() - Date.parse(t.meta?.aplicado_em ?? 0) < JANELA_MS,
+    );
+  } catch (err) {
+    evento("bot_erro", { etapa: "reserva_de_outro_consulta", erro: String(err).slice(0, 300) });
+    return false;
+  }
+}
+
+async function salvarEstado(
+  aberta: Linha | null,
+  entrada: { telefone: string; chatwootConversationId: number },
+  assunto: string,
+  detalhe: string,
+  meta: Linha,
+  resolver = false,
+) {
+  const completo = { ...(aberta?.meta ?? {}), ...meta, reserva_de_outro: true, chatwoot_conversation_id: entrada.chatwootConversationId };
+  let id = aberta?.id;
+  if (!id) {
+    const { error } = await supabaseAdmin.rpc("rpc_open_support_ticket", {
+      p_subject: assunto,
+      p_detail: detalhe,
+      p_phone: entrada.telefone,
+      p_customer_id: null,
+      p_source: "whatsapp",
+      p_meta: completo,
+    });
+    if (error) throw new Error(`pendência: ${error.message}`);
+    if (!resolver) return;
+    id = (await pendenciasDeOutro(entrada.chatwootConversationId))[0]?.id;
+  }
+  const { error } = await supabaseAdmin
+    .from("support_tickets")
+    .update({
+      subject: assunto,
+      detail: detalhe.slice(0, 1500),
+      meta: completo,
+      ...(resolver ? { status: "resolvida", resolved_at: new Date().toISOString() } : {}),
+    })
+    .eq("id", id);
+  if (error) throw new Error(`pendência: ${error.message}`);
+}
+
+async function reservasDoTelefone(telefone: string) {
+  const { data: bot } = await supabaseAdmin.from("users").select("id").eq("name", "Bot WhatsApp").maybeSingle();
+  const botId: string | null = bot?.id ?? null;
+  const { data: clienteId, error } = await supabaseAdmin.rpc("fn_cliente_por_telefone", { p_telefone: telefone });
+  if (error) throw new Error(`fn_cliente_por_telefone: ${error.message}`);
+  const reservas = clienteId ? await reservasDoCliente(String(clienteId), diaCivil(new Date()), botId) : [];
+  return { clienteId: clienteId ? String(clienteId) : null, reservas, botId };
+}
+
+/** A conversa já lançou alguma reserva futura (para outra pessoa, por exemplo)? */
+async function conversaTemReservaFutura(conversationId: string): Promise<boolean> {
+  const { data, error } = await supabaseAdmin
+    .from("reservation_drafts")
+    .select("reservations!inner(status, trips!inner(trip_date))")
+    .eq("conversation_id", conversationId)
+    .in("reservations.status", ["confirmada", "pendente"])
+    .gte("reservations.trips.trip_date", diaCivil(new Date()))
+    .limit(1);
+  if (error) throw new Error(`reservation_drafts: ${error.message}`);
+  return !!data?.length;
+}
+
+/**
+ * Cliente sem passagem no telefone: a IA (triagem barata) diz se ele fala da passagem que outra pessoa
+ * marcou. Sem o número, pergunta; com ele, altera pelo revisor o que é direto e pede o sim de quem
+ * marcou para cancelar ou trocar o dia/sentido. `simular` devolve o plano sem gravar nem enviar.
+ */
+export async function tratarReservaDeOutro(
+  entrada: { telefone: string; chatwootConversationId: number; conversationId: string },
+  opcoes: { simular?: boolean } = {},
+) {
+  const simular = opcoes.simular === true;
+  try {
+    if (!simular && !(await reservaDeOutroLigada())) return { resultado: "desligado" };
+    if ((await reservasDoTelefone(entrada.telefone)).reservas.length) return { resultado: "tem_reserva" };
+    if (await conversaTemReservaFutura(entrada.conversationId)) return { resultado: "tem_reserva" };
+
+    const tickets = await pendenciasDeOutro(entrada.chatwootConversationId);
+    const aberta = tickets.find((t) => t.status === "aberta") ?? null;
+    if (aberta && aberta.meta?.aguardando !== "cliente") return { resultado: "em_andamento" };
+    // o que já foi aplicado não conta de novo ("mais uma" não soma duas vezes)
+    const aplicadoEm = Math.max(0, ...tickets.map((t) => Date.parse(t.meta?.aplicado_em ?? 0) || 0));
+    const desde = new Date(Math.max(Date.now() - JANELA_MS, aplicadoEm)).toISOString();
+    const falas = (await conversaDoCliente(entrada.telefone, desde)).falas.filter((f) => f.quem === "cliente");
+    if (!falas.length) return { resultado: "sem_falas" };
+    const informado = telefoneInformado(falas, entrada.telefone);
+    const numero = informado && informado !== "dois" ? informado.telefone : informado;
+
+    if (!simular) {
+      const { data: conv } = await supabaseAdmin.from("whatsapp_conversations").select("state").eq("id", entrada.conversationId).maybeSingle();
+      if (!valeTriar(conv?.state?.triagem_outro, falas, numero)) return { resultado: "sem_triagem" };
+      await supabaseAdmin
+        .from("whatsapp_conversations")
+        .update({ state: { ...(conv?.state ?? {}), triagem_outro: { em: new Date().toISOString(), numero } } })
+        .eq("id", entrada.conversationId);
+    }
+    const lida = await chamarRevisor(
+      sistemaComCache(INSTRUCOES_TRIAGEM, ""),
+      `MENSAGENS DO CLIENTE (mais antiga primeiro):\n${falas.map((f) => f.texto.slice(0, 600)).join("\n")}`,
+      TRIAGEM || MODELOS.rapido,
+      FERRAMENTA_TRIAGEM,
+    );
+    const triagem = triagemValida(lida.entrada);
+    evento("reserva_de_outro_triagem", { conversa: entrada.chatwootConversationId, acao: triagem?.acao ?? null, custo: lida.custo });
+    if (!triagem || triagem.acao === "outro") return { resultado: "nao_e", custo: lida.custo };
+    const pedido = `Pediram (${triagem.acao}): "${triagem.trecho}".`;
+
+    if (!numero || numero === "dois") {
+      const perguntas = Number(aberta?.meta?.perguntas ?? 0);
+      // sem número, uma pergunta; com dois números, mais uma. Depois é da equipe.
+      if (perguntas >= (numero === "dois" ? 2 : 1)) return { resultado: "ja_perguntou" };
+      if (simular) return { resultado: "perguntaria", triagem, envia: PERGUNTA_QUEM_MARCOU };
+      await salvarEstado(aberta, entrada, ASSUNTO_DE_OUTRO, `${pedido} Perguntei quem marcou.`, {
+        perguntas: perguntas + 1,
+        aguardando: "cliente",
       });
+      await avisarTexto(entrada.chatwootConversationId, PERGUNTA_QUEM_MARCOU);
+      return { resultado: "perguntou" };
+    }
+
+    const dono = await reservasDoTelefone(numero);
+    const passagens = dono.reservas.filter((r) => r.tipo === "passagem");
+    if (passagens.length !== 1 || !dono.clienteId) {
+      if (simular) return { resultado: "equipe", triagem, telefone: numero, reservas: passagens.length };
+      await salvarEstado(aberta, entrada, ASSUNTO_DE_OUTRO, `${pedido} Há ${passagens.length} passagens futuras no telefone ${numero}: ajuste pela Agenda.`, {
+        telefone_dono: numero,
+        aguardando: "equipe",
+      });
+      return { resultado: "equipe" };
+    }
+    const r = passagens[0];
+    const estado = { telefone_dono: numero, reserva_id: r.id };
+    if (triagem.acao === "consultar") {
+      if (simular) return { resultado: "consultaria", triagem, envia: passagemMarcada(r) };
+      await salvarEstado(aberta, entrada, ASSUNTO_DE_OUTRO, pedido, { ...estado, aplicado_em: new Date().toISOString() }, true);
+      await avisarTexto(entrada.chatwootConversationId, passagemMarcada(r));
+      return { resultado: "consultou" };
+    }
+
+    const { data: assinatura } = await supabaseAdmin.rpc("fn_assinatura_revisao", { p_customer_id: dono.clienteId });
+    const revisao = await revisarCliente(dono.clienteId, String(assinatura ?? ""), {
+      simular,
+      pedidoDeOutro: { telefone: entrada.telefone, reservaId: r.id, desde },
+    });
+    if (revisao.resultado === "erro") throw new Error("o revisor falhou");
+    const mudanca = revisao.aConfirmar ?? null;
+    const diretas = revisao.diretas ?? [];
+    const doDono = await conversaDoCliente(numero);
+    const ultima = doDono.falas.filter((f) => f.quem === "cliente").at(-1)?.em;
+    // fora da janela de 24 h do WhatsApp (ou sem conversa) não dá para perguntar: vai para a equipe
+    const podePerguntar = !!doDono.chatwoot && doDono.chatwoot !== entrada.chatwootConversationId &&
+      !!ultima && Date.now() - Date.parse(ultima) < 24 * 3600 * 1000;
+    if (simular) {
+      return { resultado: "simulacao", triagem, telefone: numero, revisao, pergunta: mudanca && podePerguntar ? pedidoAoDono(mudanca, r) : null };
+    }
+
+    const aplicado = diretas.length ? { aplicado_em: new Date().toISOString() } : {};
+    if (diretas.length) {
+      const nova = diretas.find((c) => c.quantidade != null)?.quantidade;
+      const depois = (await reservasDoTelefone(numero)).reservas.find((x) => x.id === r.id) ?? r;
+      await chatwootClient
+        .postMessage(entrada.chatwootConversationId, `🤖 Bot alterou a reserva do telefone ${numero}: ${diretas.flatMap((c) => c.motivos).join("; ")}`, { private: true })
+        .catch((err) => evento("bot_aviso", { aviso: "nota_do_bot", erro: String(err).slice(0, 200) }));
+      await avisarTexto(entrada.chatwootConversationId, nova ? mensagemDeSoma(depois, nova) : passagemMarcada(depois));
+    }
+    if (mudanca) {
+      await salvarEstado(
+        aberta,
+        entrada,
+        podePerguntar ? ASSUNTO_DE_OUTRO : ASSUNTO_CONFIRMAR,
+        `${pedido} Reserva do telefone ${numero}. ${podePerguntar ? "Perguntei a quem marcou; aguardando." : "Confirme com quem marcou antes de mudar."}`,
+        {
+          ...estado,
+          ...aplicado,
+          mudanca,
+          aguardando: podePerguntar ? "dono" : "equipe",
+          conversa_dono: podePerguntar ? doDono.chatwoot : null,
+          pedido_em: new Date().toISOString(),
+        },
+      );
+      if (podePerguntar) await avisarTexto(doDono.chatwoot as number, pedidoAoDono(mudanca, r));
+      await avisarTexto(entrada.chatwootConversationId, VOU_CONFIRMAR);
+      return { resultado: podePerguntar ? "perguntou_ao_dono" : "equipe" };
+    }
+    const resolvido = diretas.length > 0 && !revisao.pendencias;
+    await salvarEstado(
+      aberta,
+      entrada,
+      ASSUNTO_DE_OUTRO,
+      `${pedido} Reserva do telefone ${numero}. ${resolvido ? "Alterada pelo bot." : "Confira pela Agenda."}`,
+      { ...estado, ...aplicado, aguardando: "equipe" },
+      resolvido,
+    );
+    return { resultado: resolvido ? "alterou" : "equipe" };
+  } catch (err) {
+    evento("bot_erro", { etapa: "reserva_de_outro", erro: String(err).slice(0, 300) });
+    return { resultado: "erro" };
+  }
+}
+
+/**
+ * Quem marcou respondeu à pergunta: a IA lê se concordou; com um sim claro, aplica SÓ aquela mudança
+ * naquela reserva. `true` = a mensagem era a resposta (sim ou não).
+ */
+export async function responderPedidoAoDono(chatwoot: number): Promise<boolean> {
+  try {
+    if (!(await reservaDeOutroLigada())) return false;
+    const { data: tickets } = await supabaseAdmin
+      .from("support_tickets")
+      .select("id, phone, meta")
+      .eq("status", "aberta")
+      .eq("meta->>reserva_de_outro", "true")
+      .eq("meta->>aguardando", "dono")
+      .eq("meta->>conversa_dono", String(chatwoot))
+      .limit(2);
+    // duas perguntas em aberto para a mesma pessoa: um "sim" não diz qual; fica com a equipe
+    if (tickets?.length !== 1) return false;
+    const t = tickets[0] as Linha;
+    const m = t.meta as Linha;
+    const mudanca = m.mudanca as Mudanca;
+    const { reservas, botId } = await reservasDoTelefone(String(m.telefone_dono));
+    const falas = (await conversaDoCliente(String(m.telefone_dono), String(m.pedido_em))).falas.filter((f) => f.quem === "cliente");
+    if (!falas.length) return false;
+    const r = reservas.find((x) => x.id === m.reserva_id);
+    const entrada = { telefone: String(t.phone), chatwootConversationId: Number(m.chatwoot_conversation_id) };
+    const paraEquipe = async (detalhe: string) => {
+      await salvarEstado(t, entrada, ASSUNTO_CONFIRMAR, `${detalhe} Reserva do telefone ${m.telefone_dono}.`, { aguardando: "equipe" });
       return true;
     };
-    const { data: bot } = await supabaseAdmin.from("users").select("id").eq("name", "Bot WhatsApp").maybeSingle();
-    const botId: string | null = bot?.id ?? null;
-    const { data: clienteId } = await supabaseAdmin.rpc("fn_cliente_por_telefone", { p_telefone: pedido.telefone });
-    const reservas = clienteId
-      ? (await reservasDoCliente(String(clienteId), diaCivil(new Date()), botId)).filter((r) => r.tipo === "passagem")
-      : [];
-    if (reservas.length !== 1) return await pendencia(`Há ${reservas.length} reservas futuras nesse telefone: ajuste pela Agenda.`);
-    const r = reservas[0];
-    // a marca repetida não soma de novo
-    if (r._bruta.extra_data?.soma_de_outro === pedido.contatoEm) return true;
-    const nova = pedido.somar ? r.quantidade + pedido.somar : Number(pedido.total);
-    if (nova <= r.quantidade) return true;
+    if (!r) return await paraEquipe("A reserva não está mais ativa.");
+    const lida = await chamarRevisor(
+      sistemaComCache(INSTRUCOES_RESPOSTA, ""),
+      `PERGUNTA: ${pedidoAoDono(mudanca, r)}\n\nRESPOSTA DA PESSOA:\n${falas.map((f) => f.texto.slice(0, 600)).join("\n")}`,
+      TRIAGEM || MODELOS.rapido,
+      FERRAMENTA_RESPOSTA,
+    );
+    const resposta = lida.entrada?.resposta;
+    evento("reserva_de_outro_resposta", { conversa: chatwoot, resposta: resposta ?? null, custo: lida.custo });
+    if (resposta === "nao") return await paraEquipe("Quem marcou NÃO autorizou: a reserva fica como está. Avise quem pediu.");
+    if (resposta !== "sim") return false;
     const mexida = (await mexidaPelaEquipe([r.id], botId))[r.id];
-    if (mexida && Date.parse(mexida) > Date.parse(pedido.contatoEm)) {
-      return await pendencia(`A reserva já foi mexida pela equipe (está com ${r.quantidade}): confira.`);
+    if (mexida && Date.parse(mexida) > Date.parse(m.pedido_em)) {
+      return await paraEquipe("Autorizado, mas a equipe mexeu na reserva depois do pedido: confira.");
     }
-    const { data, error } = await supabaseAdmin.rpc("rpc_edit_reservation", {
-      p_reservation_id: r.id,
-      p_details: null,
-      p_quantity: nova,
-      p_contact: null,
-      p_move: null,
-      p_paid: null,
-      p_proof: null,
-      p_extra_data: { soma_de_outro: pedido.contatoEm },
-      p_status: null,
-      p_actor: botId,
-    });
-    if (error || data?.success === false) return await pendencia(`Não consegui somar: ${String(error?.message ?? data?.message).slice(0, 120)}.`);
-    const resumo = `${r.direcao === "ida" ? "Ida" : "Volta"} ${r.data.split("-").reverse().slice(0, 2).join("/")}: quantidade ${r.quantidade} → ${nova} (reserva do telefone ${pedido.telefone})`;
-    await chatwootClient
-      .postMessage(entrada.chatwootConversationId, `🤖 Bot alterou: ${resumo}`, { private: true })
-      .catch((err) => evento("bot_aviso", { aviso: "nota_do_bot", erro: String(err).slice(0, 200) }));
-    await avisarTexto(entrada.chatwootConversationId, mensagemDeSoma(r, nova));
-    const outro = await conversaDoCliente(pedido.telefone);
-    if (outro.chatwoot && outro.chatwoot !== entrada.chatwootConversationId) {
-      await avisarCliente(outro.chatwoot, [{ ...r, quantidade: nova }], null, diaCivil(new Date()))
-        .catch((err) => evento("bot_aviso", { aviso: "cliente_sem_aviso", erro: String(err).slice(0, 200) }));
+    const hoje = diaCivil(new Date());
+    if (mudanca.cancelar) {
+      if ((await reservasPagas([r.id])).length) return await paraEquipe("Autorizado o cancelamento, mas a reserva está paga.");
+      const { data, error } = await supabaseAdmin.rpc("rpc_cancel_reservation", { p_reservation_id: r.id, p_actor: botId });
+      if (error || data?.success === false) return await paraEquipe("Autorizado, mas não consegui cancelar.");
+      for (const c of [chatwoot, entrada.chatwootConversationId]) await avisarCancelamento(c, [r], null, hoje).catch(() => {});
+    } else {
+      try {
+        await aplicarCorrecao(mudanca as Correcao, r, { botId });
+      } catch (err) {
+        return await paraEquipe(`Autorizado, mas não consegui mudar: ${String(err).slice(0, 120)}.`);
+      }
+      const depois = (await reservasDoTelefone(String(m.telefone_dono))).reservas.find((x) => x.id === r.id);
+      if (depois) {
+        await avisarCliente(chatwoot, [depois], null, hoje).catch(() => {});
+        await avisarTexto(entrada.chatwootConversationId, passagemMarcada(depois));
+      }
     }
-    evento("revisor_somou_em_outra", { reserva: r.id, de: r.quantidade, para: nova });
+    await salvarEstado(t, entrada, ASSUNTO_DE_OUTRO, "Quem marcou autorizou; mudança feita pelo bot.", { aplicado_em: new Date().toISOString() }, true);
     return true;
   } catch (err) {
-    evento("bot_erro", { etapa: "somar_em_outra", erro: String(err).slice(0, 300) });
-    // com o pedido reconhecido, nunca lançar uma segunda reserva por causa de um erro
-    return pedido != null;
+    evento("bot_erro", { etapa: "resposta_de_quem_marcou", erro: String(err).slice(0, 300) });
+    return false;
   }
 }

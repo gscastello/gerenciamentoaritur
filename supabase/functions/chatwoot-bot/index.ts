@@ -60,7 +60,7 @@ import { assinaturaChatwootValida } from "../_shared/chatwootSignature.ts";
 import { handleIncomingMessage } from "../_shared/conversationEngine.ts";
 import { registrarObservacao } from "../_shared/observacoes.ts";
 import { MENSAGEM_ILEGIVEL, ehMarcaDeAgendado, ehMarcaDeCorrecao, textoEditado } from "../_shared/rascunhoPuro.ts";
-import { revisarPelaMarca, somarNaReservaDeOutro } from "../_shared/revisor.ts";
+import { pedidoDeOutroDaConversa, responderPedidoAoDono, revisarPelaMarca, tratarReservaDeOutro } from "../_shared/revisor.ts";
 import {
   atualizarReservasAConfirmar,
   lancarPeloAgendado,
@@ -120,6 +120,31 @@ function emSegundoPlano(p: Promise<unknown>) {
   // deno-lint-ignore no-explicit-any
   const runtime = (globalThis as any).EdgeRuntime;
   if (runtime?.waitUntil) runtime.waitUntil(seguro);
+}
+
+const ESPERA_PARA_JUNTAR_MS = Number(Deno.env.get("BOT_ESPERA_MS") ?? "5000");
+
+/** Pedido sobre passagem de outra pessoa (issue #608), depois que o cliente termina de escrever. */
+async function triarReservaDeOutro(e: { telefone: string; chatwootConversationId: number; conversationId: string; mensagemId: number }) {
+  await new Promise((r) => setTimeout(r, ESPERA_PARA_JUNTAR_MS));
+  const { data: maisNova } = await supabaseAdmin
+    .from("bot_observations")
+    .select("id")
+    .eq("chatwoot_conversation_id", e.chatwootConversationId)
+    .eq("author", "cliente")
+    .gt("chatwoot_message_id", e.mensagemId)
+    .limit(1);
+  // chegou mensagem mais nova: é ela que dispara a triagem
+  if (!maisNova?.length) await tratarReservaDeOutro(e);
+}
+
+/** Marca da equipe num pedido sobre a reserva de outro telefone: não vira reserva nova, e não fica calada. */
+async function marcaEhDeOutro(chatwoot: number) {
+  if (!(await pedidoDeOutroDaConversa(chatwoot))) return false;
+  await chatwootClient
+    .postMessage(chatwoot, "🤖 Não lancei: o pedido é sobre a passagem marcada em outro telefone. Confira em Pendências e ajuste pela Agenda.", { private: true })
+    .catch((err) => evento("bot_aviso", { aviso: "nota_do_bot", erro: String(err).slice(0, 200) }));
+  return true;
 }
 
 /** Tempo para a transcrição do Chatwoot chegar antes de o bot transcrever sozinho (ela leva 4–11 s). */
@@ -284,8 +309,8 @@ async function processar(body: any, opcoes: { transcricao?: boolean } = {}) {
     atividade.mensagemId &&
     conversaEspelhada &&
     ehMarcaDeAgendado(atividade.texto) &&
-    // pedido que é da reserva de outro telefone não vira reserva nova (issue #603)
-    !(await somarNaReservaDeOutro({ telefone: atividade.telefone, chatwootConversationId: atividade.chatwootConversationId }))
+    // pedido que é da reserva de outro telefone não vira reserva nova (issue #608)
+    !(await marcaEhDeOutro(atividade.chatwootConversationId))
   ) {
     // em qualquer modo, inclusive no sombra: a marca da equipe é a confirmação (dono, 10/11)
     await lancarPeloAgendado({
@@ -304,7 +329,7 @@ async function processar(body: any, opcoes: { transcricao?: boolean } = {}) {
     atividade.mensagemId &&
     conversaEspelhada &&
     ehMarcaDeCorrecao(atividade.texto) &&
-    !(await somarNaReservaDeOutro({ telefone: atividade.telefone, chatwootConversationId: atividade.chatwootConversationId }))
+    !(await marcaEhDeOutro(atividade.chatwootConversationId))
   ) {
     const r = await revisarPelaMarca({ telefone: atividade.telefone, chatwootConversationId: atividade.chatwootConversationId });
     if (r.semReserva) {
@@ -316,6 +341,9 @@ async function processar(body: any, opcoes: { transcricao?: boolean } = {}) {
       });
     }
   }
+
+  // quem marcou respondendo ao "posso fazer?" (issue #608); a mensagem já foi observada
+  if (atividade?.autor === "cliente" && atividade.texto && (await responderPedidoAoDono(atividade.chatwootConversationId))) return;
 
   // resposta ao "você confirma a viagem?" pedido pela equipe (issue #434): registra e agradece; a
   // mensagem já foi observada, nada mais responde a ela
@@ -331,9 +359,14 @@ async function processar(body: any, opcoes: { transcricao?: boolean } = {}) {
     if (tratada) return;
   }
 
-  // pediu mais passagens na reserva que outro telefone marcou: o bot altera sozinho (issue #603)
-  if (atividade?.autor === "cliente" && atividade.texto && conversaEspelhada) {
-    await somarNaReservaDeOutro({ telefone: atividade.telefone, chatwootConversationId: atividade.chatwootConversationId });
+  // pode ser sobre a passagem que outra pessoa marcou (issue #608); no modo ia/piloto o atendente cuida
+  if (atividade?.autor === "cliente" && atividade.texto && atividade.mensagemId && conversaEspelhada && modo !== "ia" && !noPiloto) {
+    emSegundoPlano(triarReservaDeOutro({
+      telefone: atividade.telefone,
+      chatwootConversationId: atividade.chatwootConversationId,
+      conversationId: conversaEspelhada,
+      mensagemId: atividade.mensagemId,
+    }));
   }
 
   // o cliente completou depois do Agendado ☑️ (dia, quantidade…) e ele não tinha lançado: tenta de novo (issue #286)
