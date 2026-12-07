@@ -90,7 +90,7 @@ import {
   bairroForaDoNomeComposto,
   A_CONFIRMAR,
 } from "./rascunhoPuro.ts";
-import { horarioDoEmbarque, mensagemDeConfirmacao, type ReservaParaConfirmar } from "./confirmacaoAoCliente.ts";
+import { enderecoTrocado, horarioDoEmbarque, mensagemDeConfirmacao, type ReservaParaConfirmar } from "./confirmacaoAoCliente.ts";
 import { aplicarDadosDaMarca, dadosDaMarca } from "./marcaDaEquipe.ts";
 import {
   conferenciaFinal,
@@ -1700,6 +1700,7 @@ export async function atualizarReservasAConfirmar(entrada: Omit<Entrada, "mensag
     const ctx = await contexto();
     const { data: bot } = await supabaseAdmin.from("users").select("id").eq("name", "Bot WhatsApp").maybeSingle();
     const feitas: string[] = [];
+    let trocouEndereco = false;
     for (const a of atualizacoes) {
       const r = abertas[Number(a.reserva) - 1];
       if (!r) continue;
@@ -1756,6 +1757,10 @@ export async function atualizarReservasAConfirmar(entrada: Omit<Entrada, "mensag
         evento("bot_aviso", { aviso: "reserva_nao_completada", conversa, erro: erroEdicao.message.slice(0, 200) });
         continue;
       }
+      trocouEndereco ||= enderecoTrocado(
+        { bairro: r.pickup_neighborhood, embarque: r.pickup_detail },
+        { bairro: plano.pickupNeighborhood, embarque: plano.pickupDetail },
+      );
       feitas.push(plano.novaData ? "dia" : plano.recalcularValor ? "endereco" : "confirmacao");
     }
     if (!feitas.length) return;
@@ -1779,8 +1784,8 @@ export async function atualizarReservasAConfirmar(entrada: Omit<Entrada, "mensag
     }));
     const texto = mensagemDeConfirmacao(lista2, { hoje, nome: null, atualizacao: true });
     const { data: cfg } = await supabaseAdmin.from("settings").select("value").eq("key", "agendado_confirmacao").maybeSingle();
-    // preencheu só o endereço ou o valor: sem mensagem (dono, 07/12)
-    if (feitas.includes("dia") && texto && cfg?.value?.ativo !== false) await chatwootClient.postMessage(conversa, texto);
+    // completou o endereço ou só o valor: sem mensagem (dono, 07/12)
+    if ((feitas.includes("dia") || trocouEndereco) && texto && cfg?.value?.ativo !== false) await chatwootClient.postMessage(conversa, texto);
   } catch (err) {
     evento("bot_aviso", { aviso: "reserva_a_confirmar_falhou", conversa, erro: String(err).slice(0, 200) });
   }
