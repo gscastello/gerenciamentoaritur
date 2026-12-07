@@ -1,12 +1,16 @@
 import { assertEquals } from "jsr:@std/assert@1";
 import { mensagemDeSoma } from "./confirmacaoAoCliente.ts";
+import { decidirRevisao } from "./revisaoPura.ts";
 import {
   passagemMarcada,
   pedidoAoDono,
   separarPorConfirmacao,
   telefoneInformado,
   triagemValida,
-  valeTriar,
+  comPedidoDeOutro,
+  marcaDeOutro,
+  proximaTriagem,
+  travaVale,
 } from "./outraReservaPura.ts";
 
 const agora = new Date("2026-12-07T12:00:00Z");
@@ -31,12 +35,42 @@ Deno.test("telefone: card ou digitado, só do cliente; dois diferentes pergunta 
   assertEquals(telefoneInformado([f("dia 10/12 às 5h, casa 1234")], eu, agora), null);
 });
 
-Deno.test("uma triagem a cada 2 h, salvo número novo", () => {
-  const falas = [f("quero mudar a passagem que marcaram")];
-  assertEquals(valeTriar(null, [f("bom dia")], null, agora), false);
-  assertEquals(valeTriar(null, falas, null, agora), true);
-  assertEquals(valeTriar({ em: "2026-12-07T11:30:00Z" }, falas, null, agora), false);
-  assertEquals(valeTriar({ em: "2026-12-07T11:30:00Z" }, falas, "98911111111", agora), true);
+Deno.test("cumprimento não gasta o pedido: até 6 triagens em 2 h, número novo sempre passa", () => {
+  const depoisDoBomDia = proximaTriagem(null, null, agora);
+  assertEquals(proximaTriagem(depoisDoBomDia, null, agora)?.horas?.length, 2);
+  const cheio = { horas: Array(6).fill("2026-12-07T11:00:00Z"), numero: null };
+  assertEquals(proximaTriagem(cheio, null, agora), null);
+  assertEquals(proximaTriagem(cheio, "98911111111", agora)?.numero, "98911111111");
+  assertEquals(proximaTriagem(cheio, null, new Date("2026-12-07T14:00:00Z"))?.horas?.length, 1);
+});
+
+Deno.test("pendência esquecida não trava para sempre", () => {
+  const meta = { em: "2026-12-07T11:00:00Z" };
+  assertEquals(travaVale({ status: "aberta", meta }, agora), true);
+  assertEquals(travaVale({ status: "resolvida", meta }, agora), false);
+  assertEquals(travaVale({ status: "aberta", meta }, new Date("2026-12-10T11:00:00Z")), false);
+});
+
+Deno.test("revisor de rotina não desfaz o que outra pessoa pediu; fala nova do dono vira pendência", () => {
+  const pedido = marcaDeOutro({ reserva_id: "r", quantidade: 3, motivos: [] }, undefined, "2026-12-07T10:00:00Z");
+  const mudancas = { r: comPedidoDeOutro(undefined, pedido) };
+  const reserva = {
+    id: "r", data: "2026-12-09", direcao: "ida" as const, trip_id: "t", ponto: null, bairro: null, embarque: null,
+    desembarque: null, quantidade: 3, valor: null, tipo: "passagem" as const, status: "confirmada",
+    criada_pelo_bot: true, criada_em: "2026-12-06T10:00:00Z",
+  };
+  const revisar = (em: string) =>
+    decidirRevisao(
+      [{ reserva_id: "r", campo: "quantidade", valor_atual: "3", valor_correto: "2", evidencia: "são duas passagens", quem_errou: "bot", certeza: "alta", explicacao: "" }],
+      {
+        reservas: [reserva], conversa: "CLIENTE: são duas passagens", hoje: "2026-12-07", pontos: { ida: [], volta: [] },
+        falas: [{ em, texto: "são duas passagens", quem: "cliente" }], mudancasDaEquipe: mudancas,
+      },
+    );
+  const antiga = revisar("2026-12-06T11:00:00Z");
+  assertEquals([antiga.correcoes.length, antiga.pendencias.length], [0, 0]);
+  const nova = revisar("2026-12-07T11:00:00Z");
+  assertEquals([nova.correcoes.length, nova.pendencias.length], [0, 1]);
 });
 
 Deno.test("dia e sentido esperam o sim; somar e endereço são diretos; tirar passagem é da equipe", () => {

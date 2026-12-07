@@ -455,7 +455,7 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
 
 Liga em `settings.reserva_de_outro = {"ativo": true}` (sem a linha, desligado). Só fora do modo ia/piloto, para telefone sem
 reserva futura e conversa que não lançou nenhuma. A IA (triagem no modelo barato) entende o pedido nas palavras do cliente,
-sem frases fixas; no máximo uma triagem por conversa a cada 2 h, salvo número novo.
+sem frases fixas; cada leva de mensagens pode ser triada, até 6 em 2 h por conversa (número novo sempre passa).
 
 - Sem o número de quem marcou (contato ou digitado): pergunta. Dois números diferentes: pergunta de novo.
 - Zero ou várias passagens naquele número: pendência.
@@ -465,6 +465,8 @@ sem frases fixas; no máximo uma triagem por conversa a cada 2 h, salvo número 
   pela IA, aplica, e só naquela reserva. Não: fica como está, pendência. Sem resposta, fora da janela de 24 h ou sem
   conversa: pendência para a equipe.
 - Tirar parte das passagens: equipe.
-- Com pendência aberta (ou alterada há menos de 48 h), "Agendado ☑️" e "Atualizado ☑️" não lançam outra reserva (nota na
-  conversa) e a sentinela não cobra.
+- Com pendência aberta ou alteração há menos de 48 h, "Agendado ☑️" e "Atualizado ☑️" não lançam outra reserva (nota na
+  conversa) e a sentinela não cobra. Depois de 48 h a trava cai, mesmo com a pendência aberta.
+- O que outra pessoa pediu (`extra_data.de_outro`) vence a conversa anterior de quem marcou, como mudança à mão da equipe.
+- Aviso desligado (`agendado_confirmacao`) ou envio com falha: a pendência diz que NÃO foi enviado e o texto a mandar.
 - Testar sem gravar nem enviar (gasta IA): `revisor-reservas` com `{"simular": true, "outro": {"conversa": <id>}}`.
