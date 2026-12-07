@@ -1019,7 +1019,7 @@ export async function responderPedidoAoDono(chatwoot: number): Promise<boolean> 
     // duas perguntas em aberto para a mesma pessoa: um "sim" não diz qual; fica com a equipe
     if (tickets?.length !== 1) return false;
     const t = tickets[0] as Linha;
-    // pergunta com mais de 48 h: um "sim" solto não vale mais; fica a pendência
+    // pergunta com mais de 2 h: um "sim" solto não vale mais; fica a pendência
     if (!travaVale({ status: "aberta", meta: t.meta })) return false;
     const m = t.meta as Linha;
     const mudanca = m.mudanca as Mudanca;

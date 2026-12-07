@@ -465,8 +465,8 @@ sem frases fixas; cada leva de mensagens pode ser triada, até 6 em 2 h por conv
   pela IA, aplica, e só naquela reserva. Não: fica como está, pendência. Sem resposta, fora da janela de 24 h ou sem
   conversa: pendência para a equipe.
 - Tirar parte das passagens: equipe.
-- Com pendência aberta ou alteração há menos de 48 h, "Agendado ☑️" e "Atualizado ☑️" não lançam outra reserva (nota na
-  conversa) e a sentinela não cobra. Depois de 48 h a trava cai, mesmo com a pendência aberta.
+- Com pendência aberta ou alteração há menos de 2 h, "Agendado ☑️" e "Atualizado ☑️" não lançam outra reserva (nota na
+  conversa) e a sentinela não cobra. Depois de 2 h a trava cai, mesmo com a pendência aberta.
 - O que outra pessoa pediu (`extra_data.de_outro`) vence a conversa anterior de quem marcou, como mudança à mão da equipe.
 - Aviso desligado (`agendado_confirmacao`) ou envio com falha: a pendência diz que NÃO foi enviado e o texto a mandar.
 - Testar sem gravar nem enviar (gasta IA): `revisor-reservas` com `{"simular": true, "outro": {"conversa": <id>}}`.
