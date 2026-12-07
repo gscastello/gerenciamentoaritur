@@ -36,6 +36,7 @@ import {
 } from "./revisaoPura.ts";
 import { falhaDoServicoDaIa, sistemaComCache, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
 import { situacaoDaIa } from "./rascunhoReserva.ts";
+import { somaNaReservaDeOutro } from "./somaPura.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 
 // deno-lint-ignore no-explicit-any
@@ -665,5 +666,67 @@ export async function revisarPelaMarca(entrada: { telefone: string; chatwootConv
   } catch (err) {
     evento("bot_erro", { etapa: "atualizado", erro: String(err).slice(0, 300) });
     return { semReserva: false, resultado: "erro" };
+  }
+}
+
+/**
+ * Mais passagens na reserva que outro telefone marcou (issue #603): contato dela + "mais N na reserva
+ * dela" + a marca da equipe. `true` = tratado aqui (somou ou abriu pendência): não lançar outra reserva.
+ * Nada é mandado a quem pediu: os dados da reserva são de outra pessoa.
+ */
+export async function somarNaReservaDeOutro(entrada: { telefone: string; chatwootConversationId: number }): Promise<boolean> {
+  let pedido: ReturnType<typeof somaNaReservaDeOutro> = null;
+  try {
+    const conversa = await conversaDoCliente(entrada.telefone);
+    pedido = somaNaReservaDeOutro(conversa.falas);
+    if (!pedido) return false;
+    const pendencia = async (detalhe: string) => {
+      await supabaseAdmin.rpc("rpc_open_support_ticket", {
+        p_subject: "Somar passagem em outra reserva",
+        p_detail: `${detalhe} Pediram mais ${pedido?.somar} na reserva do telefone ${pedido?.telefone}.`,
+        p_phone: entrada.telefone,
+        p_customer_id: null,
+        p_source: "whatsapp",
+        p_meta: { chatwoot_conversation_id: entrada.chatwootConversationId },
+      });
+      return true;
+    };
+    const { data: bot } = await supabaseAdmin.from("users").select("id").eq("name", "Bot WhatsApp").maybeSingle();
+    const botId: string | null = bot?.id ?? null;
+    const { data: clienteId } = await supabaseAdmin.rpc("fn_cliente_por_telefone", { p_telefone: pedido.telefone });
+    const reservas = clienteId
+      ? (await reservasDoCliente(String(clienteId), diaCivil(new Date()), botId)).filter((r) => r.tipo === "passagem")
+      : [];
+    if (reservas.length !== 1) return await pendencia(`Há ${reservas.length} reservas futuras nesse telefone: ajuste pela Agenda.`);
+    const r = reservas[0];
+    // a marca repetida não soma de novo
+    if (r._bruta.extra_data?.soma_de_outro === pedido.contatoEm) return true;
+    const mexida = (await mexidaPelaEquipe([r.id], botId))[r.id];
+    if (mexida && Date.parse(mexida) > Date.parse(pedido.contatoEm)) {
+      return await pendencia(`A reserva já foi mexida pela equipe (está com ${r.quantidade}): confira.`);
+    }
+    const { data, error } = await supabaseAdmin.rpc("rpc_edit_reservation", {
+      p_reservation_id: r.id,
+      p_details: null,
+      p_quantity: r.quantidade + pedido.somar,
+      p_contact: null,
+      p_move: null,
+      p_paid: null,
+      p_proof: null,
+      p_extra_data: { soma_de_outro: pedido.contatoEm },
+      p_status: null,
+      p_actor: botId,
+    });
+    if (error || data?.success === false) return await pendencia(`Não consegui somar: ${String(error?.message ?? data?.message).slice(0, 120)}.`);
+    const resumo = `${r.direcao === "ida" ? "Ida" : "Volta"} ${r.data.split("-").reverse().slice(0, 2).join("/")}: quantidade ${r.quantidade} → ${r.quantidade + pedido.somar} (reserva do telefone ${pedido.telefone})`;
+    await chatwootClient
+      .postMessage(entrada.chatwootConversationId, `🤖 Bot alterou: ${resumo}`, { private: true })
+      .catch((err) => evento("bot_aviso", { aviso: "nota_do_bot", erro: String(err).slice(0, 200) }));
+    evento("revisor_somou_em_outra", { reserva: r.id, somou: pedido.somar });
+    return true;
+  } catch (err) {
+    evento("bot_erro", { etapa: "somar_em_outra", erro: String(err).slice(0, 300) });
+    // com o pedido reconhecido, nunca lançar uma segunda reserva por causa de um erro
+    return pedido != null;
   }
 }

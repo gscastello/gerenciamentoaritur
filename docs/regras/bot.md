@@ -450,3 +450,9 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   Liga/desliga em `settings.lembrete_viagem.ativo` (autorizado pelo dono em 14/11; ligado em 17/11, modelo `aviso_horario` aprovado na Meta).
 - **Dados na marca** (issue #420, `marcaDaEquipe.ts`): "Agendado ☑️ seg Ida Estiva 2P" — dia, sentido, quantidade,
   ponto/local, bairro e cidade da Volta escritos pela equipe na marca **vencem a leitura**. A marca sozinha continua igual.
+
+## Passagem a mais na reserva de outro telefone (#603)
+
+Contato de quem marcou + "mais N passagem na reserva dela/dele" + "Agendado ☑️" ou "Atualizado ☑️": soma na única reserva futura
+daquele número (código puro em `somaPura.ts`, sem IA). Zero ou várias reservas, lotação, ou reserva mexida pela equipe depois do
+contato → pendência. Nada é enviado a quem pediu.
