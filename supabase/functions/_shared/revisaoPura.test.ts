@@ -638,3 +638,18 @@ Deno.test("#579: cadastro sem nome — o nome que o cliente escreveu é gravado 
   const rua = [{ quem: "cliente" as const, texto: "Rua do Sol", em: falas[0].em }];
   assertEquals(nomeParaOCadastro([achado("Rua do Sol")], { nomeAtual: null, falas: rua }), null);
 });
+
+Deno.test("desistência com frase fora da lista cancela quando a segunda leitura confirma", async () => {
+  const { decidirCancelamentos, desistenciasConfirmadas } = await import("./revisaoPura.ts");
+  const falas = [{ quem: "cliente", texto: "Não irei amanhã", em: "2026-12-06T18:00:00-03:00" }];
+  const reservas = [{ id: "r1", criada_em: "2026-12-06T10:00:00-03:00", data: "2026-12-07", direcao: "ida", quantidade: 1, tipo: "passagem" }];
+  const decidir = (confirmadas: string[], pagas: string[] = []) =>
+    decidirCancelamentos(
+      [{ reserva_id: "r1", evidencia: "Não irei amanhã", certeza: "media" }],
+      { reservas, falas, conversa: "Não irei amanhã", confirmadas, pagas } as never,
+    ).cancelar.length;
+  const intencao = (i: string) => desistenciasConfirmadas({ intencoes: [{ reserva_id: "r1", intencao: i }] });
+  if (decidir(intencao("cancelar_tudo")) !== 1) throw new Error("deveria cancelar");
+  if (decidir(intencao("mudar")) !== 0) throw new Error("mudança não cancela");
+  if (decidir(["r1"], ["r1"]) !== 0) throw new Error("paga não cancela");
+});
