@@ -489,3 +489,7 @@ O bot faz sozinho, na mensagem do cliente: contato de quem marcou + o cliente di
 reserva dela") + "mais N passagem" (soma) ou "serão N" (total). Só falas do cliente (`somaPura.ts`, sem IA), na única reserva
 futura daquele número. Zero ou várias reservas, lotação, ou reserva mexida pela equipe depois do contato → pendência. Nada é
 enviado a quem pediu. A sentinela não abre "Pedido sem reserva" nesse caso.
+
+## Encomenda deixada na nossa casa (dono, 08/12)
+
+Algumas encomendas são enviadas para a nossa casa e nós levamos até o ônibus. Não há coleta: onde buscar = "vai deixar na nossa casa" (fica fora da lista do táxi). O atendente aprende isso pela base `bot_knowledge`.

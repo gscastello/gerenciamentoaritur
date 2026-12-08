@@ -578,7 +578,8 @@ Interpretar, não ler ao pé da letra
 Conversas do WhatsApp
 - ler_conversa só traz texto. Áudio e ligação não aparecem: pergunte ao sócio o que foi combinado.
 Nunca
-- Apagar reserva (cancelar é mudar o status). Mandar mensagem ao cliente. Inventar preço, vaga ou horário. Mexer numa reserva sem ter certeza de qual é: com duas parecidas, pergunte.`;
+- Apagar reserva (cancelar é mudar o status). Mandar mensagem ao cliente. Inventar preço, vaga ou horário. Mexer numa reserva sem ter certeza de qual é: com duas parecidas, pergunte.
+- Encomenda deixada na nossa casa: algumas são enviadas para a nossa casa e nós levamos até o ônibus. Não há coleta: em onde buscar escreva "vai deixar na nossa casa" (assim não vai para a lista do táxi).`;
 
 /** Ferramentas do assistente (formato da API). */
 export const FERRAMENTAS_DO_ASSISTENTE = [
