@@ -599,6 +599,10 @@ const RE_VOLTOU_ATRAS =
 /** Mudar de dia não é desistir: "desmarca segunda e marca pra quarta", "passa pra terça", "adiar". */
 const RE_MUDANCA =
   / (remarc\w*|marc(a|ar|ando)|agend(a|ar|e)|reservar|adi(a|ar|e|ando)|trocar?|troca|mud(a|ar|e|ando)|passa(r)? (pra|para)|outro dia|outra data|no lugar) /;
+/** Contar o pedido antigo ("eu já tinha pedido para você reservar") não é mudar de dia (#611). */
+const RE_PEDIDO_ANTIGO = / (tinha|havia) (\w+ )?pedido (\w+ ){0,4}?(reservar|marcar|agendar) /g;
+/** "…, tá bom?" no fim é confirmação, não pergunta (#611). */
+const TAG_DE_CONFIRMACAO = /(^|[\s,.!])(t[aá] bom|t[aá]|viu|n[eé]|certo|ok|beleza|blz)\s*\?+/gi;
 /** Pergunta sem interrogação: "tem como desmarcar", "posso cancelar". */
 const RE_PERGUNTA = / (tem como|teria como|posso|podemos|da pra|da para|daria|sera que|consigo|queria saber|e se) /;
 /** Quem não vai é outra pessoa: "a menina que ia comigo não vai mais". */
@@ -688,11 +692,11 @@ export function decidirCancelamentos(
       pendencia("a frase não diz que ele desiste");
       continue;
     }
-    if (falaDele.texto.includes("?") || RE_PERGUNTA.test(` ${normalizarTexto(falaDele.texto)} `)) {
+    if (falaDele.texto.replace(TAG_DE_CONFIRMACAO, "$1.").includes("?") || RE_PERGUNTA.test(` ${normalizarTexto(falaDele.texto)} `)) {
       pendencia("é uma pergunta");
       continue;
     }
-    if (RE_MUDANCA.test(` ${normalizarTexto(falaDele.texto)} `)) {
+    if (RE_MUDANCA.test(` ${normalizarTexto(falaDele.texto)} `.replace(RE_PEDIDO_ANTIGO, " "))) {
       pendencia("parece mudança de dia, não desistência");
       continue;
     }
