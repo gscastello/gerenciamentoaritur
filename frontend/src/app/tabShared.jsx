@@ -5,6 +5,8 @@ import {
   CalendarClock,
   Car,
   CarTaxiFront,
+  Check,
+  Copy,
   CreditCard,
   Fuel,
   Inbox,
@@ -25,9 +27,11 @@ import {
 } from "lucide-react";
 import React, { useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { textoDasEncomendas } from "../domain/agendaLinha.js";
 import { cidadeIntermediariaDaVolta } from "../domain/cidades.js";
 import { ehExtra } from "../domain/vagas.js";
 import { useAvisoNoAparelho } from "../hooks/useAvisosNoCelular.js";
+import { copiarTexto } from "../lib/clipboard.js";
 import { Presence, ProgressBar, Skeleton, fadeSlideDown } from "../ui/motion/index.js";
 
 /* ============================================================================
@@ -1075,7 +1079,8 @@ function pontoDe(reserva, trips) {
 export function labelLocal(reserva, trips) {
   const p = pontoDe(reserva, trips);
   if (!p) return "—";
-  if (p.id === "busca") return reserva.bairro || "bairro não informado";
+  // sem bairro, vale o endereço escrito (issue #613)
+  if (p.id === "busca") return reserva.bairro || anotacaoBase(reserva) || "bairro não informado";
   // Outros: só o local citado pelo cliente ("Aeroporto", "BR — Maracanã"); a
   // seção já diz que é embarque alternativo, não repete "Outros" (issue #261)
   if (p.id === "outro") return reserva.localExato || p.nome;
@@ -1084,7 +1089,7 @@ export function labelLocal(reserva, trips) {
 /** formato pedido: para busca em casa "NP - BAIRRO - TELEFONE"; para os demais "NP Local (telefone)" */
 export function linhaReserva(r, trips) {
   if (r.pontoId === "busca")
-    return `${r.quantidade}P - ${(r.bairro || "bairro não informado").toUpperCase()} - ${r.telefone}`;
+    return `${r.quantidade}P - ${labelLocal(r, trips).toUpperCase()} - ${r.telefone}`;
   return `${r.quantidade}P ${labelLocal(r, trips)} (${r.telefone})`;
 }
 // Só o DETALHE do embarque (localExato + rua + referência) — de propósito
@@ -1099,6 +1104,8 @@ export function anotacaoBase(r) {
 // Endereço de embarque legível e COMPLETO (nunca cortado) para o celular
 // do motorista: local/bairro + rua + ponto de referência, na ordem útil.
 export function enderecoEmbarque(r, trips) {
+  // sem bairro o label já é o endereço escrito: não repete
+  if (r.pontoId === "busca" && !r.bairro && anotacaoBase(r)) return anotacaoBase(r);
   const partes = [];
   const local = labelLocal(r, trips);
   if (local && local !== "—") partes.push(local);
@@ -1173,6 +1180,56 @@ export function runDiagnostics(reservas, capacidade, trips) {
 // (regional — raramente > 2 meses). Datas fora disso: a busca global e o
 // CRM (paginado no servidor, v_customers_stats) consultam o banco direto.
 // (issue #10 — ver APP-INTEGRATION-PLAN.md)
+
+export function BotaoCopiar({ texto, label = "Copiar", cor, title }) {
+  const [estado, setEstado] = useState("");
+  const copiar = async () => {
+    setEstado((await copiarTexto(texto)) ? "ok" : "erro");
+    setTimeout(() => setEstado(""), 1800);
+  };
+  return (
+    <button
+      type="button"
+      onClick={copiar}
+      title={title}
+      className="btn-press flex items-center gap-1 px-2.5 min-h-[36px] rounded-lg text-[11px] font-medium"
+      style={{
+        background: cor ? `${cor}22` : C.panel2,
+        color: estado === "erro" ? C.red : cor || C.inkSoft,
+        border: cor ? `1px solid ${cor}66` : "none",
+      }}
+    >
+      {estado === "ok" ? <Check size={13} /> : <Copy size={13} />}
+      <span>{estado === "ok" ? "Copiado" : estado === "erro" ? "Não copiou" : label}</span>
+    </button>
+  );
+}
+
+// Encomendas em bloco próprio no topo, com o vermelho da marca, para não passarem
+// despercebidas (issue #613).
+export function BlocoEncomendas({ encomendas, trips, children }) {
+  if (encomendas.length === 0) return null;
+  return (
+    <section
+      aria-label="Encomendas"
+      className="rounded-[13px] p-2 mb-3"
+      style={{ background: C.amberSoft, boxShadow: `inset 0 0 0 2px ${C.lanterna}` }}
+    >
+      <div className="flex items-center justify-between gap-2 px-1">
+        <h3 className="flex items-center gap-2 text-[16px] font-bold" style={{ color: C.ink }}>
+          <Package size={18} aria-hidden="true" /> Encomendas ({encomendas.length})
+        </h3>
+        <BotaoCopiar
+          title="Copiar a lista de encomendas"
+          texto={textoDasEncomendas(
+            encomendas.map((r) => ({ r, endereco: enderecoEmbarque(r, trips) })),
+          )}
+        />
+      </div>
+      {children}
+    </section>
+  );
+}
 
 export function BotaoAgendar({ onClick }) {
   return (
