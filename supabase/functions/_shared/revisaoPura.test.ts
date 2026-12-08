@@ -9,6 +9,8 @@ import {
   precoRevisado,
   type ReservaRevisada,
   reservasParaOPrompt,
+  podeTriar,
+  triagemLimpa,
   valorNaProva,
 } from "./revisaoPura.ts";
 
@@ -392,9 +394,8 @@ Deno.test("#490 desistência: cancela sozinho só quando é claro; qualquer dúv
   const cancela = (o?: Parameters<typeof caso>[0]) => caso(o).cancelar.map((c) => c.reserva_id);
   assertEquals(cancela(), ["r1"]);
   assertEquals(caso().pendencias, []);
-  // sem a frase na conversa: vale a fala real do cliente que passa em todas as travas (#556); se nenhuma passa, descartado, nem pendência
-  assertEquals(caso({ evidencia: "não quero mais viajar com vocês" }), { cancelar: [{ reserva_id: "r1", evidencia: frase }], pendencias: [] });
-  assertEquals(caso({ evidencia: "não quero mais viajar com vocês", texto: "Posso desmarcar?" }), { cancelar: [], pendencias: [] });
+  // sem a frase na conversa: descartado, nem pendência
+  assertEquals(caso({ evidencia: "não quero mais viajar com vocês" }), { cancelar: [], pendencias: [] });
   const vira = (o: Parameters<typeof caso>[0], motivo: string) => {
     const r = caso(o);
     assertEquals(r.cancelar, [], motivo);
@@ -426,10 +427,6 @@ Deno.test("#490 desistência: cancela sozinho só quando é claro; qualquer dúv
   for (const t of ["Pode cancelar, não conseguirei ir", "Olá\nBoa noite\nPreciso cancelar a passagem", "Eu não vou mais amanhã não viu", "Gostaria de cancelar minha reserva de passagem, não vou poder ir amanhã", "Boa noite, não vou poder ir amanhã mais não, minha filha não ta bem!", "Eu não vou mais", "Cancela"]) {
     assertEquals(cancela({ texto: t, em: "2026-11-22T20:00:00.000Z" }), ["r1"], t);
   }
-  // "despachar" o agendamento/a passagem também é desistir
-  for (const t of ["Pode despachar o agendamento", "Bom dia, pode despachar a passagem, não vou mais"]) {
-    assertEquals(cancela({ texto: t, em: "2026-11-22T20:00:00.000Z" }), ["r1"], t);
-  }
   vira({ texto: "boa noite, tem como desmarcar" }, "pergunta");
   vira({ texto: "Desculpa aí a menina que ia comigo não vai mais" }, "outra pessoa");
   vira({ texto: "Minha mãe não vai mais" }, "outra pessoa");
@@ -440,9 +437,6 @@ Deno.test("#490 desistência: cancela sozinho só quando é claro; qualquer dúv
   assertEquals(cancela({ texto: "Não vou mais amanhã", em: "2026-11-23T02:52:00.000Z" }), ["r1"]);
   // "Atualizado ☑️" da equipe: certeza média basta
   assertEquals(cancela({ certeza: "media", equipe: true }), ["r1"]);
-  // mesmo com a marca da equipe, a frase tem de apontar esta reserva
-  vira({ equipe: true, texto: "Não vou mais na ida" }, "não aponta só para esta reserva");
-  vira({ equipe: true, reservas: duas, texto: "Não vou mais" }, "não aponta só para esta reserva");
   assertEquals(
     mensagemDeCancelamento([reserva()], { hoje: "2026-11-22", nome: "Maria Souza" }),
     "Maria, cancelei a passagem da Volta de amanhã (23/11), como você pediu. Se foi engano ou quiser remarcar, é só responder aqui.",
@@ -468,175 +462,21 @@ Deno.test("#497: Volta sem desembarque não é pendência; lugar escrito pelo cl
   assertEquals(soFaltaDesembarqueDaVolta(achado(null), reserva("ida", null)), false);
 });
 
-Deno.test("#548 desistência: frases reais que faltavam cancelam; encomenda, terceiro e pergunta real não", async () => {
-  const { decidirCancelamentos, cancelamentosValidos } = await import("./revisaoPura.ts");
-  const reserva = (x: Record<string, unknown> = {}) => ({
-    id: "r1", data: "2026-11-23", direcao: "volta" as const, trip_id: "t1", ponto: "pirapemas", bairro: null, embarque: "Rua A",
-    desembarque: null, quantidade: 1, valor: 60, tipo: "passagem" as const, status: "confirmada", criada_pelo_bot: true,
-    criada_em: "2026-11-21T15:05:00+00:00", ...x,
-  });
-  const decide = (falas: { texto: string; em?: string }[], o: { evidencia?: string; quantidade?: number } = {}) => {
-    const lista = falas.map((f, i) => ({ em: f.em ?? `2026-11-22T2${i}:00:00.000Z`, texto: f.texto, quem: "cliente" as const }));
-    return decidirCancelamentos(
-      cancelamentosValidos([{ reserva_id: "r1", evidencia: o.evidencia ?? lista[0].texto, certeza: "alta" }]),
-      // deno-lint-ignore no-explicit-any
-      { reservas: [reserva({ quantidade: o.quantidade ?? 1 })] as any, conversa: lista.map((f) => f.texto).join("\n"), falas: lista },
-    );
-  };
-  const cancela = (texto: string, quantidade = 1) => decide([{ texto }], { quantidade }).cancelar.map((c) => c.reserva_id);
-  for (const t of [
-    "Boa tarde, não tem como eu ir",
-    "Não dá pra ir amanhã",
-    "não dá para viajar",
-    "Não poderei ir",
-    "Não consigo viajar amanhã",
-    "Pode despachar a passagem",
-    "Despacha a viagem de amanhã",
-    "Amanhã tá despachado",
-    "Não vou mais, viu?",
-    "Não dá pra ir não, tá?",
-    "Cancela, ok?",
-    "Não vou mais entendeu?",
-  ]) assertEquals(cancela(t), ["r1"], t);
-  // a reserva inteira com mais de uma passagem
-  for (const t of ["Cancela as duas passagens", "Não vamos mais, cancela os dois", "Pode cancelar ambas", "Cancela as 3 passagens"]) {
-    assertEquals(cancela(t, t.includes("3") ? 3 : 2), ["r1"], t);
-  }
-  assertEquals(cancela("Cancela a das duas horas", 2), [], "duas horas não é 'as duas'");
-  // negativos: viram pendência
-  for (const t of [
-    "Vou despachar uma encomenda amanhã",
-    "A encomenda de amanhã tá despachada",
-    "Minha irmã não vai mais",
-    "Se for de ônibus não quero",
-    "Não tem como eu ir mais cedo?",
-    "Posso cancelar?",
-  ]) assertEquals(cancela(t), [], t);
-  // a frase do modelo falha numa trava, mas a fala mais recente do cliente passa em todas: cancela com ela
-  const r = decide([{ texto: "Pode cancelar?" }, { texto: "Não vou mais, pode tirar meu nome" }], { evidencia: "Pode cancelar?" });
-  assertEquals(r.cancelar, [{ reserva_id: "r1", evidencia: "Não vou mais, pode tirar meu nome" }]);
-  assertEquals(r.pendencias, []);
-  // nenhuma fala passa: pendência com o motivo da frase do modelo
-  const s = decide([{ texto: "Posso cancelar?" }, { texto: "obrigado" }], { evidencia: "Posso cancelar?" });
-  assertEquals(s.cancelar, []);
-  assertStringIncludes(s.pendencias[0], "pergunta");
-  // "não dá pra ir" com complemento é outro pedido, não desistência; terceiro pelo nome, condição, incerteza e data distante
-  for (const t of [
-    "Não dá pra ir cedo",
-    "Não dá pra ir mais cedo",
-    "Não dá pra ir às 5, pode ser às 14h",
-    "Não consigo ir no primeiro carro",
-    "Não consigo ir no ponto, me busca em casa",
-    "Não dá pra ir lá no posto",
-    "Não dá pra ir pra rodoviária",
-    "Não consigo ir sozinha, vou com minha filha",
-    "Não tem como eu ir pra casa buscar a bolsa",
-    "A Maria não vai mais",
-    "Se chover não vou mais",
-    "Acho que não vou poder ir",
-    "Talvez eu cancele",
-    "Pode ser que eu não vá, cancela se eu não avisar",
-    "Mês que vem não vou poder ir",
-    "Semana que vem não dá pra ir",
-  ]) assertEquals(cancela(t), [], t);
-  // o cliente falou depois da desistência (além de "ok"/"obrigado"): não cancela, nem pela segunda tentativa
-  for (const depois of [
-    "pensando bem vou",
-    "consegui, vou",
-    "deu certo, vou viajar",
-    "pode manter minha vaga",
-    "deixa minha vaga",
-    "mantém a reserva",
-    "vou viajar sim",
-    "me espera que eu vou",
-    "esquece o que eu falei",
-  ]) {
-    assertEquals(decide([{ texto: "Não vou mais" }, { texto: depois }]).cancelar, [], depois);
-    assertEquals(decide([{ texto: "Posso cancelar?" }, { texto: "Não vou mais" }, { texto: depois }], { evidencia: "Posso cancelar?" }).cancelar, [], depois);
-  }
-  for (const depois of ["ok", "Obrigada", "ta bom obrigado", "👍"]) {
-    assertEquals(decide([{ texto: "Não vou mais" }, { texto: depois }]).cancelar.length, 1, depois);
-  }
-  // a fala de antes da reserva não serve de reserva
-  const t = decide([{ texto: "Posso cancelar?" }, { texto: "Não vou mais", em: "2026-11-20T10:00:00.000Z" }], { evidencia: "Posso cancelar?" });
-  assertEquals(t.cancelar, []);
-  // #556 a frase do modelo não está na conversa: a fala real do cliente ainda vale, se passar em todas as travas
-  const inventada = "frase que o modelo inventou";
-  const u = decide([{ texto: "quero cancelar, consegui uma carona" }], { evidencia: inventada });
-  assertEquals(u.cancelar, [{ reserva_id: "r1", evidencia: "quero cancelar, consegui uma carona" }]);
-  for (const falas of [
-    ["Não dá pra ir cedo"],
-    ["Não vou mais de manhã"],
-    ["Não vou mais", "pensando bem vou"],
-    ["Minha irmã não vai mais"],
-    ["Se chover não vou mais"],
-    ["Acho que não vou poder ir"],
-    ["Posso cancelar?"],
-    ["Não vou mais, passa pra sexta"],
-    ["Vou despachar uma encomenda amanhã"],
-    ["Pode despachar"],
-    ["obrigado"],
-  ]) {
-    const v = decide(falas.map((texto) => ({ texto })), { evidencia: inventada });
-    assertEquals(v.cancelar, [], falas.join(" / "));
-    assertEquals(v.pendencias, [], "sem prova na conversa não vira pendência");
-  }
-  assertEquals(decide([{ texto: "Não vou mais" }], { evidencia: inventada, quantidade: 2 }).cancelar, [], "só uma de duas");
+Deno.test("triagem do revisor só fecha sem achado, cancelamento nem pendência (#566)", () => {
+  assert(triagemLimpa({ achados: [], cancelamentos: [], equipe_precisa_agir: false }));
+  assert(triagemLimpa({}));
+  assert(!triagemLimpa(null));
+  assert(!triagemLimpa({ achados: [], equipe_precisa_agir: true }));
+  assert(!triagemLimpa({ cancelamentos: [{ reserva_id: "r1", evidencia: "não vou mais" }] }));
 });
 
-Deno.test("#548 quantidade: 'mais 1 vaga' ou outro trecho não soma na reserva existente", async () => {
-  const { outroPedidoNaProva } = await import("./revisaoPura.ts");
-  const volta = { ...base, direcao: "volta" as const, ponto: "cantanhede", embarque: "Miranda", desembarque: "São Luís", bairro: null };
-  assertEquals(outroPedidoNaProva("quero mais 1 vaga de Miranda pro Entroncamento", volta), true);
-  assertEquals(outroPedidoNaProva("Mais uma passagem por favor", volta), true);
-  assertEquals(outroPedidoNaProva("são 2 de Miranda pro Entroncamento", volta), true);
-  assertEquals(outroPedidoNaProva("são 2 de Miranda pra São Luís", volta), false);
-  assertEquals(outroPedidoNaProva("na verdade são 2 pessoas", volta), false);
-  const conversaV = "[22/11 10:00] CLIENTE: quero mais 1 vaga de Miranda pro Entroncamento";
-  const achados = achadosValidos([
-    { reserva_id: "r1", campo: "quantidade", valor_atual: "1", valor_correto: "2", evidencia: "quero mais 1 vaga de Miranda pro Entroncamento", certeza: "alta" },
-  ]);
-  const r = decidirRevisao(achados, { reservas: [volta], conversa: conversaV, hoje: "2026-11-12", pontos });
-  assertEquals(r.correcoes, []);
-  assertEquals(r.pendencias.length, 1);
-  // a correção de quantidade de sempre continua sozinha
-  assertEquals(decidirRevisao(achadosValidos([
-    { reserva_id: "r1", campo: "quantidade", valor_atual: "1", valor_correto: "2", evidencia: "na verdade são 2 pessoas", certeza: "alta" },
-  ]), ctx).correcoes[0].quantidade, 2);
-});
-
-Deno.test("#548 reserva do bot indevida com prova literal vai para a faixa vermelha", async () => {
-  const { observacaoDeReservaIndevida } = await import("./revisaoPura.ts");
-  const conversaI = "[22/11 10:00] CLIENTE: só queria saber o horário\n[22/11 10:05] BOT: Agendado";
-  const obs = 'A reserva parece indevida: o cliente não pediu passagem, só perguntou "só queria saber o horário".';
-  assertEquals(observacaoDeReservaIndevida(obs, [base], conversaI), true);
-  // sem trecho literal, trecho que não está na conversa, ou reserva da equipe: segue observação comum
-  assertEquals(observacaoDeReservaIndevida("A reserva parece indevida.", [base], conversaI), false);
-  assertEquals(observacaoDeReservaIndevida('Reserva por engano: "quero ir sexta"', [base], conversaI), false);
-  assertEquals(observacaoDeReservaIndevida(obs, [{ ...base, criada_pelo_bot: false }], conversaI), false);
-  assertEquals(observacaoDeReservaIndevida('Pedido sem reserva: "só queria saber o horário"', [base], conversaI), false);
-  assertEquals(observacaoDeReservaIndevida(null, [base], conversaI), false);
-});
-
-Deno.test("#579: cadastro sem nome — o nome que o cliente escreveu é gravado sozinho", async () => {
-  const { nomeParaOCadastro } = await import("./revisaoPura.ts");
-  const achado = (valor: string, certeza: "alta" | "media" | "baixa" = "media") => ({
-    reserva_id: "r1", campo: "nome" as const, valor_atual: null, valor_correto: valor, evidencia: `${valor} meu nome`,
-    quem_errou: "desconhecido" as const, certeza, explicacao: "",
-  });
-  const falas = [{ quem: "cliente" as const, texto: "Ana Teste meu nome", em: "2026-11-30T12:00:00Z" }];
-  assertEquals(nomeParaOCadastro([achado("Ana Teste")], { nomeAtual: null, falas })?.nome, "Ana Teste");
-  assertEquals(nomeParaOCadastro([achado("Ana Teste")], { nomeAtual: "", falas })?.resolvidos.length, 1);
-  // já tem nome, certeza baixa, nome que não está numa fala do cliente, dois nomes, endereço: fica com a equipe
-  assertEquals(nomeParaOCadastro([achado("Ana Teste")], { nomeAtual: "Maria", falas }), null);
-  assertEquals(nomeParaOCadastro([achado("Ana Teste", "baixa")], { nomeAtual: null, falas }), null);
-  assertEquals(nomeParaOCadastro([achado("Joana Teste")], { nomeAtual: null, falas }), null);
-  assertEquals(nomeParaOCadastro([achado("Ana Teste")], { nomeAtual: null, falas: [{ ...falas[0], quem: "equipe" as const }] }), null);
-  const casal = [{ quem: "cliente" as const, texto: "Ana e Beto", em: falas[0].em }];
-  assertEquals(nomeParaOCadastro([achado("Ana e Beto")], { nomeAtual: null, falas: casal }), null);
-  assertEquals(nomeParaOCadastro([achado("Ana Teste"), achado("Beto")], { nomeAtual: null, falas }), null);
-  const rua = [{ quem: "cliente" as const, texto: "Rua do Sol", em: falas[0].em }];
-  assertEquals(nomeParaOCadastro([achado("Rua do Sol")], { nomeAtual: null, falas: rua }), null);
+Deno.test("desistência ou Atualizado da equipe pulam a triagem barata (#566)", () => {
+  const fala = (texto: string, quem: "cliente" | "equipe" = "cliente") => ({ em: "2026-11-30T10:00:00Z", texto, quem });
+  assert(podeTriar([fala("bom dia, amanhã cedo tô lá")], false));
+  assert(!podeTriar([fala("bom dia")], true));
+  assert(!podeTriar([fala("não vou mais, pode cancelar")], false));
+  assert(!podeTriar([fala("pode despachar minha passagem")], false));
+  assert(podeTriar([fala("o cliente desistiu?", "equipe")], false));
 });
 
 Deno.test("desistência com frase fora da lista cancela pela intenção lida, sem 2ª chamada", async () => {
@@ -652,4 +492,22 @@ Deno.test("desistência com frase fora da lista cancela pela intenção lida, se
   if (decidir("mudar") !== 0) throw new Error("mudança não cancela");
   if (decidir("cancelar_tudo", "media") !== 0) throw new Error("certeza média não cancela");
   if (decidir("cancelar_tudo", "alta", ["r1"]) !== 0) throw new Error("paga não cancela");
+});
+
+Deno.test("#611: áudio que cita o pedido antigo e termina em \"tá bom?\" cancela", async () => {
+  const { decidirCancelamentos, cancelamentosValidos } = await import("./revisaoPura.ts");
+  const decidir = (texto: string, evidencia: string) =>
+    decidirCancelamentos(
+      cancelamentosValidos([{ reserva_id: "r1", evidencia, certeza: "alta", intencao: "cancelar_tudo" }]),
+      {
+        reservas: [{ id: "r1", criada_em: "2026-12-08T07:00:00-03:00", data: "2026-12-08", direcao: "volta", quantidade: 1, tipo: "passagem" }],
+        falas: [{ quem: "cliente", texto, em: "2026-12-08T10:00:00-03:00" }],
+        conversa: texto,
+      } as never,
+    ).cancelar.length;
+  const audio = "[áudio: Eu já tinha pedido para você reservar uma passagem, mas não vai dar tempo. Então eu quero que você cancele para mim, tá bom? Pode cancelar a passagem de hoje, tá bom?]";
+  if (decidir(audio, "Pode cancelar a passagem de hoje, tá bom?") !== 1) throw new Error("deveria cancelar");
+  for (const t of ["Posso cancelar a passagem de hoje?", "Cancela a de hoje e reservar pra amanhã, tá bom?"]) {
+    if (decidir(t, t) !== 0) throw new Error(t);
+  }
 });

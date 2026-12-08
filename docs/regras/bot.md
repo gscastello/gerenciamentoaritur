@@ -34,8 +34,7 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   Pirapemas–Bacabeira) é reserva normal; **abaixo de R$ 50** só fica `pendente` em dia cheio (sobram menos de 10
   vagas depois da reserva), para não faltar lugar a quem vai até São Luís (`trechoPrecisaDeConfirmacao`, ajustável em
   `settings.intermediate_review` = `{valor_minimo, vagas_minimas}`). Volta com embarque numa cidade do caminho = ponto
-  Cantanhede com a cidade no embarque e o valor do trecho; Campestre vai no ponto Pirapemas, com o valor de Pirapemas/Cantanhede.
-  Campestre: ponto Pirapemas (dono 29/11), corrigido em código depois da leitura (`campestreNoPontoPirapemas`). Trecho sem
+  Cantanhede com a cidade no embarque e o valor do trecho; Campestre vai no ponto Pirapemas, com o valor de Pirapemas/Cantanhede. Trecho sem
   valor na tabela continua indo para a equipe; cidade fora da rota também. **O sentido sai da ordem das paradas** (dono, 14/11 — issues #406 e
   #407): Ida = São Luís → Bacabeira → Santa Rita → Entroncamento → Miranda → Matões → Cantanhede → Campestre → Pirapemas;
   Volta = o contrário. Destino depois da origem = Ida, antes = Volta: de Pirapemas pra Cantanhede é Volta, de Cantanhede
@@ -68,17 +67,11 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   passageiros e só afirma ter mexido numa reserva se a ferramenta deu certo. Encomenda/frete,
   reclamação, reembolso, negociação de preço, mais de 10 passagens e trajeto que ele não resolve
   vão para a equipe (`chamar_atendente`); encomenda **nunca** recebe valor. Depois que a equipe
-  responde, o bot fica **2 min em silêncio** (dono, 30/11: 10 min era muito). `settings.bot_engine = 'roteiro'` volta ao motor
+  responde, o bot fica **10 min em silêncio**. `settings.bot_engine = 'roteiro'` volta ao motor
   antigo. O bot **nunca** cadastra cliente com o nome do perfil do WhatsApp (costuma ser apelido):
   pergunta o nome.
-- **Jeito do atendente** (dono, 30/11 — issue #560): frases curtas, direto, **sem emoji**; na primeira resposta se
-  apresenta como **atendente da AriTur** (clientes confundem com o Ari); se perguntarem diretamente se é robô, não mente.
-  Resumo antes de gravar só com os dados da reserva e "Posso confirmar?"; depois de gravar, só "reservado", sem repetir
-  os dados. **Não fala de forma de pagamento** (quase todos pagam ao cobrador); chave Pix só se o cliente pedir. Embarque
-  é janela, nunca hora exata: Pirapemas "a partir das 12h" (até ~13h), Cantanhede 13h–14h. O que ele não resolve vai
-  para a equipe; o chamado abre a pendência "Cliente pediu atendente", que fica na **faixa vermelha do topo do app**,
-  em primeiro, até ser resolvida. Com **5 vagas ou menos**, cada nova reserva avisa no sino quantas restam
-  (`database/144`).
+- **Poucas vagas** (dono, 30/11 — issue #560, `database/144`): com 5 vagas ou menos, cada nova reserva avisa no sino
+  do app quantas restam.
 - **Cliente recorrente / endereço de costume** (issue #228, `WHATSAPP.md §6d`): por cliente e sentido, fixado pela
   equipe (Passageiros) ou o mais frequente no histórico (`rpc_endereco_de_costume`, regra única no banco). No app dá
   *Agendar Ida/Volta* com a nova reserva já preenchida; no bot é a ferramenta `endereco_de_costume`, que propõe o
@@ -121,14 +114,6 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   antigo nunca sobra no lugar novo; valor combinado pela equipe não muda; viagem que já passou não é mexida; reserva paga avisa a equipe.
 - **Teste sem custo** (dono, 25/11): `avaliar-bot` não chama IA paga nem internet sem `pago: true`, que só o dono autoriza. O
   Agendado guarda a leitura; a busca de bairro na internet é guardada 30 dias, inclusive o "não achei".
-- **Travas pós-leitura** (issue #545, em código; só barram — nota e, no Agendado, pendência): encomenda com São Luís e
-  interior do lado errado do sentido; Volta com "buscar" no desembarque sem o cliente dizer onde desce; rótulo
-  "embarque:"/"desembarque:" do cliente trocado pela leitura ("desembarque: no retorno" é Volta); nome que parece
-  endereço; cards de contato com menos passageiros lidos (uma reserva por passageiro); Rodoviária/Retorno na Ida com
-  endereço de casa escrito, ou "retorno do <local da BR>"; sentido só pelo costume (sem fala nem "sim") **quando o hábito
-  não é firme** — costume fixado pela equipe ou hábito pelo histórico (§#416) lança sem pendência
-  (`sentidoSoPeloCostumeSemHabitoFirme`); "/" e "esquina com" não são dois endereços; e dia só de
-  compromisso ("preciso estar lá domingo"). A sentinela usa o sentido do trecho com origem e destino.
 - **Encomenda precisa de prova** (issue #531): "marcar uma pesagem" sem nada de encomenda na conversa é passagem
   (`passagemSemProvaDeEncomenda`). "Estrada de Pirapemas" (dono) é o trecho entre as
   duas cidades, mais perto de Cantanhede: conta como Cantanhede (`estradaDaCidade`); com outra cidade escrita, fica em dúvida.
@@ -233,20 +218,7 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   sozinho quando o CLIENTE desiste, depois da reserva, com QUALQUER frase (a própria leitura diz a intenção, sem 2ª chamada), com certeza alta, e a reserva é a única que
   a frase pode querer dizer; avisa o cliente (`mensagemDeCancelamento`, mesma chave da confirmação). Pergunta, mudança de
   dia, só uma de várias passagens, encomenda, reserva paga, cliente que voltou atrás, equipe que marcou ou mexeu depois →
-  pendência, nunca cancela.
-  **O bot lança sozinho o que a equipe não lançou** (dono, 29/11 — issue #554, `database/143`): chave
-  `settings.bot_autonomia.reservar_sem_marca` = `{ligado, gravar, espera_min}`, desligada por padrão. Ligada sem
-  `gravar`, a sentinela lê a conversa como o bot (sem a marca) e só guarda o que faria (`meta.faria`, log
-  `sentinela_faria`). Com `gravar`, pedido parado há `espera_min` min (30) vira reserva pelo leitor do Agendado
-  (`lancarPeloAgendado(..., "bot")`, origem `bot_autonomo`, chave `cw-<mensagem>-bot-<sentido>`, evento
-  `bot_reserva_autonoma`). Travas (`deveReservarSozinho` e a leitura): todas as travas do Agendado barram, sem o que
-  só a marca libera (cidade pela base, dia pela marca, véspera); cliente com qualquer reserva (inclusive cancelada)
-  criada depois do pedido, conversa esperando o cliente, viagem que saiu, encomenda e vagas abaixo de
-  `intermediate_review.vagas_minimas` → não lança; nome só se escrito na conversa. O que não lançou vira "Pedido sem
-  reserva" como antes. Nada novo vai ao cliente; a equipe vê a nota privada "🤖 Bot lançou/alterou/cancelou" (também
-  nas correções e cancelamentos do revisor). **Desfazer**: mude ou cancele na Agenda. **Parada**: 2 reservas do bot
-  canceladas ou com dia/sentido/ponto/quantidade mudados por pessoa em 24 h → `gravar=false` + pendência urgente
-  (`fn_parada_reserva_sem_marca`); religar é um admin voltar `gravar` para true.
+  pendência, nunca cancela. Próxima etapa (lançar pedidos claros sem a marca) só depois do banco de casos.
   **Volta sem desembarque não é pendência** (dono, 23/11 — issue #497, `soFaltaDesembarqueDaVolta`): é São Luís. Só conta
   o lugar que o cliente escreveu e a reserva não tem.
   Duplicada do bot na mesma viagem → cancela a mais nova. Tudo auditado (`revisoes_reservas`, `audit_logs`,
@@ -410,9 +382,7 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   "pendente: mudou depois da marca: conferir" (`compararCaso`/`compararProva` com `mudouDepois`), nunca errado nem
   certo calado. Cada conferência grava se o dono concordou (`conferido.acerto_da_sugestao`); com o placar alto por
   semanas, o ajuste automático pode voltar, só com o dono pedindo.
-  Rodada completa = 1 caso por chamada, ondas de até 80; confira `feitos = ativos` **sobre os casos verificados** (#546: o
-  caso automático não verificado pode ter copiado o erro do bot; fica à parte, "a conferir"; correção vira caso verificado
-  por `rpc_caso_da_correcao`, `database/142`; embarque/desembarque do lado errado = errado). Diferença → repetir o caso 5 vezes na
+  Rodada completa = 1 caso por chamada, ondas de até 80; confira `feitos = ativos`. Diferença → repetir o caso 5 vezes na
   versão nova e na antiga antes de chamar de variação. **Regras de código do leitor** (#494): "mesmo endereço que me
   deixou hoje" = sentido contrário da última viagem (`viagemDeOndeDeixou`); "buscar em casa e deixar em Cantanhede" = Ida;
   "Cohatrac novo" = Novo Cohatrac (`bairroComoNaTabela`). A sentinela confere a conversa antes do modelo; o revisor
@@ -483,9 +453,22 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
 - **Dados na marca** (issue #420, `marcaDaEquipe.ts`): "Agendado ☑️ seg Ida Estiva 2P" — dia, sentido, quantidade,
   ponto/local, bairro e cidade da Volta escritos pela equipe na marca **vencem a leitura**. A marca sozinha continua igual.
 
-## Passagem a mais na reserva de outro telefone (#603)
+## Passagem marcada por outra pessoa (#608)
 
-O bot faz sozinho, na mensagem do cliente: contato de quem marcou + o cliente dizendo que foi essa pessoa que marcou (ou "na
-reserva dela") + "mais N passagem" (soma) ou "serão N" (total). Só falas do cliente (`somaPura.ts`, sem IA), na única reserva
-futura daquele número. Zero ou várias reservas, lotação, ou reserva mexida pela equipe depois do contato → pendência. Nada é
-enviado a quem pediu. A sentinela não abre "Pedido sem reserva" nesse caso.
+Liga em `settings.reserva_de_outro = {"ativo": true}` (sem a linha, desligado). Só fora do modo ia/piloto, para telefone sem
+reserva futura e conversa que não lançou nenhuma. A IA (triagem no modelo barato) entende o pedido nas palavras do cliente,
+sem frases fixas; cada leva de mensagens pode ser triada, até 6 em 2 h por conversa (número novo sempre passa).
+
+- Sem o número de quem marcou (contato ou digitado): pergunta. Dois números diferentes: pergunta de novo.
+- Zero ou várias passagens naquele número: pendência.
+- Consultar, somar, trocar endereço ou ponto: direto (alterações pelo revisor, com as travas dele). O resumo vai só a quem
+  marcou; quem pediu recebe texto sem dados.
+- Cancelar, trocar o dia ou o sentido: pergunta a quem marcou ("Posso fazer?"), sem dizer quem pediu. Só um sim claro, lido
+  pela IA, aplica, e só naquela reserva. Não: fica como está, pendência. Sem resposta, fora da janela de 24 h ou sem
+  conversa: pendência para a equipe.
+- Tirar parte das passagens: equipe.
+- Com pendência aberta ou alteração há menos de 2 h, "Agendado ☑️" e "Atualizado ☑️" não lançam outra reserva (nota na
+  conversa) e a sentinela não cobra. Depois de 2 h a trava cai, mesmo com a pendência aberta.
+- O que outra pessoa pediu (`extra_data.de_outro`) vence a conversa anterior de quem marcou, como mudança à mão da equipe.
+- Aviso desligado (`agendado_confirmacao`) ou envio com falha: a pendência diz que NÃO foi enviado e o texto a mandar.
+- Testar sem gravar nem enviar (gasta IA): `revisor-reservas` com `{"simular": true, "outro": {"conversa": <id>}}`.
