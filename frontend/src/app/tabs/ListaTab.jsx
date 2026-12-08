@@ -13,11 +13,12 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { resumoDaEncomenda } from "../../domain/agendaLinha.js";
-import { ordenarBusca } from "../../domain/buscaEmCasa.js";
+import { deixadaNaNossaCasa, ordenarBusca } from "../../domain/buscaEmCasa.js";
 import { rotuloPagamento } from "../../domain/format.js";
 import { mensagemAmigavel } from "../../lib/erros.js";
 import {
   BUSCA_MODOS,
+  BlocoEncomendas,
   BotaoAgendar,
   BuscaChip,
   C,
@@ -58,10 +59,8 @@ export default function ListaTab({ reservas, R, trips, deepLink, onAgendar }) {
   const daVolta = doDia.filter((r) => r.direcao === "volta");
   const pendentes = daVolta.filter((r) => r.status === "pendente");
   const ativos = daVolta.filter((r) => OCUPA_VAGA.includes(r.status));
-  // Encomendas agendadas pro dia — não entram em `doDia` (não são
-  // "passageiro", nunca contam como pax), mas aparecem nas seções do ponto de
-  // embarque, com a mesma linha das passagens: quem tá na rua precisa ver o
-  // que tem pra pegar/entregar em cada parada.
+  // Encomendas do dia (Ida e Volta) — não são "passageiro", nunca contam como
+  // pax; ficam no bloco do topo e, as da Volta, também na cidade (issue #613).
   const encomendasDoDia = reservas.filter(
     (r) => r.tipo === "encomenda" && r.data === data && r.status !== "cancelada",
   );
@@ -126,7 +125,7 @@ export default function ListaTab({ reservas, R, trips, deepLink, onAgendar }) {
   // mas o motorista ainda vê e pode reverter).
   const naRota = [
     ...doDia.filter((r) => OCUPA_VAGA.includes(r.status) || r.status === "nao_compareceu"),
-    ...encomendasDoDia,
+    ...encomendasDoDia.filter((r) => !deixadaNaNossaCasa(r)),
   ];
   // A ordem salva em "Organizar" (buscaSeq) vale para todas as seções; sem ela,
   // cada seção segue a ordem de sempre.
@@ -182,6 +181,12 @@ export default function ListaTab({ reservas, R, trips, deepLink, onAgendar }) {
             <p className="text-[12.5px] mt-1" style={{ color: C.inkSoft }}>
               <span className="capitalize">{data === todayStr() ? "Hoje" : diaSemana(data)}</span>
               {subview !== "desembarque" && `, ${totalQtd} passageiros`}
+              {encomendasDoDia.length > 0 && (
+                <b style={{ color: C.brandText }}>
+                  , {encomendasDoDia.length}{" "}
+                  {encomendasDoDia.length === 1 ? "encomenda" : "encomendas"}
+                </b>
+              )}
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -215,6 +220,11 @@ export default function ListaTab({ reservas, R, trips, deepLink, onAgendar }) {
         {subview === "desembarque" && <ListaDesembarqueAnotada data={data} />}
         {subview === "embarque" && (
           <>
+            <BlocoEncomendas encomendas={encomendasDoDia} trips={trips}>
+              {comOrdemSalva(encomendasDoDia).map((r) => (
+                <LinhaEmbarque key={r.id} r={r} trips={trips} marcar={marcar} onAbrir={setResumo} />
+              ))}
+            </BlocoEncomendas>
             {pendentes.length > 0 && (
               <Card style={{ borderColor: C.purple }}>
                 <div
@@ -529,7 +539,7 @@ function LinhaEmbarque({ r, ordem, proxima = false, trips, marcar, buscar, onAbr
                 textDecoration: faltou ? "line-through" : "none",
               }}
             >
-              {endereco}
+              {ehEnc ? `buscar em: ${endereco}` : endereco}
             </span>
           </div>
           <div

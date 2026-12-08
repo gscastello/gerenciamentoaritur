@@ -62,8 +62,9 @@ test("Agenda: agenda uma encomenda pendente numa viagem/ponto real", async ({ pa
 
   await expect(page.getByText(/Encomenda: Documentos/)).toHaveCount(0);
   // agora aparece dentro da viagem, no ponto de embarque, como uma passagem
-  await expect(page.getByText(/contato: Maria Receptora/)).toBeVisible();
-  await expect(page.getByText(/Documentos · entrega: Pirapemas centro/)).toBeVisible();
+  const bloco = page.getByRole("region", { name: "Encomendas" });
+  await expect(bloco.getByText(/contato: Maria Receptora/)).toBeVisible();
+  await expect(bloco.getByText(/Documentos · entrega: Pirapemas centro/)).toBeVisible();
 
   expect(chamadas).toHaveLength(1);
   expect(chamadas[0].p_move).toMatchObject({ direction: "ida" });
@@ -129,17 +130,53 @@ test("Rota: mostra a encomenda agendada na Volta e marca como entregue", async (
     .first()
     .click();
 
-  // a encomenda entra na seção do ponto, com a linha do motorista, e não conta como passageiro
-  await expect(page.getByText(/Documentos · entrega: Centro, São Luís/)).toBeVisible();
-  await expect(page.getByText("ENC", { exact: true })).toBeVisible();
+  // a encomenda fica no bloco do topo, com a linha do motorista, e não conta como passageiro
+  const bloco = page.getByRole("region", { name: "Encomendas" });
+  await expect(bloco.getByText(/Documentos · entrega: Centro, São Luís/)).toBeVisible();
+  await expect(bloco.getByText("ENC", { exact: true })).toBeVisible();
   await expect(page.getByText("1 encomenda", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Encomendas (1)" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Marcar entrega" }).click();
+  await bloco.getByRole("button", { name: "Marcar entrega" }).click();
   // espera a UI refletir a entrega antes de checar a chamada — o click só
   // dispara a RPC, não espera a resposta assíncrona.
-  await expect(page.getByRole("button", { name: "Desmarcar entrega" })).toBeVisible();
+  await expect(bloco.getByRole("button", { name: "Desmarcar entrega" })).toBeVisible();
   expect(chamadas).toHaveLength(1);
   expect(chamadas[0].p_status).toBe("embarcado");
+});
+
+// issue #613: no celular, o bloco fica no topo e nada sai da tela
+test("Agenda e Rota: bloco de encomendas cabe em 320 px", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await abrirAgendaComEncomenda(page, {
+    reservations: [
+      encomendaAgendada({ direcao: "volta", pontoId: "cantanhede", localExato: "Rua 7, Centro" }),
+    ],
+  });
+  await page.getByRole("tab", { name: /Volta/ }).click();
+  await expect(page.getByText(/buscar em: .*Rua 7, Centro/)).toBeVisible();
+  await page.waitForTimeout(1200); // a entrada em cascata termina antes da captura
+  await page.screenshot({ path: "test-results/encomendas-agenda.png" });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
+test("Agenda: encomenda para buscar no endereço vai na lista do táxi", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.setViewportSize({ width: 320, height: 720 });
+  await abrirAgendaComEncomenda(page, {
+    reservations: [encomendaAgendada({ pontoId: "busca", localExato: "Rua 7, Centro" })],
+  });
+  const linha = /^1\) Encomenda \(Documentos\): Rua 7, Centro — \(98\) 98888-7777$/;
+  await page.getByRole("button", { name: /Táxi 1/ }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(linha);
+  await expect(page.getByTestId("faixa-do-ponto").first()).toContainText("1 encomenda");
+  await page.getByRole("button", { name: /Táxi 1/ }).scrollIntoViewIfNeeded();
+  await page.waitForTimeout(1200); // a entrada em cascata termina antes da captura
+  await page.screenshot({ path: "test-results/encomenda-taxi.png" });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
 // Dia que a Agenda abre por padrão (calendário de Fortaleza; o relógio dos testes fica às 6h).
@@ -200,8 +237,9 @@ test("Agenda: encomenda agendada aparece no ponto da viagem como uma passagem, s
     page.getByText(/Documentos · entrega: Pirapemas centro · de: José Remetente/),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: /^Mais ações/ }).first()).toBeVisible();
-  // cabeçalho do ponto conta a encomenda à parte; nenhuma passagem
-  await expect(page.getByText(/(^|, )1 encomenda$/)).toBeVisible();
+  // bloco próprio no topo e contagem na aba da viagem; nenhuma passagem
+  await expect(page.getByRole("heading", { name: "Encomendas (1)" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Ida.*1 encomenda/ })).toBeVisible();
   await expect(page.getByText(/\d passage(m|ns)\b/)).toHaveCount(0);
   // o WhatsApp do contato fica na folha de ações da linha (v18, issue #446)
   await page
