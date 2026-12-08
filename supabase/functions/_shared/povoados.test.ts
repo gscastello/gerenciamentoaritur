@@ -3,8 +3,7 @@ import { areaDoDesembarque } from "./agentePuro.ts";
 import { povoadoDoCaminho } from "./grafia.ts";
 import { paradaDoInterior } from "./ladoDaRota.ts";
 import { origemEscrita, pedidosPelaOrigem, pontoDaVoltaPelaOrigem, sentidoDoTrecho, sentidoEscrito } from "./pedidoDoCliente.ts";
-import { conferenciaFinal } from "./pedidoDoCliente.ts";
-import { campestreNoPontoPirapemas, cidadeDaVoltaPelasPistas, cidadeDoCaminhoNoTexto, idaPeloEmbarqueEmSaoLuis } from "./rascunhoPuro.ts";
+import { cidadeDaVoltaPelasPistas, cidadeDoCaminhoNoTexto, idaPeloEmbarqueEmSaoLuis } from "./rascunhoPuro.ts";
 
 const chave = (t: string, campo = false) => povoadoDoCaminho(t, campo)?.chave ?? null;
 
@@ -92,19 +91,4 @@ Deno.test("#514: 'pra ir sao Luís' é a Volta; 'ir Pirapemas' é a Ida", () => 
   assertEquals(sentidoEscrito(["vou Pirapemas amanhã"]), "ida");
   assertEquals(sentidoEscrito(["quero ir pra São Luís"]), "volta");
   assertEquals(sentidoEscrito(["vaga pra ir amanhã"]), "ida");
-});
-
-Deno.test("Campestre na Volta: ponto Pirapemas mesmo se o leitor pôs Cantanhede (dono 29/11)", () => {
-  const lido = { direcao: "volta", ponto: "cantanhede", cidade_dita: "cantanhede", endereco: "Campestre, perto da igreja" };
-  assertEquals(campestreNoPontoPirapemas(lido), true);
-  assertEquals([lido.ponto, lido.cidade_dita], ["pirapemas", "pirapemas"]);
-  // Matões continua Cantanhede; Ida em Campestre não muda
-  const matoes = { direcao: "volta", ponto: "cantanhede", cidade_dita: null, endereco: "Matões" };
-  assertEquals(campestreNoPontoPirapemas(matoes), false);
-  const ida = { direcao: "ida", ponto: "cantanhede", cidade_dita: null, endereco: "no campestri" };
-  assertEquals(campestreNoPontoPirapemas(ida), false);
-  // a conferência final não barra a Volta de Campestre no ponto Pirapemas
-  const msgs = [{ texto: "vaga pra são luis amanhã, to no campestre", em: "2026-12-01T10:00:00-03:00" }];
-  const r = { trip_date: "2026-12-02", direction: "volta", quantity: 1, route_point_code: "pirapemas" };
-  assertEquals(conferenciaFinal(r, msgs, { hoje: "2026-12-01", pedidosLidos: 1, cidadeEscrita: null }), []);
 });

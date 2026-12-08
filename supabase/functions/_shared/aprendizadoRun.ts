@@ -10,6 +10,7 @@
 // conversas, e fato/negócio só valem depois do dono aprovar. Aprende só com o
 // atendente: o que o próprio bot escreveu não entra (issue #232).
 
+import { registrarCustoDaIa } from "./custoDaIa.ts";
 import {
   conteudoAtualizadoValido,
   deveAprender,
@@ -24,7 +25,8 @@ import { esquecerCacheDeLicoes } from "./botLicoes.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 import { variantesTelefone } from "./telefone.ts";
 
-const MODEL = "claude-sonnet-5";
+// Haiku 5.5 (issue #566): roda uma vez por dia, ninguém espera; ~20x mais barato que o Sonnet
+const MODEL = "claude-haiku-5-5";
 const LOTE_MAX = 900;
 /** Uma vez por dia (issue #537): cada rodada relê todas as lições conhecidas, e quatro por dia custavam o dobro. */
 const JANELA_HORAS = 24;
@@ -244,6 +246,7 @@ export async function executarAprendizado({ forcar = false } = {}): Promise<Resu
     });
     if (!res.ok) throw new Error(`Falha ao chamar o modelo do aprendizado: ${res.status} ${(await res.text()).slice(0, 300)}`);
     const data = await res.json();
+    await registrarCustoDaIa("aprendizado", MODEL, data.usage);
     // biome-ignore lint/suspicious/noExplicitAny: resposta externa do modelo
     const uso = data.content?.find((c: any) => c.type === "tool_use");
     if (!uso) throw new Error("O modelo não devolveu o aprendizado estruturado.");

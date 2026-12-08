@@ -72,17 +72,3 @@ Deno.test("#341: rua com nome de cidade não é a cidade", () => {
   assertEquals(semLogradouros("Rua Grande, em Bacabeira").includes("bacabeira"), true);
   assertEquals(semLogradouros("Vila Isabel Cafeteira").includes("vila isabel cafeteira"), true);
 });
-
-Deno.test("#568: \"alonco. Costa\" é o Alonso Costa da tabela; rua parecida não vira bairro", () => {
-  const tabela = [{ neighborhood: "Alonso Costa" }, { neighborhood: "Cohatrac" }, { neighborhood: "Turu" }];
-  assertEquals(bairroParecido("Rua das flores q a casa 18  alonco. Costa.", tabela)?.bairro.neighborhood, "Alonso Costa");
-  assertEquals(bairroParecido("Rua das flores q a casa 18", tabela), null);
-});
-
-Deno.test("#568: Jardim Araçagi e Araçagy são bairros diferentes", async () => {
-  const { bairroDaTabela } = await import("./agentePuro.ts");
-  const tabela = [{ neighborhood: "Araçagy" }, { neighborhood: "Jardim Araçagi" }];
-  assertEquals(bairroDaTabela("rua 5, jardim Araçagi", tabela)?.neighborhood, "Jardim Araçagi");
-  assertEquals(bairroParecido("rua 5, jardim Araçagi", tabela), null);
-  assertEquals(bairroParecido("condomínio no aracagi", tabela)?.bairro.neighborhood, "Araçagy");
-});

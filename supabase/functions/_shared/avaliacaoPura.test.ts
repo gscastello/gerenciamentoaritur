@@ -30,20 +30,8 @@ Deno.test("#419 avaliação: certo, errado, faltou, pendente", () => {
 });
 
 Deno.test("#419 resumo da rodada", () => {
-  const v = (resultado: "certo" | "errado" | "pendente" | "faltou") => ({ resultado, verificado: true });
-  const r = resumoDaRodada([v("certo"), v("certo"), v("errado"), v("pendente")]);
-  const vazio = { total: 0, certos: 0, errados: 0, faltaram: 0, pendentes: 0, acerto: 0, semErroGrave: 0 };
-  assertEquals(r, { total: 4, certos: 2, errados: 1, faltaram: 0, pendentes: 1, acerto: 50, semErroGrave: 75, aConferir: vazio });
-});
-
-Deno.test("#546 resumo: caso não verificado não conta como prova, fica à parte como a conferir", () => {
-  const r = resumoDaRodada([
-    { resultado: "certo", verificado: true },
-    { resultado: "certo", verificado: false }, // o erro do bot pode ter virado o esperado
-    { resultado: "errado", verificado: false },
-  ]);
-  assertEquals([r.total, r.certos, r.errados, r.acerto, r.semErroGrave], [1, 1, 0, 100, 100]);
-  assertEquals([r.aConferir.total, r.aConferir.certos, r.aConferir.errados], [2, 1, 1]);
+  const r = resumoDaRodada(["certo", "certo", "errado", "pendente"]);
+  assertEquals(r, { total: 4, certos: 2, errados: 1, faltaram: 0, pendentes: 1, acerto: 50, semErroGrave: 75 });
 });
 
 Deno.test("#494: bairros que são o mesmo na tabela não são erro; de preço diferente são", () => {
@@ -74,21 +62,4 @@ Deno.test("#508: caso que mudou depois da marca e não foi conferido: diferença
   assertEquals(compararCaso([agora], [agora], { mudouDepois: true }), { resultado: "certo", diferencas: [] });
   // sem a marca (ou já conferido), a régua de sempre
   assertEquals(compararCaso([agora], [lida]).resultado, "errado");
-});
-
-Deno.test("#546: embarque e desembarque trocados reprovam (lado da rota)", () => {
-  const certa: ViagemDoCaso = {
-    trip_date: "2026-11-28", direction: "volta", route_point_code: "pirapemas", quantity: 1,
-    pickup_detail: "Pirapemas, centro", dropoff_location: "Retorno das Vans, São Luís",
-  };
-  const trocada = { ...certa, pickup_detail: "Retorno das Vans, São Luís", dropoff_location: "Pirapemas, centro" };
-  const r = compararCaso([certa], [trocada]);
-  assertEquals(r.resultado, "errado");
-  assertEquals(r.diferencas, ["Volta 28/11 errada: embarque: São Luís ≠ interior; desembarque: interior ≠ São Luís"]);
-  assertEquals(compararCaso([certa], [certa]).resultado, "certo");
-  // lado que não dá para dizer (vazio ou sem cidade) não reprova
-  assertEquals(compararCaso([certa], [{ ...certa, pickup_detail: null, dropoff_location: "na frente da igreja" }]).resultado, "certo");
-  // busca em casa: o bairro escrito diz o lado do embarque
-  const busca: ViagemDoCaso = { trip_date: "2026-11-28", direction: "ida", route_point_code: "busca", quantity: 1, pickup_neighborhood: "São Luís" };
-  assertEquals(compararCaso([busca], [{ ...busca, pickup_neighborhood: "Cantanhede" }]).diferencas[0].includes("embarque: interior ≠ São Luís"), true);
 });
