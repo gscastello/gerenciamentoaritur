@@ -5,6 +5,7 @@ import {
   pontoSoNome,
   resumoDaEncomenda,
   textoDaListaDeBusca,
+  textoDasEncomendas,
   textoParaTaxista,
 } from "../agendaLinha.js";
 
@@ -123,5 +124,32 @@ describe("resumoDaEncomenda (issue #246)", () => {
   it("sem extra nenhum não quebra", () => {
     expect(resumoDaEncomenda({})).toBe("encomenda · entrega: a definir");
     expect(resumoDaEncomenda(null)).toBe("encomenda · entrega: a definir");
+  });
+});
+
+describe("encomendas na lista copiada (issue #613)", () => {
+  const r = { nome: "Maria", telefone: "98988887777", extra: { encItem: "Caixa" } };
+
+  it("sem encomenda não há seção", () => {
+    expect(textoDasEncomendas([])).toBe("");
+  });
+
+  it("seção própria com contagem, contato, item e entrega", () => {
+    expect(
+      textoDasEncomendas([
+        { r, endereco: "Rua 7" },
+        { r: {}, endereco: "" },
+      ]),
+    ).toBe(
+      "Encomendas (2)\n1) buscar em: Rua 7 — Maria (98) 98888-7777 · Caixa · entrega: a definir\n2) buscar em: a definir — sem contato · encomenda · entrega: a definir",
+    );
+  });
+
+  it("entra na lista de busca depois das passagens, mesmo sem passagens", () => {
+    const enc = [{ r, endereco: "Rua 7" }];
+    expect(textoDaListaDeBusca([{ endereco: "Rua 1" }], enc)).toMatch(
+      /^1\) Rua 1\n\nEncomendas \(1\)\n/,
+    );
+    expect(textoDaListaDeBusca([], enc)).toMatch(/^Encomendas \(1\)\n/);
   });
 });

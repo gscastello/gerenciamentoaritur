@@ -129,10 +129,10 @@ test("Rota: mostra a encomenda agendada na Volta e marca como entregue", async (
     .first()
     .click();
 
-  // a encomenda entra na seção do ponto, com a linha do motorista, e não conta como passageiro
+  // a encomenda fica no bloco do topo, com a linha do motorista, e não conta como passageiro
   await expect(page.getByText(/Documentos · entrega: Centro, São Luís/)).toBeVisible();
   await expect(page.getByText("ENC", { exact: true })).toBeVisible();
-  await expect(page.getByText("1 encomenda", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Encomendas (1)" })).toBeVisible();
 
   await page.getByRole("button", { name: "Marcar entrega" }).click();
   // espera a UI refletir a entrega antes de checar a chamada — o click só
@@ -140,6 +140,20 @@ test("Rota: mostra a encomenda agendada na Volta e marca como entregue", async (
   await expect(page.getByRole("button", { name: "Desmarcar entrega" })).toBeVisible();
   expect(chamadas).toHaveLength(1);
   expect(chamadas[0].p_status).toBe("embarcado");
+});
+
+// issue #613: no celular, o bloco fica no topo e nada sai da tela
+test("Agenda e Rota: bloco de encomendas cabe em 320 px", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await abrirAgendaComEncomenda(page, {
+    reservations: [
+      encomendaAgendada({ direcao: "volta", pontoId: "cantanhede", localExato: "Rua 7, Centro" }),
+    ],
+  });
+  await page.getByRole("tab", { name: /Volta/ }).click();
+  await expect(page.getByText(/buscar em: .*Rua 7, Centro/)).toBeVisible();
+  await page.screenshot({ path: "test-results/encomendas-agenda.png" });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 
 // Dia que a Agenda abre por padrão (calendário de Fortaleza; o relógio dos testes fica às 6h).
@@ -200,8 +214,9 @@ test("Agenda: encomenda agendada aparece no ponto da viagem como uma passagem, s
     page.getByText(/Documentos · entrega: Pirapemas centro · de: José Remetente/),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: /^Mais ações/ }).first()).toBeVisible();
-  // cabeçalho do ponto conta a encomenda à parte; nenhuma passagem
-  await expect(page.getByText(/(^|, )1 encomenda$/)).toBeVisible();
+  // bloco próprio no topo e contagem na aba da viagem; nenhuma passagem
+  await expect(page.getByRole("heading", { name: "Encomendas (1)" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Ida.*1 encomenda/ })).toBeVisible();
   await expect(page.getByText(/\d passage(m|ns)\b/)).toHaveCount(0);
   // o WhatsApp do contato fica na folha de ações da linha (v18, issue #446)
   await page

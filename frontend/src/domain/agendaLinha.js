@@ -43,9 +43,24 @@ export function textoParaTaxista({ endereco, telefone, telefone2, quantidade }) 
   return `${endereco || "endereço não informado"}${qtd}${fones ? ` — ${fones}` : ""}`;
 }
 
+/**
+ * Seção "Encomendas (N)" das listas copiadas: onde buscar, contato, item e entrega.
+ * `endereco` é o texto de onde buscar, já montado por quem chama.
+ */
+export function textoDasEncomendas(encomendas) {
+  if (encomendas.length === 0) return "";
+  const linhas = encomendas.map(({ r, endereco }, n) => {
+    const fones = [r.telefone, r.telefone2].filter(Boolean).map(formatarTelefoneBR);
+    const contato = [r.nome, ...fones].filter(Boolean).join(" ");
+    return `${n + 1}) buscar em: ${endereco || "a definir"} — ${contato || "sem contato"} · ${resumoDaEncomenda(r)}`;
+  });
+  return [`Encomendas (${encomendas.length})`, ...linhas].join("\n");
+}
+
 /** Lista numerada (uma reserva por linha) para colar de uma vez numa mensagem. */
-export function textoDaListaDeBusca(itens) {
-  return itens.map((i, n) => `${n + 1}) ${textoParaTaxista(i)}`).join("\n");
+export function textoDaListaDeBusca(itens, encomendas = []) {
+  const passagens = itens.map((i, n) => `${n + 1}) ${textoParaTaxista(i)}`).join("\n");
+  return [passagens, textoDasEncomendas(encomendas)].filter(Boolean).join("\n\n");
 }
 
 const juntar = (...partes) => partes.filter(Boolean).join(" ");

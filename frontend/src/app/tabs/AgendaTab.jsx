@@ -63,12 +63,14 @@ import { useLocaisOutros } from "../../hooks/useLocaisOutros.js";
 import { copiarTexto } from "../../lib/clipboard.js";
 import { mensagemAmigavel } from "../../lib/erros.js";
 import { EVENTS, emit } from "../../observability/index.js";
-import { BotaoDeVoz } from "../assistente/BotaoDeVoz.jsx";
 import { FolhaDeBaixo } from "../../ui/FolhaDeBaixo.jsx";
 import { FadeIn, Presence } from "../../ui/motion/index.js";
+import { BotaoDeVoz } from "../assistente/BotaoDeVoz.jsx";
 import {
   BUSCA_MODOS,
+  BlocoEncomendas,
   BotaoAgendar,
+  BotaoCopiar,
   C,
   Card,
   Field,
@@ -595,6 +597,8 @@ export default function AgendaTab({
           horaVolta={horaDaViagem("volta")}
           // segunda: o aviso que era uma faixa à parte vai para dentro da aba da Ida (v18)
           avisoIda={segunda ? `sai ${segundaHoras || 1} h mais cedo` : ""}
+          encIda={encomendasAgendadas.filter((r) => r.direcao !== "volta").length}
+          encVolta={encomendasAgendadas.filter((r) => r.direcao !== "ida").length}
         />
         {acaoErro && (
           <div
@@ -864,49 +868,27 @@ export default function AgendaTab({
     </div>
   );
 }
-function BotaoCopiar({ texto, label = "Copiar", cor, title }) {
-  const [estado, setEstado] = useState("");
-  const copiar = async () => {
-    setEstado((await copiarTexto(texto)) ? "ok" : "erro");
-    setTimeout(() => setEstado(""), 1800);
-  };
-  return (
-    <button
-      type="button"
-      onClick={copiar}
-      title={title}
-      className="btn-press flex items-center gap-1 px-2.5 min-h-[36px] rounded-lg text-[11px] font-medium"
-      style={{
-        background: cor ? `${cor}22` : C.panel2,
-        color: estado === "erro" ? C.red : cor || C.inkSoft,
-        border: cor ? `1px solid ${cor}66` : "none",
-      }}
-    >
-      {estado === "ok" ? <Check size={13} /> : <Copy size={13} />}
-      <span>{estado === "ok" ? "Copiado" : estado === "erro" ? "Não copiou" : label}</span>
-    </button>
-  );
-}
 // Cabeçalho de "Buscar em casa": quantos cada um busca e um botão por grupo que
 // copia a lista inteira (endereço + contato, uma reserva por linha) para
 // repassar de uma vez ao taxista / ao Gustavo / ao Maurício / ao Ari.
-function GruposDeBusca({ itens, trips }) {
+function GruposDeBusca({ itens, encomendas, trips }) {
   const grupos = RESPONSAVEIS_BUSCA.map((k) => ({
     k,
     m: BUSCA_MODOS[k],
     lista: itens.filter((r) => responsavelDaBusca(r) === k),
-  })).filter((g) => g.lista.length > 0);
+    enc: encomendas.filter((r) => responsavelDaBusca(r) === k),
+  })).filter((g) => g.lista.length + g.enc.length > 0);
   if (grupos.length === 0) return null;
   return (
     <span className="flex items-center gap-1.5 flex-wrap">
       <span className="text-[11px] font-medium" style={{ color: C.inkSoft }}>
         Copiar lista:
       </span>
-      {grupos.map(({ k, m, lista }) => (
+      {grupos.map(({ k, m, lista, enc }) => (
         <BotaoCopiar
           key={k}
           cor={m.cor}
-          label={`${m.label} ${lista.length}`}
+          label={`${m.label} ${lista.length + enc.length}`}
           title={`Copiar a lista de ${m.label} (endereço + contato)`}
           texto={textoDaListaDeBusca(
             lista.map((r) => ({
@@ -915,6 +897,7 @@ function GruposDeBusca({ itens, trips }) {
               telefone2: r.telefone2,
               quantidade: r.quantidade,
             })),
+            enc.map((r) => ({ r, endereco: enderecoEmbarque(r, trips) })),
           )}
         />
       ))}
@@ -1049,7 +1032,8 @@ function LinhaOperacional({ r, trips, onStatus, onEditar, onExtra, onVerPassagei
   const embarcado = r.status === "embarcado";
   const marcado = embarcado || r.status === "nao_compareceu";
   const ehEnc = r.tipo === "encomenda";
-  const endereco = pontoSoNome(r) ? detalheDoPonto(r) : enderecoEmbarque(r, trips) || "";
+  // a encomenda fica fora do grupo do ponto: o endereço leva o nome dele
+  const endereco = pontoSoNome(r) && !ehEnc ? detalheDoPonto(r) : enderecoEmbarque(r, trips) || "";
   const ehBusca = r.pontoId === "busca";
   const modoBusca = ehBusca ? BUSCA_MODOS[responsavelDaBusca(r)] : null;
   const cidadeIntermediaria = useCidadeIntermediaria(r);
@@ -1064,14 +1048,14 @@ function LinhaOperacional({ r, trips, onStatus, onEditar, onExtra, onVerPassagei
   const corTexto = marcado ? C.inkFaint : C.ink;
   const riscado = r.status === "nao_compareceu" ? "line-through" : "none";
   const nome = r.nome || (ehEnc ? r.telefone : "") || "—";
-  const quem = ehEnc ? `contato: ${nome}` : nome;
-  const principal = endereco || quem;
+  const quem = ehEnc ? `contato: ${nome}${r.nome && r.telefone ? ` ${r.telefone}` : ""}` : nome;
+  const principal = ehEnc ? `buscar em: ${endereco || "a definir"}` : endereco || quem;
   const pagamentoEmDestaque = r.pagamento === "pix" || r.pagamento === "cartao";
   // o que vem embaixo, separado por " · "
   const detalhes = [
-    endereco ? quem : null,
+    endereco || ehEnc ? quem : null,
     ehEnc ? resumoDaEncomenda(r) : null,
-    r.desembarque ? `desce: ${r.desembarque}` : null,
+    r.desembarque && !ehEnc ? `desce: ${r.desembarque}` : null,
     pagamentoEmDestaque && !r.pago && !ehEnc ? rotuloPagamento(r.pagamento) : null,
     r.status !== "confirmada" && !(ehEnc && embarcado)
       ? `${STATUS_META[r.status]?.emoji || ""} ${STATUS_META[r.status]?.label || r.status}`.trim()
@@ -1307,14 +1291,10 @@ function ordenarPontos(pontos, direcao) {
   return [...pontos].sort((a, b) => pos(a.id) - pos(b.id));
 }
 
-// "3 passagens · 1 encomenda" no cabeçalho do ponto.
-function resumoDoPonto(itens, encomendas) {
-  const partes = [];
+// "3 passagens" no cabeçalho do ponto (encomendas têm bloco próprio no topo).
+function resumoDoPonto(itens) {
   const pax = itens.reduce((s, r) => s + r.quantidade, 0);
-  if (pax > 0) partes.push(`${pax} ${pax === 1 ? "passagem" : "passagens"}`);
-  if (encomendas.length > 0)
-    partes.push(`${encomendas.length} ${encomendas.length === 1 ? "encomenda" : "encomendas"}`);
-  return partes.length > 0 ? partes.join(" · ") : "sem reservas";
+  return pax > 0 ? `${pax} ${pax === 1 ? "passagem" : "passagens"}` : "sem reservas";
 }
 // "Celular" = a largura em que o app mostra o topo e a barra de baixo (abaixo de 768 px).
 function useNoCelular() {
@@ -1346,10 +1326,27 @@ function SeletorSentido({
   horaIda,
   horaVolta,
   avisoIda = "",
+  encIda = 0,
+  encVolta = 0,
 }) {
   const itens = [
-    { id: "ida", rotulo: "Ida", hora: horaIda, pax: paxIda, capacidade: capIda, aviso: avisoIda },
-    { id: "volta", rotulo: "Volta", hora: horaVolta, pax: paxVolta, capacidade: capVolta },
+    {
+      id: "ida",
+      rotulo: "Ida",
+      hora: horaIda,
+      pax: paxIda,
+      capacidade: capIda,
+      aviso: avisoIda,
+      enc: encIda,
+    },
+    {
+      id: "volta",
+      rotulo: "Volta",
+      hora: horaVolta,
+      pax: paxVolta,
+      capacidade: capVolta,
+      enc: encVolta,
+    },
   ];
   // v18 (issue #446): duas abas com uma linha vermelha que desliza até a viagem escolhida; ficam
   // presas no alto da tela enquanto a lista rola
@@ -1400,6 +1397,11 @@ function SeletorSentido({
               style={{ color: C.inkSoft }}
             >
               {it.pax} de {it.capacidade}
+              {it.enc > 0 && (
+                <b style={{ color: C.brandText }}>
+                  , {it.enc} {it.enc === 1 ? "encomenda" : "encomendas"}
+                </b>
+              )}
               {it.aviso ? `, ${it.aviso}` : ""}
             </span>
             <span
@@ -1443,11 +1445,9 @@ function ViagemOperacional({
   const [avisando, setAvisando] = useState(false);
   const [editandoBusca, setEditandoBusca] = useState(false);
   const doGrupo = doDia.filter((r) => r.direcao === direcao);
-  // Encomendas agendadas ficam no ponto de embarque, junto das passagens, mas
-  // nunca entram na lotação. Sem ponto conhecido, ganham um grupo no fim.
-  const encDoGrupo = encomendas.filter((r) => r.direcao === direcao);
-  const idsDosPontos = new Set(viagem.pontos.map((p) => p.id));
-  const encSemPonto = encDoGrupo.filter((r) => !idsDosPontos.has(r.pontoId));
+  // Encomendas ficam num bloco próprio no topo (issue #613) e nunca entram na lotação.
+  // Sem sentido definido, aparece nos dois: nenhuma pode ficar de fora.
+  const encDoGrupo = encomendas.filter((r) => !r.direcao || r.direcao === direcao);
   const editarLinha = (r) => (r.tipo === "encomenda" ? onEditarEncomenda?.(r) : onEditar(r));
   const confirmados = doGrupo
     .filter((r) => OCUPA_VAGA.includes(r.status) && !ehExtra(r))
@@ -1506,6 +1506,18 @@ function ViagemOperacional({
           )}
         </MapaDosLugares>
       </div>
+      <BlocoEncomendas encomendas={encDoGrupo} trips={trips}>
+        {encDoGrupo.map((r) => (
+          <LinhaOperacional
+            key={r.id}
+            r={r}
+            trips={trips}
+            onStatus={onStatus}
+            onEditar={editarLinha}
+            onVerPassageiro={onVerPassageiro}
+          />
+        ))}
+      </BlocoEncomendas>
       <div className="space-y-1">
         {pontosOrdenados.map((p) => {
           const hora = shiftHour(p.horaBase, direcao === "ida" && segunda, segundaHoras);
@@ -1567,15 +1579,15 @@ function ViagemOperacional({
                   </span>
                   <span className="block text-[12.5px] tabular-nums" style={{ color: C.inkSoft }}>
                     {hora ? `${hora}, ` : ""}
-                    {resumoDoPonto(itens, encDoPonto)}
+                    {resumoDoPonto(itens)}
                   </span>
                 </span>
                 {p.janela && <Pill color={C.purple}>{p.janela}</Pill>}
               </div>
-              {ehBusca && !editando && itens.length > 0 && (
+              {ehBusca && !editando && itens.length + encDoPonto.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2 mt-2 px-1">
-                  <GruposDeBusca itens={itens} trips={trips} />
-                  {onSalvarBusca && (
+                  <GruposDeBusca itens={itens} encomendas={encDoPonto} trips={trips} />
+                  {onSalvarBusca && itens.length > 0 && (
                     <button
                       type="button"
                       onClick={() => setEditandoBusca(true)}
@@ -1598,13 +1610,13 @@ function ViagemOperacional({
                   onSalvar={onSalvarBusca}
                   onFechar={() => setEditandoBusca(false)}
                 />
-              ) : itens.length === 0 && encDoPonto.length === 0 ? (
+              ) : itens.length === 0 ? (
                 <div className="text-xs pl-1 mb-1.5" style={{ color: C.inkFaint }}>
                   Sem reservas.
                 </div>
               ) : (
                 <div className="mb-0.5">
-                  {[...itens, ...encDoPonto].map((r) => (
+                  {itens.map((r) => (
                     <LinhaOperacional
                       key={r.id}
                       r={r}
@@ -1626,34 +1638,6 @@ function ViagemOperacional({
             </div>
           );
         })}
-        {encSemPonto.length > 0 && (
-          <div>
-            <div
-              className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 pt-2.5 pb-1 border-t"
-              style={{ borderColor: C.panel2 }}
-            >
-              <span className="text-[14px] font-bold" style={{ color: C.ink }}>
-                Encomendas
-              </span>
-              <span className="text-[12px] font-medium" style={{ color: C.inkSoft }}>
-                {encSemPonto.length} {encSemPonto.length === 1 ? "encomenda" : "encomendas"} · sem
-                ponto de embarque
-              </span>
-            </div>
-            <div className="space-y-1.5 mb-1.5">
-              {encSemPonto.map((r) => (
-                <LinhaOperacional
-                  key={r.id}
-                  r={r}
-                  trips={trips}
-                  onStatus={onStatus}
-                  onEditar={editarLinha}
-                  onVerPassageiro={onVerPassageiro}
-                />
-              ))}
-            </div>
-          </div>
-        )}
         {onNovoExtra && (
           <div>
             <div
