@@ -62,8 +62,9 @@ test("Agenda: agenda uma encomenda pendente numa viagem/ponto real", async ({ pa
 
   await expect(page.getByText(/Encomenda: Documentos/)).toHaveCount(0);
   // agora aparece dentro da viagem, no ponto de embarque, como uma passagem
-  await expect(page.getByText(/contato: Maria Receptora/)).toBeVisible();
-  await expect(page.getByText(/Documentos · entrega: Pirapemas centro/)).toBeVisible();
+  const bloco = page.getByRole("region", { name: "Encomendas" });
+  await expect(bloco.getByText(/contato: Maria Receptora/)).toBeVisible();
+  await expect(bloco.getByText(/Documentos · entrega: Pirapemas centro/)).toBeVisible();
 
   expect(chamadas).toHaveLength(1);
   expect(chamadas[0].p_move).toMatchObject({ direction: "ida" });
@@ -130,14 +131,16 @@ test("Rota: mostra a encomenda agendada na Volta e marca como entregue", async (
     .click();
 
   // a encomenda fica no bloco do topo, com a linha do motorista, e não conta como passageiro
-  await expect(page.getByText(/Documentos · entrega: Centro, São Luís/)).toBeVisible();
-  await expect(page.getByText("ENC", { exact: true })).toBeVisible();
+  const bloco = page.getByRole("region", { name: "Encomendas" });
+  await expect(bloco.getByText(/Documentos · entrega: Centro, São Luís/)).toBeVisible();
+  await expect(bloco.getByText("ENC", { exact: true })).toBeVisible();
+  await expect(page.getByText("1 encomenda", { exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Encomendas (1)" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Marcar entrega" }).click();
+  await bloco.getByRole("button", { name: "Marcar entrega" }).click();
   // espera a UI refletir a entrega antes de checar a chamada — o click só
   // dispara a RPC, não espera a resposta assíncrona.
-  await expect(page.getByRole("button", { name: "Desmarcar entrega" })).toBeVisible();
+  await expect(bloco.getByRole("button", { name: "Desmarcar entrega" })).toBeVisible();
   expect(chamadas).toHaveLength(1);
   expect(chamadas[0].p_status).toBe("embarcado");
 });
@@ -154,6 +157,25 @@ test("Agenda e Rota: bloco de encomendas cabe em 320 px", async ({ page }) => {
   await expect(page.getByText(/buscar em: .*Rua 7, Centro/)).toBeVisible();
   await page.waitForTimeout(1200); // a entrada em cascata termina antes da captura
   await page.screenshot({ path: "test-results/encomendas-agenda.png" });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
+test("Agenda: encomenda para buscar no endereço vai na lista do táxi", async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.setViewportSize({ width: 320, height: 720 });
+  await abrirAgendaComEncomenda(page, {
+    reservations: [encomendaAgendada({ pontoId: "busca", localExato: "Rua 7, Centro" })],
+  });
+  const linha = /^1\) Encomenda \(Documentos\): Rua 7, Centro — \(98\) 98888-7777$/;
+  await page.getByRole("button", { name: /Táxi 1/ }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(linha);
+  await expect(page.getByTestId("faixa-do-ponto").first()).toContainText("1 encomenda");
+  await page.getByRole("button", { name: /Táxi 1/ }).scrollIntoViewIfNeeded();
+  await page.waitForTimeout(1200); // a entrada em cascata termina antes da captura
+  await page.screenshot({ path: "test-results/encomenda-taxi.png" });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });
 

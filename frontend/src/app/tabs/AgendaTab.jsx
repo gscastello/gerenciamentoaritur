@@ -42,7 +42,12 @@ import {
   parseLinhaEncomenda,
   separarBairro,
 } from "../../domain/anotacaoRapida.js";
-import { RESPONSAVEIS_BUSCA, ordenarBusca, responsavelDaBusca } from "../../domain/buscaEmCasa.js";
+import {
+  RESPONSAVEIS_BUSCA,
+  naBuscaEmCasa,
+  ordenarBusca,
+  responsavelDaBusca,
+} from "../../domain/buscaEmCasa.js";
 import { ditadoParaAnotacao } from "../../domain/ditado.js";
 import { FORMAS_PAGAMENTO, rotuloPagamento } from "../../domain/format.js";
 import { mensagemDeCancelamento } from "../../domain/lixeira.js";
@@ -871,24 +876,23 @@ export default function AgendaTab({
 // Cabeçalho de "Buscar em casa": quantos cada um busca e um botão por grupo que
 // copia a lista inteira (endereço + contato, uma reserva por linha) para
 // repassar de uma vez ao taxista / ao Gustavo / ao Maurício / ao Ari.
-function GruposDeBusca({ itens, encomendas, trips }) {
+function GruposDeBusca({ itens, trips }) {
   const grupos = RESPONSAVEIS_BUSCA.map((k) => ({
     k,
     m: BUSCA_MODOS[k],
     lista: itens.filter((r) => responsavelDaBusca(r) === k),
-    enc: encomendas.filter((r) => responsavelDaBusca(r) === k),
-  })).filter((g) => g.lista.length + g.enc.length > 0);
+  })).filter((g) => g.lista.length > 0);
   if (grupos.length === 0) return null;
   return (
     <span className="flex items-center gap-1.5 flex-wrap">
       <span className="text-[11px] font-medium" style={{ color: C.inkSoft }}>
         Copiar lista:
       </span>
-      {grupos.map(({ k, m, lista, enc }) => (
+      {grupos.map(({ k, m, lista }) => (
         <BotaoCopiar
           key={k}
           cor={m.cor}
-          label={`${m.label} ${lista.length + enc.length}`}
+          label={`${m.label} ${lista.length}`}
           title={`Copiar a lista de ${m.label} (endereço + contato)`}
           texto={textoDaListaDeBusca(
             lista.map((r) => ({
@@ -896,8 +900,9 @@ function GruposDeBusca({ itens, encomendas, trips }) {
               telefone: r.telefone,
               telefone2: r.telefone2,
               quantidade: r.quantidade,
+              tipo: r.tipo,
+              extra: r.extra,
             })),
-            enc.map((r) => ({ r, endereco: enderecoEmbarque(r, trips) })),
           )}
         />
       ))}
@@ -1034,7 +1039,7 @@ function LinhaOperacional({ r, trips, onStatus, onEditar, onExtra, onVerPassagei
   const ehEnc = r.tipo === "encomenda";
   // a encomenda fica fora do grupo do ponto: o endereço leva o nome dele
   const endereco = pontoSoNome(r) && !ehEnc ? detalheDoPonto(r) : enderecoEmbarque(r, trips) || "";
-  const ehBusca = r.pontoId === "busca";
+  const ehBusca = naBuscaEmCasa(r);
   const modoBusca = ehBusca ? BUSCA_MODOS[responsavelDaBusca(r)] : null;
   const cidadeIntermediaria = useCidadeIntermediaria(r);
   const textoCopia = ehBusca
@@ -1043,6 +1048,8 @@ function LinhaOperacional({ r, trips, onStatus, onEditar, onExtra, onVerPassagei
         telefone: r.telefone,
         telefone2: r.telefone2,
         quantidade: r.quantidade,
+        tipo: r.tipo,
+        extra: r.extra,
       })
     : null;
   const corTexto = marcado ? C.inkFaint : C.ink;
@@ -1291,10 +1298,15 @@ function ordenarPontos(pontos, direcao) {
   return [...pontos].sort((a, b) => pos(a.id) - pos(b.id));
 }
 
-// "3 passagens" no cabeçalho do ponto (encomendas têm bloco próprio no topo).
+// "3 passagens · 1 encomenda" no cabeçalho do ponto.
 function resumoDoPonto(itens) {
-  const pax = itens.reduce((s, r) => s + r.quantidade, 0);
-  return pax > 0 ? `${pax} ${pax === 1 ? "passagem" : "passagens"}` : "sem reservas";
+  const enc = itens.filter((r) => r.tipo === "encomenda").length;
+  const pax = itens.reduce((s, r) => s + (r.tipo === "encomenda" ? 0 : r.quantidade), 0);
+  const partes = [
+    pax > 0 && `${pax} ${pax === 1 ? "passagem" : "passagens"}`,
+    enc > 0 && `${enc} ${enc === 1 ? "encomenda" : "encomendas"}`,
+  ];
+  return partes.filter(Boolean).join(" · ") || "sem reservas";
 }
 // "Celular" = a largura em que o app mostra o topo e a barra de baixo (abaixo de 768 px).
 function useNoCelular() {
@@ -1530,8 +1542,10 @@ function ViagemOperacional({
           );
           // "Buscar em casa" segue a ordem que o dono montou (issue #198)
           const ehBusca = p.id === "busca";
-          const itens = ehBusca ? ordenarBusca(doPonto) : doPonto;
-          const encDoPonto = encDoGrupo.filter((r) => r.pontoId === p.id);
+          // encomenda coletada em casa entra na mesma lista do táxi (e segue no bloco do topo)
+          const itens = ehBusca
+            ? ordenarBusca([...doPonto, ...encDoGrupo.filter(naBuscaEmCasa)])
+            : doPonto;
           const editando = ehBusca && editandoBusca;
           const todosEmbarcaram = itens.length > 0 && itens.every((r) => r.status === "embarcado");
           return (
@@ -1584,10 +1598,10 @@ function ViagemOperacional({
                 </span>
                 {p.janela && <Pill color={C.purple}>{p.janela}</Pill>}
               </div>
-              {ehBusca && !editando && itens.length + encDoPonto.length > 0 && (
+              {ehBusca && !editando && itens.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2 mt-2 px-1">
-                  <GruposDeBusca itens={itens} encomendas={encDoPonto} trips={trips} />
-                  {onSalvarBusca && itens.length > 0 && (
+                  <GruposDeBusca itens={itens} trips={trips} />
+                  {onSalvarBusca && (
                     <button
                       type="button"
                       onClick={() => setEditandoBusca(true)}
@@ -1623,7 +1637,7 @@ function ViagemOperacional({
                       trips={trips}
                       onStatus={onStatus}
                       onEditar={editarLinha}
-                      onExtra={onExtra}
+                      onExtra={r.tipo === "encomenda" ? undefined : onExtra}
                       onVerPassageiro={onVerPassageiro}
                     />
                   ))}

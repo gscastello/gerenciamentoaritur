@@ -13,7 +13,7 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { resumoDaEncomenda } from "../../domain/agendaLinha.js";
-import { ordenarBusca } from "../../domain/buscaEmCasa.js";
+import { deixadaNaNossaCasa, ordenarBusca } from "../../domain/buscaEmCasa.js";
 import { rotuloPagamento } from "../../domain/format.js";
 import { mensagemAmigavel } from "../../lib/erros.js";
 import {
@@ -60,7 +60,7 @@ export default function ListaTab({ reservas, R, trips, deepLink, onAgendar }) {
   const pendentes = daVolta.filter((r) => r.status === "pendente");
   const ativos = daVolta.filter((r) => OCUPA_VAGA.includes(r.status));
   // Encomendas do dia (Ida e Volta) — não são "passageiro", nunca contam como
-  // pax, e ficam num bloco próprio no topo (issue #613).
+  // pax; ficam no bloco do topo e, as da Volta, também na cidade (issue #613).
   const encomendasDoDia = reservas.filter(
     (r) => r.tipo === "encomenda" && r.data === data && r.status !== "cancelada",
   );
@@ -123,9 +123,10 @@ export default function ListaTab({ reservas, R, trips, deepLink, onAgendar }) {
   const salvarOrdem = (ids) => R.reorderPickup(ids);
   // inclui quem já foi marcado "não compareceu" (some da contagem de pax,
   // mas o motorista ainda vê e pode reverter).
-  const naRota = doDia.filter(
-    (r) => OCUPA_VAGA.includes(r.status) || r.status === "nao_compareceu",
-  );
+  const naRota = [
+    ...doDia.filter((r) => OCUPA_VAGA.includes(r.status) || r.status === "nao_compareceu"),
+    ...encomendasDoDia.filter((r) => !deixadaNaNossaCasa(r)),
+  ];
   // A ordem salva em "Organizar" (buscaSeq) vale para todas as seções; sem ela,
   // cada seção segue a ordem de sempre.
   const comOrdemSalva = (itens) =>
@@ -145,7 +146,7 @@ export default function ListaTab({ reservas, R, trips, deepLink, onAgendar }) {
   // a próxima parada: o primeiro da rota (Cantanhede, depois Pirapemas) que ainda não embarcou
   const naOrdem = [...cantanhedeItens, ...comOrdemSalva([...pirapemasItens, ...outrasVolta])];
   const proximaId = naOrdem.find(
-    (r) => OCUPA_VAGA.includes(r.status) && r.status !== "embarcado",
+    (r) => OCUPA_VAGA.includes(r.status) && r.status !== "embarcado" && r.tipo !== "encomenda",
   )?.id;
 
   return (
@@ -294,8 +295,9 @@ function ListaSecao({
 }) {
   const [organizando, setOrganizando] = useState(false);
   const paxAtivos = itens
-    .filter((r) => OCUPA_VAGA.includes(r.status))
+    .filter((r) => OCUPA_VAGA.includes(r.status) && r.tipo !== "encomenda")
     .reduce((s, r) => s + r.quantidade, 0);
+  const qtdEncomendas = itens.filter((r) => r.tipo === "encomenda").length;
   // Só interessa contar quem NÃO vai de táxi (Gustavo / Maurício).
   const tally = buscar
     ? itens
@@ -331,7 +333,17 @@ function ListaSecao({
             {titulo}
           </h3>
           <span className="block text-[12.5px] tabular-nums" style={{ color: C.inkSoft }}>
-            {paxAtivos} {paxAtivos === 1 ? "passagem" : "passagens"}
+            {/* encomenda conta junto das passagens (issue #399) */}
+            {[
+              paxAtivos > 0 || qtdEncomendas === 0
+                ? `${paxAtivos} ${paxAtivos === 1 ? "passagem" : "passagens"}`
+                : null,
+              qtdEncomendas > 0
+                ? `${qtdEncomendas} ${qtdEncomendas === 1 ? "encomenda" : "encomendas"}`
+                : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </span>
         </span>
         <span className="flex items-center gap-1.5">

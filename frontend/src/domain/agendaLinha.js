@@ -37,10 +37,12 @@ export function formatarTelefoneBR(valor) {
  * Texto que o dono repassa aos taxistas: endereço + número de contato (e o
  * secundário, se houver). Mais de uma passagem aparece no fim do endereço.
  */
-export function textoParaTaxista({ endereco, telefone, telefone2, quantidade }) {
-  const qtd = Number(quantidade) > 1 ? ` (${quantidade} passagens)` : "";
+export function textoParaTaxista({ endereco, telefone, telefone2, quantidade, tipo, extra }) {
+  const ehEnc = tipo === "encomenda";
+  const marca = ehEnc ? `Encomenda (${extra?.encItem || "item não informado"}): ` : "";
+  const qtd = !ehEnc && Number(quantidade) > 1 ? ` (${quantidade} passagens)` : "";
   const fones = [telefone, telefone2].filter(Boolean).map(formatarTelefoneBR).join(" / ");
-  return `${endereco || "endereço não informado"}${qtd}${fones ? ` — ${fones}` : ""}`;
+  return `${marca}${endereco || "endereço não informado"}${qtd}${fones ? ` — ${fones}` : ""}`;
 }
 
 /**
@@ -58,9 +60,8 @@ export function textoDasEncomendas(encomendas) {
 }
 
 /** Lista numerada (uma reserva por linha) para colar de uma vez numa mensagem. */
-export function textoDaListaDeBusca(itens, encomendas = []) {
-  const passagens = itens.map((i, n) => `${n + 1}) ${textoParaTaxista(i)}`).join("\n");
-  return [passagens, textoDasEncomendas(encomendas)].filter(Boolean).join("\n\n");
+export function textoDaListaDeBusca(itens) {
+  return itens.map((i, n) => `${n + 1}) ${textoParaTaxista(i)}`).join("\n");
 }
 
 const juntar = (...partes) => partes.filter(Boolean).join(" ");

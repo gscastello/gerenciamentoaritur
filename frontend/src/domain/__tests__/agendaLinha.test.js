@@ -145,11 +145,13 @@ describe("encomendas na lista copiada (issue #613)", () => {
     );
   });
 
-  it("entra na lista de busca depois das passagens, mesmo sem passagens", () => {
-    const enc = [{ r, endereco: "Rua 7" }];
-    expect(textoDaListaDeBusca([{ endereco: "Rua 1" }], enc)).toMatch(
-      /^1\) Rua 1\n\nEncomendas \(1\)\n/,
+  it("na lista do táxi sai na mesma numeração, marcada e com o item", () => {
+    const enc = { ...r, tipo: "encomenda", endereco: "Rua 7", quantidade: 2 };
+    expect(textoDaListaDeBusca([{ endereco: "Rua 1" }, enc])).toBe(
+      "1) Rua 1\n2) Encomenda (Caixa): Rua 7 — (98) 98888-7777",
     );
-    expect(textoDaListaDeBusca([], enc)).toMatch(/^Encomendas \(1\)\n/);
+    expect(textoParaTaxista({ tipo: "encomenda" })).toBe(
+      "Encomenda (item não informado): endereço não informado",
+    );
   });
 });
