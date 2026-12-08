@@ -152,6 +152,7 @@ test("Agenda e Rota: bloco de encomendas cabe em 320 px", async ({ page }) => {
   });
   await page.getByRole("tab", { name: /Volta/ }).click();
   await expect(page.getByText(/buscar em: .*Rua 7, Centro/)).toBeVisible();
+  await page.waitForTimeout(1200); // a entrada em cascata termina antes da captura
   await page.screenshot({ path: "test-results/encomendas-agenda.png" });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 });

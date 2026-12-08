@@ -1475,6 +1475,18 @@ function ViagemOperacional({
 
   return (
     <section className="relative" aria-label={`Viagem de ${viagem.nome}`}>
+      <BlocoEncomendas encomendas={encDoGrupo} trips={trips}>
+        {encDoGrupo.map((r) => (
+          <LinhaOperacional
+            key={r.id}
+            r={r}
+            trips={trips}
+            onStatus={onStatus}
+            onEditar={editarLinha}
+            onVerPassageiro={onVerPassageiro}
+          />
+        ))}
+      </BlocoEncomendas>
       {/* lotação (issue #430): o mapa dos lugares do veículo do dia, no lugar da barra fina */}
       {/* v18 (issue #446): o ônibus em pé, sem caixa em volta, com os números e o aviso ao lado */}
       <div className="mb-4" data-testid={`lotacao-${direcao}`}>
@@ -1506,18 +1518,6 @@ function ViagemOperacional({
           )}
         </MapaDosLugares>
       </div>
-      <BlocoEncomendas encomendas={encDoGrupo} trips={trips}>
-        {encDoGrupo.map((r) => (
-          <LinhaOperacional
-            key={r.id}
-            r={r}
-            trips={trips}
-            onStatus={onStatus}
-            onEditar={editarLinha}
-            onVerPassageiro={onVerPassageiro}
-          />
-        ))}
-      </BlocoEncomendas>
       <div className="space-y-1">
         {pontosOrdenados.map((p) => {
           const hora = shiftHour(p.horaBase, direcao === "ida" && segunda, segundaHoras);
