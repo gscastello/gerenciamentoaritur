@@ -24,6 +24,11 @@ export function embarqueNoCaminho(
 ): EmbarqueNoCaminho | null {
   const pontos = r.direcao === "volta" ? ["pirapemas", "cantanhede"] : ["outro"];
   if (!r.ponto || !pontos.includes(r.ponto)) return null;
+  // o aeroporto é ponto Outros, mas a van passa no horário do Posto Carone (dono, 08/12 — issue #619)
+  if (r.direcao === "ida" && /aeroporto/i.test(String(r.detalhe ?? ""))) {
+    const carone = lugarNoCronograma(cronograma.ida, ["Posto Carone"]);
+    return carone ? { nome: "Aeroporto", hora: carone.de, detalhe: null } : null;
+  }
   const parada = paradaDoInterior(r.detalhe);
   const nome = parada ? NOMES[parada] : null;
   if (!nome) return null;
