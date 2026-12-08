@@ -671,6 +671,8 @@ const RE_VOLTOU_ATRAS =
 /** Mudar de dia não é desistir: "desmarca segunda e marca pra quarta", "passa pra terça", "adiar". */
 const RE_MUDANCA =
   / (remarc\w*|marc(a|ar|ando)|agend(a|ar|e)|reservar|adi(a|ar|e|ando)|trocar?|troca|mud(a|ar|e|ando)|passa(r)? (pra|para)|outro dia|outra data|no lugar) /;
+/** Contar o pedido antigo ("eu já tinha pedido para você reservar") não é mudar de dia (#611). */
+const RE_PEDIDO_ANTIGO = / (tinha|havia) (\w+ )?pedido (\w+ ){0,4}?(reservar|marcar|agendar) /g;
 /** Pergunta sem interrogação: "tem como desmarcar", "posso cancelar". */
 const RE_PERGUNTA = /(?<!nao) (tem como|teria como|posso|podemos|da pra|da para|daria|sera que|consigo|queria saber|e se) /;
 /** Quem não vai é outra pessoa: "a menina que ia comigo não vai mais". */
@@ -805,7 +807,7 @@ function travaDaDesistencia(
   if (!(Date.parse(fala.em) > Date.parse(r.criada_em))) return "a frase é de antes da reserva";
   if (!julgada && !dizQueDesiste(fala.texto) && !despachoRespondido(fala, ctx.falas)) return "a frase não diz que ele desiste";
   if (desistenciaPerguntada(fala.texto) || RE_PERGUNTA.test(n)) return "é uma pergunta";
-  if (RE_MUDANCA.test(n)) return "parece mudança de dia, não desistência";
+  if (RE_MUDANCA.test(n.replace(RE_PEDIDO_ANTIGO, " "))) return "parece mudança de dia, não desistência";
   if (RE_TROCA_DE_HORARIO.test(n)) return "parece troca de horário, não desistência";
   if (RE_TERCEIRO.test(n) || RE_TERCEIRO_PELO_NOME.test(n)) return "parece que quem não vai é outra pessoa";
   if (RE_CONDICAO.test(n)) return "é uma condição, não desistência";

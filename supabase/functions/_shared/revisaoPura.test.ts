@@ -653,3 +653,21 @@ Deno.test("desistência com frase fora da lista cancela pela intenção lida, se
   if (decidir("cancelar_tudo", "media") !== 0) throw new Error("certeza média não cancela");
   if (decidir("cancelar_tudo", "alta", ["r1"]) !== 0) throw new Error("paga não cancela");
 });
+
+Deno.test("#611: áudio que cita o pedido antigo e termina em \"tá bom?\" cancela", async () => {
+  const { decidirCancelamentos, cancelamentosValidos } = await import("./revisaoPura.ts");
+  const decidir = (texto: string, evidencia: string) =>
+    decidirCancelamentos(
+      cancelamentosValidos([{ reserva_id: "r1", evidencia, certeza: "alta", intencao: "cancelar_tudo" }]),
+      {
+        reservas: [{ id: "r1", criada_em: "2026-12-08T07:00:00-03:00", data: "2026-12-08", direcao: "volta", quantidade: 1, tipo: "passagem" }],
+        falas: [{ quem: "cliente", texto, em: "2026-12-08T10:00:00-03:00" }],
+        conversa: texto,
+      } as never,
+    ).cancelar.length;
+  const audio = "[áudio: Eu já tinha pedido para você reservar uma passagem, mas não vai dar tempo. Então eu quero que você cancele para mim, tá bom? Pode cancelar a passagem de hoje, tá bom?]";
+  if (decidir(audio, "Pode cancelar a passagem de hoje, tá bom?") !== 1) throw new Error("deveria cancelar");
+  for (const t of ["Posso cancelar a passagem de hoje?", "Cancela a de hoje e reservar pra amanhã, tá bom?"]) {
+    if (decidir(t, t) !== 0) throw new Error(t);
+  }
+});

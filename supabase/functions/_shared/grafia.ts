@@ -12,7 +12,7 @@
 // Erro de escrita só ajuda a RECONHECER: nunca decide preço, vaga ou cidade sozinho.
 
 /** "…viu?", "tá?", "ok?" no fim não fazem da frase uma pergunta (troque por "$1."). */
-export const TAG_FINAL = /(^|[\s,.!])(viu|t[aá]|entendeu|ok|certo|blz|beleza|n[eé]|sabe|tudo bem|combinado)\s*\?+/gi;
+export const TAG_FINAL = /(^|[\s,.!])(viu|t[aá] bom|t[aá]|entendeu|ok|certo|blz|beleza|n[eé]|sabe|tudo bem|combinado)\s*\?+/gi;
 
 /** Minúsculas, sem acento, só letras/números separados por espaço. */
 export function normalizarTexto(s: string | null | undefined): string {
