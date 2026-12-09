@@ -120,4 +120,6 @@ Deno.test("#562: sem nomes internos do app e horário em destaque", () => {
   assertStringIncludes(c, "Horário: *a partir das 12h*");
   // "Outros" sem o lugar escrito não vira "Outros"
   assertStringIncludes(mensagemDeConfirmacao([{ ...outros, detalhe: null }], { hoje: HOJE }) ?? "", "Embarque: a confirmar");
+  // cidade do caminho (nome vem do cronograma, sem detalhe): não vira "a confirmar"
+  assertStringIncludes(mensagemDeConfirmacao([{ ...outros, pontoNome: "Bacabeira", detalhe: null }], { hoje: HOJE }) ?? "", "Embarque: Bacabeira");
 });
