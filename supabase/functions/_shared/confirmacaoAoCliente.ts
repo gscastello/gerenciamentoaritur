@@ -89,7 +89,8 @@ function embarque(r: ReservaParaConfirmar): string {
     const onde = [r.bairro, detalhe].filter(Boolean).join(", ");
     return onde ? `em casa (${onde})` : "";
   }
-  if (r.pontoCodigo === "outro") return detalhe; // "Outros" é categoria do app, não lugar
+  // "Outros" é categoria do app, não lugar; já o nome de cidade do caminho (Bacabeira…) é lugar
+  if (r.pontoCodigo === "outro" && (!r.pontoNome || r.pontoNome === "Outros")) return detalhe;
   const nome = r.pontoNome ?? r.pontoCodigo ?? "";
   return detalhe && !nome.toLowerCase().includes(detalhe.toLowerCase()) ? `${nome} (${detalhe})` : nome;
 }
