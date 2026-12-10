@@ -83,6 +83,12 @@ export function textoDosAnexos(attachments: any): string | undefined {
   return partes.length ? partes.join(" ") : undefined;
 }
 
+/** Foto do cliente lida pelo bot (issue #558): o texto dela entra na conversa como "[imagem: …]". */
+export function conteudoDaImagem(texto: string | null | undefined): string {
+  const t = String(texto ?? "").replace(/\s+/g, " ").trim();
+  return t ? `[imagem: ${t}]` : "[imagem sem texto]";
+}
+
 /**
  * A mensagem é SÓ um áudio ainda sem transcrição (issue #470)? O Chatwoot transcreve em segundos e
  * manda o texto num message_updated: até lá o bot não responde (senão diria "não consigo ouvir").
@@ -304,14 +310,18 @@ export function comTranscricoesDoBot<T extends { id?: number; attachments?: unkn
     const texto = m?.id != null ? transcritas.get(Number(m.id)) : undefined;
     const audioSemTexto = Array.isArray(m?.attachments) &&
       (m.attachments as Anexo[]).some((a) => a?.file_type === "audio" && !String(a.transcribed_text ?? "").trim());
-    if (!texto || !texto.includes("[áudio:") || !audioSemTexto) return m;
+    // a foto lida pelo bot (issue #558) também: o Chatwoot só mostra a imagem
+    const imagem = Array.isArray(m?.attachments) && (m.attachments as Anexo[]).some((a) => tipoDoAnexo(a) === "image");
+    if (!texto || !((texto.includes("[áudio:") && audioSemTexto) || (texto.includes("[imagem") && imagem))) return m;
     // o texto da observação já traz o que foi escrito, os cards de contato e o áudio transcrito
     return { ...m, content: texto, attachments: [] };
   });
 }
 
-/** O Chatwoot mandou a transcrição DEPOIS da que o bot já fez: não é edição do cliente. */
+/** O Chatwoot mandou a transcrição DEPOIS da que o bot já fez (ou atualizou a foto já lida): não é edição do cliente. */
 export function transcricaoRepetida(textoGuardado: unknown, attachments: unknown): boolean {
-  return String(textoGuardado ?? "").includes("[áudio:") &&
-    Array.isArray(attachments) && (attachments as Anexo[]).some((a) => a?.file_type === "audio");
+  const guardado = String(textoGuardado ?? "");
+  const anexos = Array.isArray(attachments) ? (attachments as Anexo[]) : [];
+  return (guardado.includes("[áudio:") && anexos.some((a) => a?.file_type === "audio")) ||
+    (guardado.includes("[imagem") && anexos.some((a) => tipoDoAnexo(a) === "image"));
 }

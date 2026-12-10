@@ -5,7 +5,7 @@
 // áudio é baixado do Chatwoot e transcrito na OpenAI (`gpt-4o-mini-transcribe`, ~US$ 0,003/min).
 // Só liga com o secret OPENAI_API_KEY. Falha aqui nunca derruba o atendimento: devolve null.
 
-import { comTranscricoesDoBot } from "./chatwootPayload.ts";
+import { comTranscricoesDoBot, tipoDoAnexo } from "./chatwootPayload.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 import { contextoDaTranscricao, ehEcoDoContexto } from "./transcricaoPura.ts";
 
@@ -123,14 +123,14 @@ export async function transcreverAudio(url: string, tipo: string | null, convers
 
 /**
  * As mensagens lidas do Chatwoot com a transcrição que o bot guardou nas observações (o Chatwoot
- * segue mostrando o áudio vazio). Usada por quem lê a conversa pela API do Chatwoot: a leitura do
+ * segue mostrando o áudio vazio) e o texto das fotos lidas (issue #558). Usada por quem lê a conversa pela API do Chatwoot: a leitura do
  * Agendado, a simulação (avaliação/sentinela) e o atendente.
  */
 // deno-lint-ignore no-explicit-any
 export async function mensagensComTranscricoesDoBot<T extends Record<string, any>>(brutas: T[]): Promise<T[]> {
   const ids = (brutas ?? [])
     .filter((m) => Array.isArray(m?.attachments) && m.attachments.some((a: { file_type?: string; transcribed_text?: string }) =>
-      a?.file_type === "audio" && !String(a.transcribed_text ?? "").trim()
+      (a?.file_type === "audio" && !String(a.transcribed_text ?? "").trim()) || tipoDoAnexo(a) === "image"
     ))
     .map((m) => Number(m.id))
     .filter((id) => Number.isFinite(id));
@@ -138,8 +138,7 @@ export async function mensagensComTranscricoesDoBot<T extends Record<string, any
   const { data } = await supabaseAdmin
     .from("bot_observations")
     .select("chatwoot_message_id, content")
-    .in("chatwoot_message_id", ids)
-    .like("content", "%[áudio:%");
+    .in("chatwoot_message_id", ids);
   const mapa = new Map<number, string>(((data ?? []) as { chatwoot_message_id: number; content: string }[]).map((o) => [Number(o.chatwoot_message_id), String(o.content)]));
   return comTranscricoesDoBot(brutas, mapa);
 }

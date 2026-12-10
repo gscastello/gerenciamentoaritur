@@ -48,6 +48,7 @@ import {
   anexosComTranscricao,
   audiosSemTexto,
   audiosTranscritos,
+  conteudoDaImagem,
   extrairAtividade,
   extrairMensagemDeCliente,
   extrairPedidoDeTeste,
@@ -422,6 +423,7 @@ async function processar(body: any, opcoes: { transcricao?: boolean } = {}) {
         text: m.texto,
         media: m.anexo ? { mediaId: m.anexo.url, kind: m.anexo.tipo, caption: m.texto } : undefined,
         raw: { chatwoot_message_id: m.chatwootMessageId, content: m.texto ?? null, anexo: m.anexo?.tipo ?? null },
+        aoLerImagem: (l) => registrarTextoDaImagem(body, m, conversation.id, l),
       }),
   );
 
@@ -438,6 +440,43 @@ async function processar(body: any, opcoes: { transcricao?: boolean } = {}) {
 
   // depois de responder ao cliente, para o aprendizado não atrasar o atendimento
   if (observou) await aprenderSePreciso();
+}
+
+/**
+ * Foto do cliente lida junto com a conferência de comprovante (issue #558): o texto entra na observação
+ * da mensagem ("[imagem: …]", no lugar da legenda já registrada) e, se não é comprovante e tem texto,
+ * segue o caminho de uma mensagem de texto do cliente, como o áudio transcrito. Sem anexos, não relê.
+ */
+async function registrarTextoDaImagem(
+  // biome-ignore lint/suspicious/noExplicitAny: payload externo do Chatwoot
+  body: any,
+  m: NonNullable<ReturnType<typeof extrairMensagemDeCliente>>,
+  conversationId: string,
+  l: { texto: string | null; comprovante: boolean },
+): Promise<boolean> {
+  const conteudo = conteudoDaImagem(l.texto);
+  const { data: obs } = await supabaseAdmin
+    .from("bot_observations")
+    .select("id, content")
+    .eq("chatwoot_message_id", m.chatwootMessageId)
+    .maybeSingle();
+  if (obs && String(obs.content ?? "").includes("[imagem")) return false; // já registrada (reenvio)
+  const completo = obs ? `${String(obs.content ?? "").trim()} ${conteudo}`.trim() : conteudo;
+  if (obs) {
+    await supabaseAdmin.from("bot_observations").update({ content: completo.slice(0, 2000) }).eq("id", obs.id);
+  } else {
+    await registrarObservacao({
+      conversationId,
+      chatwootConversationId: m.chatwootConversationId,
+      chatwootMessageId: m.chatwootMessageId,
+      author: "cliente",
+      content: conteudo,
+    });
+  }
+  evento("bot_imagem_lida", { conversa: m.chatwootConversationId, tem_texto: !!l.texto, comprovante: l.comprovante });
+  if (!l.texto || l.comprovante) return false;
+  await processar({ ...body, event: "message_created", content: completo, attachments: [] }, { transcricao: true });
+  return true;
 }
 
 /**
