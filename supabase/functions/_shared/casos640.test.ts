@@ -14,7 +14,6 @@ import {
 import {
   cidadeEscritaPeloCliente,
   duvidasDoPassageiro,
-  lugarDeSaoLuisForte,
   perguntaAoCliente,
   semPedidoJaAtendido,
   sentidoPeloLugarDoEmbarque,
@@ -93,7 +92,7 @@ Deno.test("#640 (45a4e9c0): o pedido de ontem, já lançado e já viajado, não 
     { quem: "cliente", texto: "vou esperar na entrada da vila Itamar", em: em("2026-03-11", "13:47") },
   ];
   const reservas = [{ criadaEm: em("2026-03-10", "21:00"), data: "2026-03-11", direcao: "volta" }];
-  const ctx = { hoje: "2026-03-11", horaAgora: "15:10", diasDe: (m: { texto: string; em: string }) => datasEscritas([m]) };
+  const ctx = { hoje: "2026-03-11", horaAgora: "15:10", diasDe: (m: { texto: string; em: string }) => datasEscritas([m]), pedidosLidos: [{ data: "2026-03-12" }] };
   const doPedido = semPedidoJaAtendido(falas, reservas, ctx);
   assertEquals(doPedido.map((f) => f.texto), [falas[2].texto, falas[3].texto]);
   const r = { type: "passagem", trip_date: "2026-03-12", direction: "ida", quantity: 3, route_point_code: "outro" };
@@ -106,6 +105,21 @@ Deno.test("#640 (45a4e9c0): o pedido de ontem, já lançado e já viajado, não 
   // mensagem antiga que cita um dia ainda por vir fica
   const comDia = [{ quem: "cliente", texto: "e a volta dia 14/03", em: em("2026-03-10", "20:50") }, ...falas];
   assert(semPedidoJaAtendido(comDia, reservas, ctx).some((f) => f.texto.includes("14/03")));
+});
+
+Deno.test("#640 risco: pedido antigo ainda aberto, sem dia, não some das conferências", () => {
+  // pediu ida e volta; só a Ida foi lançada (e já viajou); a Volta, sem dia, ficou sem reserva
+  const falas = [
+    { quem: "cliente", texto: "quero ida e volta, a volta eu vejo depois", em: em("2026-03-09", "18:00") },
+    { quem: "cliente", texto: "rua Exemplo n 2", em: em("2026-03-09", "18:02") },
+    { quem: "cliente", texto: "bom dia, e minha volta?", em: em("2026-03-10", "08:30") },
+  ];
+  const reservas = [{ criadaEm: em("2026-03-09", "19:00"), data: "2026-03-10", direcao: "ida" }];
+  const ctx = { hoje: "2026-03-10", horaAgora: "08:31", diasDe: (m: { texto: string; em: string }) => datasEscritas([m]) };
+  // a IA leu a Volta sem dia: pode ser o pedido aberto; o texto antigo fica para as regras que conferem
+  assertEquals(semPedidoJaAtendido(falas, reservas, { ...ctx, pedidosLidos: [{ data: null }] }).length, 3);
+  // só pedidos com dia: o pedido de antes (já atendido) sai
+  assertEquals(semPedidoJaAtendido(falas, reservas, { ...ctx, pedidosLidos: [{ data: "2026-03-11" }] }).length, 1);
 });
 
 Deno.test("#640 (530da78e): o 'hoje' da encomenda não vira o dia das passagens; sem dia, pergunta o dia", () => {
@@ -129,27 +143,19 @@ Deno.test("#640 (530da78e): o 'hoje' da encomenda não vira o dia das passagens;
   assertEquals(pergunta?.codigo, "sem_data");
 });
 
-Deno.test("#640 (487b5b13): rua forte só em Pirapemas não empata com referência fraca de São Luís", () => {
+Deno.test("#640 (487b5b13): rua forte só em Pirapemas com qualquer lugar de São Luís continua pergunta (nunca Volta calada)", () => {
   const noInterior = [
     { tipo: "rua", nome: "Rua Exemplo", em_pirapemas: true, em_cantanhede: false, reservas_pirapemas: 9, reservas_cantanhede: 0 },
   ];
-  // memória de São Luís: duas referências parecidas, 1 reserva cada, sem confirmação
-  const deSaoLuis = [
-    { bairro: "Bairro A", lugar: "Condominio Exemplo", tipo: "referencia", ocorrencias: 1, confirmado: false, fonte: "reservas" },
-    { bairro: "Bairro B", lugar: "Condominio Exemplo Iv", tipo: "referencia", ocorrencias: 1, confirmado: false, fonte: "reservas" },
-    { bairro: "Bairro B", lugar: "Exemplo de Ribamar", tipo: "referencia", ocorrencias: 1, confirmado: false, fonte: "reservas" },
-  ];
+  // memória de São Luís fraca: 1 reserva só, sem confirmação. A rua repete nas cidades: só o cliente sabe
+  const deSaoLuis = [{ bairro: "Bairro A", lugar: "Rua Exemplo", tipo: "rua", ocorrencias: 1, confirmado: false, fonte: "reservas" }];
   const b = bairroPelosLugares(deSaoLuis);
-  assertEquals(b?.vezes, 2);
-  // antes: qualquer achado de São Luís dava "duvida" (pergunta Ida ou Volta)
+  assertEquals(b?.vezes, 1);
   assertEquals(sentidoPeloLugarDoEmbarque({ lugares: noInterior, bairroDeSaoLuisEscrito: false, lugarDeSaoLuis: !!b }), "duvida");
-  const decisao = sentidoPeloLugarDoEmbarque({ lugares: noInterior, bairroDeSaoLuisEscrito: false, lugarDeSaoLuis: lugarDeSaoLuisForte(b) });
-  assert(decisao && decisao !== "duvida");
-  assertEquals((decisao as { cidade: string }).cidade, "pirapemas");
-  // confirmado pela equipe ou 3+ reservas em São Luís continua dúvida (só o cliente sabe)
-  assert(lugarDeSaoLuisForte({ vezes: 1, confirmado: true }));
-  assert(lugarDeSaoLuisForte({ vezes: 3, confirmado: false }));
-  // e a resposta "indo pra São Luís" ao "Ida ou Volta?" fecha a Volta mesmo com São Luís forte (#476)
+  // sem nada de São Luís, a rua forte do interior decide (regra antiga, #419)
+  const so = sentidoPeloLugarDoEmbarque({ lugares: noInterior, bairroDeSaoLuisEscrito: false, lugarDeSaoLuis: false });
+  assert(so && so !== "duvida");
+  // e a resposta "indo pra São Luís" ao "Ida ou Volta?" fecha a Volta (#476)
   const respondido = sentidoPeloLugarDoEmbarque({ lugares: noInterior, bairroDeSaoLuisEscrito: false, lugarDeSaoLuis: true, sentidoEscrito: "volta" });
   assert(respondido && respondido !== "duvida");
 });

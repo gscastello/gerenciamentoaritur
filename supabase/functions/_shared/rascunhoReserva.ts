@@ -85,7 +85,6 @@ import {
   enderecoSemMarcaDeBairro,
   notasSemReservaSemEndereco,
   sentidoPeloLugarDoEmbarque,
-  lugarDeSaoLuisForte,
   idaPeloEmbarqueEmSaoLuis,
   outroPodeSerBusca,
   bairroTemProva,
@@ -568,15 +567,19 @@ async function lerEGravar(
     hoje,
     horaAgora,
     diasDe: (m) => datasEscritas([{ texto: m.texto, em: m.em }]),
+    pedidosLidos: lidosJuntos,
   });
   if (doPedido.length !== recentes.length) evento("bot_pedido_ja_atendido", { conversa: entrada.chatwootConversationId, mensagens: recentes.length - doPedido.length });
   // tudo o que o CLIENTE escreveu no pedido atual (para conferir a cidade da Volta que ele disse)
   const doCliente = doPedido.filter((m) => m.quem === "cliente");
   const textosDoCliente = doCliente.map((m) => m.texto);
   const falasDoTrecho = doPedido.filter((m) => m.quem === "cliente" || m.quem === "equipe").map((m) => ({ quem: m.quem, texto: m.texto, em: m.em }));
+  // as regras que ACRESCENTAM a viagem esquecida pela leitura (o par, o "agendar de novo") veem tudo: tirar a prova
+  // delas só pode perder passagem
+  const todasDoCliente = recentes.filter((m) => m.quem === "cliente").map((m) => ({ texto: m.texto, em: m.em }));
   // "agendar de novo" sem pedido lido: refaz a reserva que ele cancelou (issue #419)
   let juntos = lidosJuntos;
-  if (!juntos.length && pediuDeNovo(textosDoCliente)) {
+  if (!juntos.length && pediuDeNovo(todasDoCliente.map((m) => m.texto))) {
     const falasDoDia = doPedido.filter((m) => m.quem === "cliente" || m.quem === "equipe").map((m) => ({ quem: m.quem, texto: m.texto, em: m.em }));
     const dias = [...new Set([...datasEscritas(doCliente.map((m) => ({ texto: m.texto, em: m.em }))), ...datasConfirmadas(falasDoDia)])].filter((d) => d >= hoje);
     const refeito = await pedidoDaReservaCancelada(cliente?.id ?? null, hoje, dias.length === 1 ? dias[0] : null, simular?.reservasAntesDe);
@@ -596,7 +599,7 @@ async function lerEGravar(
   // "Volta na terça de Cantanhede pro X": o sentido escrito para aquele dia vale para a viagem daquele dia
   const peloDia = pedidosPeloSentidoDoDia(pelaOrigem, mensagensDoCliente);
   if (peloDia !== pelaOrigem) evento("bot_sentido_do_dia", { conversa: entrada.chatwootConversationId });
-  const comOPar = outraViagemDoPar(peloDia, mensagensDoCliente, hoje);
+  const comOPar = outraViagemDoPar(peloDia, todasDoCliente, hoje);
   // "uma de ida e outra de volta" com as duas lidas no mesmo sentido: a outra viagem (issues #401 e
   // #419) — depois das regras do dia, que não sabem do par (formulário colado duas vezes)
   const pares = segundaViagemEhAOutra(comOPar, textosDoCliente, falasDoTrecho);
@@ -746,7 +749,8 @@ async function lerEGravar(
         const decisao = sentidoPeloLugarDoEmbarque({
           lugares,
           bairroDeSaoLuisEscrito: !!bairroEscrito(textosDoCliente, ctx.bairrosTabela),
-          lugarDeSaoLuis: lugarDeSaoLuisForte(bairroPelosLugares((deSaoLuis ?? []) as LugarDeSaoLuis[])),
+          // qualquer lugar de São Luís, mesmo de 1 reserva, faz a pergunta: rua de nome repetido não decide o sentido calada
+          lugarDeSaoLuis: !!bairroPelosLugares((deSaoLuis ?? []) as LugarDeSaoLuis[]),
           sentidoEscrito: pedidos.length === 1 ? sentidoEscrito(textosDoCliente) : null,
         });
         // formulário preenchido: bairro de São Luís no embarque e cidade do interior em "Onde você vai ficar" é Ida
