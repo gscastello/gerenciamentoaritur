@@ -20,7 +20,7 @@ import { compararCaso, type ViagemDoCaso } from "../../supabase/functions/_share
 import { bairroDaTabela } from "../../supabase/functions/_shared/agentePuro.ts";
 import { variantesTelefone } from "../../supabase/functions/_shared/telefone.ts";
 
-const args = parseArgs(Deno.args, { string: ["espelho", "so", "max", "saida"], boolean: ["projetar"] });
+const args = parseArgs(Deno.args, { string: ["espelho", "so", "max", "saida"], boolean: ["projetar", "atendente"] });
 const CASA = Deno.env.get("USERPROFILE") ?? Deno.env.get("HOME") ?? ".";
 const PASTA = args.espelho ?? join(CASA, ".simulador", "espelho");
 
@@ -29,6 +29,9 @@ Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", "chave-falsa");
 for (const k of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CHATWOOT_API_TOKEN", "CHATWOOT_BOT_TOKEN"]) Deno.env.delete(k);
 const { simularAgendado } = await import("../../supabase/functions/_shared/rascunhoReserva.ts");
 const { travarCusto } = await import("../../supabase/functions/_shared/semCusto.ts");
+const { executarFerramenta } = await import("../../supabase/functions/_shared/agenteFerramentas.ts");
+const { runWithBotContext } = await import("../../supabase/functions/_shared/botContext.ts");
+const { converterObservacoes, diaCivil } = await import("../../supabase/functions/_shared/agentePuro.ts");
 travarCusto(true);
 // o código do bot escreve eventos JSON no console: silencia para o relatório ficar legível
 const logOriginal = console.log;
@@ -120,6 +123,93 @@ async function rodar(c: Linha, banco: stub.Banco, leitura: PedidoExtraido[] | nu
   }
 }
 
+/**
+ * O ATENDENTE conversacional SEM a marca (issue #648): a conversa só até antes do "Agendado ☑️" (a marca não existe)
+ * e, para cada pedido lido, a ferramenta criar_reserva em modo prova, com cliente_confirmou=true (o pior caso: o
+ * cliente diz "sim" ao resumo sem ler). Nada é gravado. Recusa com código = o atendente pergunta ao cliente; reserva
+ * "pendente" ou encomenda = pendência da equipe.
+ */
+async function rodarAtendente(c: Linha, banco: stub.Banco, leitura: PedidoExtraido[], obs: Fala[]) {
+  // shortcut: vaga sempre sobra (o espelho não tem fn_vagas_para_o_bot por dia); o simulador mede a leitura, não a lotação
+  usarBanco({ ...banco, tabelas: { v_trip_occupancy: [], ...banco.tabelas }, rpcFixa: { fn_vagas_para_o_bot: () => ({ capacity: 15, available: 15 }), ...banco.rpcFixa } });
+  usarLeitura(null);
+  const marca = Date.parse(String(c.marca_em));
+  const conversa = converterObservacoes(obs.filter((f) => Date.parse(f.created_at) < marca).map((f) => ({ ...f, chatwoot_message_id: f.chatwoot_message_id ?? null })));
+  const ultimaDoCliente = conversa.filter((m) => m.quem === "cliente").at(-1);
+  const agora = new Date((ultimaDoCliente ? Date.parse(ultimaDoCliente.em) : marca) + 20_000);
+  const acoes: Linha[] = [];
+  const planejadas: ReturnType<typeof resumo>[] = [];
+  const motivos: string[] = [];
+  calar();
+  try {
+    await runWithBotContext(
+      { chatwootConversationId: Number(c.chatwoot_conversation_id), conversationId: String(c.conversation_id ?? ""), shadow: true, teste: true },
+      async () => {
+        for (const p of leitura) {
+          const base = { trip_date: p.data ?? "", direction: p.direcao ?? "", route_point_code: p.ponto ?? null, quantity: p.quantidade ?? 1, pickup_neighborhood: p.bairro ?? null };
+          if (p.tipo === "encomenda") {
+            planejadas.push({ ...base, type: "encomenda", pendencia: { codigo: "equipe", motivo: "encomenda" } });
+            continue;
+          }
+          const ctx: Linha = {
+            conversationId: String(c.conversation_id ?? ""),
+            telefone: String(c.telefone),
+            mensagemId: Number(c.mensagem_id),
+            hoje: diaCivil(agora),
+            escrita: { criou: false, alterou: false, cancelou: false, esperou: false },
+            consultouReservas: false,
+            transferiu: false,
+            silencio: false,
+            parar: false,
+            prova: { antesDe: new Date(marca).toISOString(), agora, turno: 0, acoes },
+            conversa,
+          };
+          const antes = acoes.length;
+          const r = (await executarFerramenta("criar_reserva", {
+            data: p.data,
+            direcao: p.direcao,
+            ponto: p.ponto,
+            quantidade: p.quantidade,
+            bairro: p.bairro,
+            endereco_embarque: p.endereco,
+            desembarque: p.desembarque,
+            cliente_confirmou: true,
+          }, ctx as Parameters<typeof executarFerramenta>[2])) as Linha;
+          const a = acoes.slice(antes).find((x) => x.tipo === "criar");
+          if (r?.ok && a) {
+            planejadas.push({
+              trip_date: a.trip_date,
+              direction: a.direction,
+              route_point_code: a.route_point_code,
+              quantity: a.quantity,
+              pickup_neighborhood: a.pickup_neighborhood,
+              type: "passagem",
+              pendencia: a.status === "pendente" ? { codigo: "equipe", motivo: "fora da área" } : null,
+            });
+          } else if (r?.codigo) {
+            planejadas.push({ ...base, type: "passagem", pendencia: { codigo: "pergunta", motivo: String(r.codigo) } });
+            motivos.push(String(r.codigo));
+          } else {
+            throw new Error(`criar_reserva falhou sem código: ${JSON.stringify(r).slice(0, 160)}`);
+          }
+        }
+      },
+    );
+    return { ok: true as const, planejadas, motivos, fonte: null, leitura };
+  } catch (e) {
+    return { ok: false as const, erro: String(e).slice(0, 200), semLeitura: false };
+  } finally {
+    falar();
+  }
+}
+
+/** Como o atendente fechou: sozinho (gravou), pergunta ao cliente, pendência da equipe, ou nada. */
+function modoDoAtendente(planejadas: { pendencia?: { codigo?: string } | null }[]): "sozinho" | "pergunta" | "equipe" | "nada" {
+  if (planejadas.some((p) => p.pendencia?.codigo === "equipe")) return "equipe";
+  if (planejadas.some((p) => p.pendencia?.codigo === "pergunta")) return "pergunta";
+  return planejadas.length ? "sozinho" : "nada";
+}
+
 // ---------- C) reprodução ----------
 const reproducao: Linha[] = [];
 const bases: { caso: Linha; base: CasoBase }[] = [];
@@ -133,6 +223,7 @@ for (const c of casos) {
     r = await rodar(c, bancoDoCaso(c, obs), leituraIdeal(esperado));
     fonte = "leitura ideal";
   }
+  if (args.atendente && r.ok) r = await rodarAtendente(c, bancoDoCaso(c, obs), r.leitura ?? leituraIdeal(esperado), obs);
   const prod = ultimaRodada.get(c.id);
   const linha: Linha = { caso: curto(c.id), fonte, producao: prod?.resultado ?? null, producaoEm: prod?.criado_em ?? null };
   if (!r.ok) {
@@ -146,6 +237,7 @@ for (const c of casos) {
       bairroNaTabela: naTabela,
     });
     Object.assign(linha, { resultado: cmp.resultado, diferencas: cmp.diferencas, planejadas: r.planejadas, motivos: r.motivos });
+    if (args.atendente) linha.modo = modoDoAtendente(r.planejadas);
     // mesma leitura, mesmo plano que a produção fez? (só faz sentido com a leitura guardada)
     if (prod?.lido?.planejadas) linha.igualAProducao = assinatura(r.planejadas) === assinatura(prod.lido.planejadas);
     bases.push({ caso: c, base: { id: c.id, marcaEm: c.marca_em, esperado, obs, leitura: r.leitura ?? leituraIdeal(esperado) } });
@@ -163,13 +255,15 @@ if (args.projetar) {
         continue;
       }
       // a variante usa a leitura DELA, mesmo quando a conversa é a mesma do caso (a guardada seria a original)
-      const r = await rodar(caso, bancoDoCaso(caso, v.obs, v.banco), v.leitura, true);
+      const r = args.atendente
+        ? await rodarAtendente(caso, bancoDoCaso(caso, v.obs, v.banco), v.leitura, v.obs)
+        : await rodar(caso, bancoDoCaso(caso, v.obs, v.banco), v.leitura, true);
       if (!r.ok) {
         projecao.push({ caso: curto(caso.id), padrao: v.padrao, desfecho: "erro", diferencas: [r.erro] });
         continue;
       }
       const k = classificar(v.verdade, r.planejadas, r.motivos, naTabela);
-      projecao.push({ caso: curto(caso.id), padrao: v.padrao, desfecho: k.desfecho, gravidade: GRAVIDADE[k.desfecho], diferencas: k.diferencas });
+      projecao.push({ caso: curto(caso.id), padrao: v.padrao, desfecho: k.desfecho, gravidade: GRAVIDADE[k.desfecho], diferencas: k.diferencas, ...(args.atendente ? { modo: modoDoAtendente(r.planejadas), motivos: r.motivos } : {}) });
     }
   }
 }
@@ -179,6 +273,7 @@ const conta = (xs: Linha[], campo: string) => xs.reduce((m, x) => ((m[x[campo]] 
 console.log(`\nREPRODUÇÃO — ${reproducao.length} casos`);
 console.log("por fonte da leitura:", conta(reproducao, "fonte"));
 console.log("resultado:", conta(reproducao, "resultado"));
+if (args.atendente) console.log("atendente (sozinho/pergunta/equipe/nada):", conta(reproducao, "modo"));
 const comparaveis = reproducao.filter((l) => l.fonte === "memo" && l.igualAProducao !== undefined);
 console.log(`leitura guardada e o mesmo plano da última avaliação da produção: ${comparaveis.filter((l) => l.igualAProducao).length}/${comparaveis.length}`);
 for (const l of comparaveis.filter((l) => !l.igualAProducao)) console.log(`  ≠ produção ${l.caso} (avaliado em ${String(l.producaoEm).slice(0, 10)})`);
@@ -192,12 +287,13 @@ if (args.projetar) {
     porPadrao.set(p.padrao, m);
   }
   for (const [padrao, m] of porPadrao) console.log(`  ${padrao.padEnd(34)} ${JSON.stringify(m)}`);
+  if (args.atendente) console.log("atendente nas variantes (sozinho/pergunta/equipe/nada):", conta(projecao.filter((p) => p.modo), "modo"));
   const ruins: Desfecho[] = ["grava_errado", "cala"];
   for (const p of projecao.filter((p) => ruins.includes(p.desfecho))) console.log(`  ✗ ${p.padrao} ${p.caso} ${p.desfecho} — ${(p.diferencas ?? []).join("; ")}`);
 }
 if (faltas.size) console.log(`\nfaltou no espelho (${faltas.size}): rode exportar.ts --rpcs com o arquivo do relatório`);
 const saida = args.saida ?? join(CASA, ".simulador", "relatorios");
 await Deno.mkdir(saida, { recursive: true });
-const arquivo = join(saida, `simulador-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
+const arquivo = join(saida, `simulador-${args.atendente ? "atendente-" : ""}${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
 await Deno.writeTextFile(arquivo, JSON.stringify({ reproducao, projecao, faltas: [...faltas], escritas: [...new Set(escritas)] }, null, 1));
 console.log(`relatório: ${arquivo}`);
