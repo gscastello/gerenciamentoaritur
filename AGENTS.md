@@ -155,7 +155,7 @@ vence em caso de conflito.
 
 **Superpowers e gasto de tokens** (dono, 23/11 — issue #496): as skills do plugin só valem para mudança de código que
 peça (bug difícil, função nova). Em agendar, cancelar, ver pendências, consultas, textos e ajustes pequenos **não** use:
-este arquivo vence o "use sempre". Nada de subagentes sem o dono pedir. Conversa nova por assunto; saída de comando e de
+este arquivo vence o "use sempre". Subagentes: usar scout/builder/architect conforme o CLAUDE.md global do dono (pedido dele, 29/11). Conversa nova por assunto; saída de comando e de
 consulta enxuta (só as colunas e linhas necessárias); não reler o que já está na conversa; evento de CI sem ação
 (comentário da Vercel, PR fechado) = resposta de uma linha, sem ferramentas.
 
