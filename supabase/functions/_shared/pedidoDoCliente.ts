@@ -1117,7 +1117,7 @@ const ddmm = (d: string) => d.split("-").reverse().slice(0, 2).join("/");
  * forma clara; o que ele não escreveu não conta contra.
  */
 export function conferenciaFinal(
-  r: { type?: string | null; trip_date: string; direction: string; quantity?: number | null; route_point_code?: string | null },
+  r: { type?: string | null; trip_date: string; direction: string; quantity?: number | null; route_point_code?: string | null; dropoff_location?: string | null },
   mensagens: MensagemDoCliente[],
   ctx: {
     hoje: string;
@@ -1167,7 +1167,14 @@ export function conferenciaFinal(
   if (r.direction === "volta" && pontoEscrito(falasDoDia(mensagens, r.trip_date).map((m) => m.texto), ["retorno"]) === "retorno") {
     naoBate.push("o cliente vai esperar no Retorno (São Luís) e a reserva ficou na Volta");
   }
-  if (r.direction === "volta" && ctx.cidadeEscrita && r.route_point_code && r.route_point_code !== ctx.cidadeEscrita) {
+  // a cidade escrita é onde a própria reserva DESCE, num trecho que é Volta (Pirapemas → Cantanhede): é o
+  // destino, não a origem (issue #640, caso 03b88a7f). A origem dita ("de Cantanhede…") continua valendo
+  const cidade = ctx.cidadeEscrita as Parada | null | undefined;
+  const ehODestino = ctx.origem?.sentido !== "volta" && !!cidade && (ORDEM_DA_IDA as readonly string[]).includes(cidade) &&
+    (ORDEM_DA_IDA as readonly string[]).includes(String(r.route_point_code)) &&
+    ` ${paradasCorrigidas(normalizarTexto(r.dropoff_location ?? ""))} `.includes(` ${cidade} `) &&
+    sentidoDoTrecho(r.route_point_code as Parada, cidade) === "volta";
+  if (r.direction === "volta" && ctx.cidadeEscrita && r.route_point_code && r.route_point_code !== ctx.cidadeEscrita && !ehODestino) {
     naoBate.push(`o cliente escreveu ${ctx.cidadeEscrita} e a Volta ficou saindo de ${r.route_point_code}`);
   }
   return naoBate;

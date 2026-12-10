@@ -77,6 +77,7 @@ import {
   cidadeDoCaminhoNoTexto,
   juntarPedidosDaMesmaViagem,
   inicioDoPedidoAtual,
+  semPedidoJaAtendido,
   rascunhosDoAgendado,
   deveRelerAgendado,
   deveLerDeNovoNoFim,
@@ -84,6 +85,7 @@ import {
   enderecoSemMarcaDeBairro,
   notasSemReservaSemEndereco,
   sentidoPeloLugarDoEmbarque,
+  lugarDeSaoLuisForte,
   idaPeloEmbarqueEmSaoLuis,
   outroPodeSerBusca,
   bairroTemProva,
@@ -96,6 +98,7 @@ import {
   conferenciaFinal,
   conferirPeloCliente,
   datasEscritas,
+  semFalaDeEncomenda,
   desembarqueEraEmbarque,
   semSugestoesRecusadas,
   sugestoesRecusadas,
@@ -367,6 +370,21 @@ async function viagensRecentes(customerId: string): Promise<{ data: string; dire
   }));
 }
 
+/** Reservas do cliente dos últimos 3 dias até hoje, com quando foram lançadas (issue #640). Na avaliação, as de antes da marca. */
+async function reservasLancadas(customerId: string | null, hoje: string, antesDe?: string) {
+  if (!customerId) return [];
+  let q = supabaseAdmin
+    .from("reservations")
+    .select("created_at, status, trips!inner(trip_date, direction)")
+    .eq("customer_id", customerId)
+    .is("deleted_at", null)
+    .gte("trips.trip_date", somarDias(hoje, -3))
+    .lte("trips.trip_date", hoje);
+  q = antesDe ? q.lt("created_at", antesDe).or(`status.neq.cancelada,cancelled_at.gte.${antesDe}`) : q.neq("status", "cancelada");
+  const { data } = await q;
+  return ((data ?? []) as Bloco[]).map((r) => ({ criadaEm: String(r.created_at), data: String(r.trips.trip_date), direcao: String(r.trips.direction) }));
+}
+
 /** Viagens (data|sentido) em que o cliente já tem reserva ativa. */
 async function viagensJaReservadas(customerId: string | null, hoje: string, antesDe?: string): Promise<Set<string>> {
   if (!customerId) return new Set();
@@ -544,14 +562,22 @@ async function lerEGravar(
   const semRepetir = umPassageiroSo(comTipo, recentes.filter((m) => m.quem === "cliente").map((m) => m.texto));
   if (semRepetir !== comTipo) evento("bot_um_passageiro_so", { conversa: entrada.chatwootConversationId });
   const lidosJuntos = juntarPedidosDaMesmaViagem(semRepetir);
+  // o pedido já atendido (reserva lançada e viagem que já saiu) não decide nada no pedido novo (issue #640);
+  // só nas regras do código: a leitura acima viu a conversa inteira, como sempre
+  const doPedido = semPedidoJaAtendido(recentes, await reservasLancadas(cliente?.id ?? null, hoje, simular?.reservasAntesDe), {
+    hoje,
+    horaAgora,
+    diasDe: (m) => datasEscritas([{ texto: m.texto, em: m.em }]),
+  });
+  if (doPedido.length !== recentes.length) evento("bot_pedido_ja_atendido", { conversa: entrada.chatwootConversationId, mensagens: recentes.length - doPedido.length });
   // tudo o que o CLIENTE escreveu no pedido atual (para conferir a cidade da Volta que ele disse)
-  const doCliente = recentes.filter((m) => m.quem === "cliente");
+  const doCliente = doPedido.filter((m) => m.quem === "cliente");
   const textosDoCliente = doCliente.map((m) => m.texto);
-  const falasDoTrecho = recentes.filter((m) => m.quem === "cliente" || m.quem === "equipe").map((m) => ({ quem: m.quem, texto: m.texto, em: m.em }));
+  const falasDoTrecho = doPedido.filter((m) => m.quem === "cliente" || m.quem === "equipe").map((m) => ({ quem: m.quem, texto: m.texto, em: m.em }));
   // "agendar de novo" sem pedido lido: refaz a reserva que ele cancelou (issue #419)
   let juntos = lidosJuntos;
   if (!juntos.length && pediuDeNovo(textosDoCliente)) {
-    const falasDoDia = recentes.filter((m) => m.quem === "cliente" || m.quem === "equipe").map((m) => ({ quem: m.quem, texto: m.texto, em: m.em }));
+    const falasDoDia = doPedido.filter((m) => m.quem === "cliente" || m.quem === "equipe").map((m) => ({ quem: m.quem, texto: m.texto, em: m.em }));
     const dias = [...new Set([...datasEscritas(doCliente.map((m) => ({ texto: m.texto, em: m.em }))), ...datasConfirmadas(falasDoDia)])].filter((d) => d >= hoje);
     const refeito = await pedidoDaReservaCancelada(cliente?.id ?? null, hoje, dias.length === 1 ? dias[0] : null, simular?.reservasAntesDe);
     if (refeito) {
@@ -596,7 +622,7 @@ async function lerEGravar(
   if (pedidos !== naBr) evento("bot_dados_da_marca", { conversa: entrada.chatwootConversationId, campos: Object.keys(dadosMarca) });
   if (comOPar !== peloDia) evento("bot_outra_viagem_do_par", { conversa: entrada.chatwootConversationId });
   // cliente e equipe na ordem: a resposta do cliente vale para o que a equipe perguntou (issue #320)
-  const falasDoPedido = recentes
+  const falasDoPedido = doPedido
     .filter((m) => m.quem === "cliente" || m.quem === "equipe")
     .map((m) => ({ quem: m.quem, texto: m.texto, em: m.em }));
   const cidadeDoEndereco = cidadeNaRespostaDoEndereco(falasDoPedido);
@@ -619,16 +645,18 @@ async function lerEGravar(
   const ondeEmbarca = new Set<PedidoExtraido>();
   // tudo o que cliente e equipe escreveram (pedido atual e conversas anteriores): prova do bairro
   const textosDaConversa = mensagens.filter((m) => m.quem !== "bot").map((m) => m.texto);
-  const formularioDaEquipe = recentes.some((m) => m.quem === "equipe" && /onde voc[eê] vai ficar/i.test(m.texto));
+  const formularioDaEquipe = doPedido.some((m) => m.quem === "equipe" && /onde voc[eê] vai ficar/i.test(m.texto));
   // o trecho dito decide o sentido só quando há UMA viagem (várias: vale a do dia — issue #419)
   const origemUnica = pedidos.length === 1 ? origem : null;
   // NINGUÉM escreveu o dia (cliente, equipe, marca): a leitura não chuta "amanhã" — fica sem dia e o
   // bot pergunta ao passageiro (issue #419: "guarde uma vaga pra mim" lido como amanhã; era segunda)
   // os dias que a EQUIPE escreveu no pedido atual (sem a própria marca)
   const datasDaEquipe = datasEscritas(
-    recentes.filter((m) => m.quem === "equipe" && m.id !== entrada.mensagemId).map((m) => ({ texto: m.texto, em: m.em })),
+    doPedido.filter((m) => m.quem === "equipe" && m.id !== entrada.mensagemId).map((m) => ({ texto: m.texto, em: m.em })),
   );
-  const algumDiaEscrito = datasEscritas(mensagensDoCliente).length > 0 || confirmadas.length > 0 || datasDaEquipe.length > 0;
+  // o dia de uma mensagem sobre encomenda não é o da passagem (issues #451 e #640, caso 530da78e)
+  const mensagensDaPassagem = semFalaDeEncomenda(mensagensDoCliente);
+  const algumDiaEscrito = datasEscritas(mensagensDaPassagem).length > 0 || confirmadas.length > 0 || datasDaEquipe.length > 0;
   // o sentido ESCRITO na conversa (não o lido pelo modelo): só ele deixa o Agendado escolher o dia (issue #452)
   const sentidoComprovado =
     dadosMarca.direcao ??
@@ -718,7 +746,7 @@ async function lerEGravar(
         const decisao = sentidoPeloLugarDoEmbarque({
           lugares,
           bairroDeSaoLuisEscrito: !!bairroEscrito(textosDoCliente, ctx.bairrosTabela),
-          lugarDeSaoLuis: !!bairroPelosLugares((deSaoLuis ?? []) as LugarDeSaoLuis[]),
+          lugarDeSaoLuis: lugarDeSaoLuisForte(bairroPelosLugares((deSaoLuis ?? []) as LugarDeSaoLuis[])),
           sentidoEscrito: pedidos.length === 1 ? sentidoEscrito(textosDoCliente) : null,
         });
         // formulário preenchido: bairro de São Luís no embarque e cidade do interior em "Onde você vai ficar" é Ida
@@ -876,7 +904,7 @@ async function lerEGravar(
       areaDoDesembarque: ctx.areaDe,
       horaAgora,
       // o cliente escreveu o dia de hoje: não vira amanhã calado (issue #307)
-      hojeDito: datasEscritas(mensagensDoCliente).includes(hoje),
+      hojeDito: datasEscritas((p.tipo ?? "passagem") === "encomenda" ? mensagensDoCliente : mensagensDaPassagem).includes(hoje),
       // "passagem para hoje" sem sentido depois que a viagem saiu = a outra de hoje (issue #387)
       sentidoDito: sentidoEscrito(textosDoCliente),
       costume,
@@ -1059,7 +1087,7 @@ async function lerEGravar(
     // o cliente não escreveu o dia e mandou uma mensagem que o bot não lê (editada, enquete…): o dia
     // pode estar nela — não lança na próxima viagem por suposição (issue #417)
     if (
-      opcoes.confirmadoPelaEquipe && !datasEscritas(mensagensDoCliente).length && !confirmadas.length &&
+      opcoes.confirmadoPelaEquipe && !datasEscritas((r.type ?? "passagem") === "encomenda" ? mensagensDoCliente : mensagensDaPassagem).length && !confirmadas.length &&
       doCliente.some((m) => ehMensagemIlegivel(m.texto))
     ) {
       // a equipe disse UM dia ("só teremos vaga pra amanhã") e marcou depois de ouvir: lança com aviso (issue #478)
