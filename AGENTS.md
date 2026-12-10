@@ -113,7 +113,7 @@ O contrato acima é validado por `npm run arch`
 **Fora do frontend:** `supabase/functions/` são Edge Functions em Deno. `_shared/`
 tem dois tipos de módulo: **puros** (sem `Deno.env`/rede — `telefone`,
 `opcoes`, `botGuard`, `chatwootSignature`, `chatwootPayload`, `dataOperacao`, `agentePuro`, `grafia`, `conversaPura`,
-`lugaresDoPedido`, `recusaPura`, `assistentePuro`, `pedidoDoCliente`, `confirmacaoAoCliente`, `comprovantePuro`, `documentoPuro`, `lembretePuro`, `celularPuro`, `sentinelaPura`, `provaPura`, `mudancaDepoisDaMarca`, `outraReservaPura`),
+`lugaresDoPedido`, `recusaPura`, `assistentePuro`, `pedidoDoCliente`, `confirmacaoAoCliente`, `comprovantePuro`, `documentoPuro`, `lembretePuro`, `celularPuro`, `sentinelaPura`, `provaPura`, `mudancaDepoisDaMarca`, `outraReservaPura`, `casoAcaoPura`, `sentidoConferidoPura`, `provaPorCampoPura`, `lugarConhecidoPura`, `reservaIrmaPura`, `equivalenciasDeLugar`, `conferenciaSombraPura`),
 que **precisam de teste** (`*.test.ts`) e rodam no CI (job *Funções (Deno)*); e
 módulos com I/O (`whatsappService`, `chatwootClient`, `conversationEngine`…).
 Regra de negócio testável vai pro módulo puro.

@@ -120,6 +120,28 @@ export function inicioDoPedidoAtual(
   return corte;
 }
 
+/**
+ * Reserva lançada (por qualquer caminho, mesmo sem "Agendado ☑️") cuja viagem JÁ SAIU fecha o pedido de antes,
+ * como a marca (issue #640, caso 45a4e9c0: "pra São Luís, aqui de Pirapemas" era da Volta de ontem, já viajada).
+ * Vale com mensagem do cliente mais de 6 h depois da reserva. Só para as regras do código: a leitura da IA vê a
+ * conversa como sempre. Mensagem que cita um dia de hoje em diante fica (pode ser de um pedido ainda aberto).
+ */
+export function semPedidoJaAtendido<F extends { quem: string; em: string }>(
+  falas: F[],
+  reservas: { criadaEm: string; data: string; direcao: string }[],
+  ctx: { hoje: string; horaAgora: string | null; diasDe: (f: F) => string[] },
+): F[] {
+  let corte = Number.NEGATIVE_INFINITY;
+  for (const r of reservas) {
+    const saiu = r.data < ctx.hoje || (r.data === ctx.hoje && (r.direcao === "ida" || r.direcao === "volta") && viagemDeHojeJaSaiu(r.direcao, ctx.horaAgora));
+    const criada = Date.parse(r.criadaEm);
+    if (!saiu || !(criada > corte)) continue;
+    if (falas.some((f) => f.quem === "cliente" && Date.parse(f.em) - criada > SEPARA_PEDIDOS_MS)) corte = criada;
+  }
+  if (corte === Number.NEGATIVE_INFINITY) return falas;
+  return falas.filter((f) => Date.parse(f.em) >= corte || ctx.diasDe(f).some((d) => d >= ctx.hoje));
+}
+
 /** Um pedido como o modelo devolve (ferramenta registrar_pedidos). */
 export type PedidoExtraido = {
   tipo?: string;
@@ -963,6 +985,15 @@ export function sentidoPeloLugarDoEmbarque(p: {
   // lembra São Luís é o destino, e o embarque é a cidade do lugar (issue #476)
   if (p.bairroDeSaoLuisEscrito || p.lugarDeSaoLuis) return p.sentidoEscrito === "volta" ? achado : "duvida";
   return achado;
+}
+
+/**
+ * O lugar da memória de São Luís (bairroPelosLugares) só faz DÚVIDA contra o interior com a mesma força que
+ * o interior precisa: confirmado pela equipe ou 3+ reservas. Referência de 1 ou 2 reservas, sem confirmação,
+ * não empata com rua de 9 reservas só em Pirapemas (issue #640, caso 487b5b13).
+ */
+export function lugarDeSaoLuisForte(b: { vezes: number; confirmado: boolean } | null | undefined): boolean {
+  return !!b && (b.confirmado || b.vezes >= 3);
 }
 
 /** Aviso do "Conferir" quando a cidade veio da base de lugares. */
