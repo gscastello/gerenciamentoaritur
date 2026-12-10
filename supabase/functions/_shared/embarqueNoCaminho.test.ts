@@ -35,3 +35,8 @@ Deno.test("#533: o lembrete diz o lugar e a hora de quem embarca no caminho", ()
   );
   assertEquals(texto.includes("embarque em Campestre (povoado Mata) a partir das 13:00"), true, texto);
 });
+
+Deno.test("#619: aeroporto na Ida usa o horário do Posto Carone", () => {
+  const r = embarqueNoCaminhoDe({ direcao: "ida", ponto: "outro", detalhe: "Aeroporto de São Luís" }, null);
+  assertEquals(r, { nome: "Aeroporto", hora: "05:40", detalhe: null });
+});

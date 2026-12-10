@@ -192,7 +192,11 @@ export function montarAvisos({
     .map((r) => {
       const ponto = pontoPorId.get(r.pontoId);
       const pontoNome = ponto?.nome ?? r.pontoId ?? "";
-      const horario = horarioDoPonto(ponto?.horaBase, data, direcao, {
+      // o aeroporto segue o horário do Posto Carone (issue #619)
+      const noAeroporto =
+        direcao === "ida" && r.pontoId === "outro" && /aeroporto/i.test(r.localExato ?? "");
+      const horaBase = noAeroporto ? pontoPorId.get("postocarone")?.horaBase : ponto?.horaBase;
+      const horario = horarioDoPonto(horaBase, data, direcao, {
         segundaAtiva,
         segundaHoras,
       });
