@@ -1,0 +1,112 @@
+// Testes dos módulos puros do simulador. Só dados INVENTADOS.
+// Rodar: deno test scripts/simulador
+import { assert, assertEquals, assertNotEquals } from "jsr:@std/assert@1";
+import { chaveRpc, filtrarLinhas } from "./postgrest.ts";
+import { pseudonimizar, pseudoTelefone } from "./pseudonimo.ts";
+import { classificar } from "./invariante.ts";
+import { AUDIO_SEM_TRANSCRICAO, type CasoBase, gerarVariantes, HISTORIA } from "./variantes.ts";
+import { variantesTelefone } from "../../supabase/functions/_shared/telefone.ts";
+
+const q = (s: string) => new URLSearchParams(s);
+const RESERVAS = [
+  { id: "r1", status: "confirmada", deleted_at: null, created_at: "2026-03-10T21:00:00+00:00", trips: { trip_date: "2026-03-11", direction: "volta" }, meta: { m: 7 } },
+  { id: "r2", status: "cancelada", deleted_at: null, created_at: "2026-03-12T10:00:00-03:00", trips: { trip_date: "2026-03-13", direction: "ida" }, meta: { m: 8 } },
+  { id: "r3", status: "confirmada", deleted_at: "2026-03-12T00:00:00Z", created_at: "2026-03-09T10:00:00Z", trips: { trip_date: "2026-03-09", direction: "ida" }, meta: null },
+];
+
+Deno.test("postgrest: eq, neq, is, in e embutido", () => {
+  assertEquals(filtrarLinhas(RESERVAS, q("status=neq.cancelada&deleted_at=is.null")).map((r) => r.id), ["r1"]);
+  assertEquals(filtrarLinhas(RESERVAS, q("trips.trip_date=gte.2026-03-11")).map((r) => r.id), ["r1", "r2"]);
+  assertEquals(filtrarLinhas(RESERVAS, q('status=in.("cancelada","outra")')).map((r) => r.id), ["r2"]);
+  assertEquals(filtrarLinhas(RESERVAS, q("meta->>m=eq.8")).map((r) => r.id), ["r2"]);
+});
+
+Deno.test("postgrest: hora com fusos diferentes compara o instante", () => {
+  // 10:00-03:00 = 13:00Z
+  assertEquals(filtrarLinhas(RESERVAS, q("created_at=lt.2026-03-12T12:59:00Z")).map((r) => r.id), ["r1", "r3"]);
+});
+
+Deno.test("postgrest: or, ordem e limite", () => {
+  const clientes = [
+    { id: "a", phone: "98911110000", phone_secondary: null, created_at: "2026-02-01" },
+    { id: "b", phone: "98922220000", phone_secondary: "9811110000", created_at: "2026-01-01" },
+  ];
+  const r = filtrarLinhas(clientes, q("or=(phone.in.(9811110000,98911110000),phone_secondary.in.(9811110000,98911110000))&order=created_at.asc&limit=1"));
+  assertEquals(r.map((c) => c.id), ["b"]);
+  assertEquals(filtrarLinhas(RESERVAS, q("order=created_at.desc&limit=2&offset=1")).map((r) => r.id), ["r1", "r3"]);
+});
+
+Deno.test("chaveRpc não depende da ordem dos argumentos", () => {
+  assertEquals(chaveRpc("f", { b: 1, a: 2 }), chaveRpc("f", { a: 2, b: 1 }));
+});
+
+Deno.test("pseudônimo: estável, outro número, e as formas com e sem o 9 continuam se achando", () => {
+  const com9 = "5598981234567", sem9 = "559881234567";
+  const [a, b] = [pseudoTelefone(com9)!, pseudoTelefone(sem9)!];
+  assertNotEquals(a, com9);
+  assertEquals(pseudoTelefone(com9), a);
+  assert(variantesTelefone(b).includes(variantesTelefone(a)[0]));
+  const t = pseudonimizar({ customers: [{ id: "c1", name: "Fulana Inventada", phone: com9 }], route_points: [{ name: "Rodoviária" }] });
+  assert(!t.customers[0].name.includes("Fulana"));
+  assertEquals(t.route_points[0].name, "Rodoviária");
+});
+
+const viagem = { trip_date: "2026-03-13", direction: "volta", route_point_code: "pirapemas", quantity: 1, pickup_neighborhood: null, type: "passagem" };
+
+Deno.test("invariante: grava errado, cala, pergunta e certo", () => {
+  const v = { viagens: [viagem] };
+  assertEquals(classificar(v, [{ ...viagem, direction: "ida" }], []).desfecho, "grava_errado");
+  assertEquals(classificar(v, [], []).desfecho, "cala");
+  assertEquals(classificar(v, [], ["sem_data"]).desfecho, "pergunta");
+  assertEquals(classificar(v, [{ ...viagem, pendencia: { motivo: "x", codigo: "onde_embarca" } }], []).desfecho, "pergunta");
+  assertEquals(classificar(v, [viagem], []).desfecho, "certo");
+  assertEquals(classificar("perguntar", [viagem], []).desfecho, "grava_errado");
+  assertEquals(classificar("perguntar", [], []).desfecho, "cala");
+  // núcleo: ponto diferente não conta, quantidade conta
+  assertEquals(classificar({ viagens: [viagem], nucleo: true }, [{ ...viagem, route_point_code: "cantanhede" }], []).desfecho, "certo");
+  assertEquals(classificar({ viagens: [viagem], nucleo: true }, [{ ...viagem, quantity: 2 }], []).desfecho, "grava_errado");
+});
+
+const CASO: CasoBase = {
+  id: "caso-inventado",
+  marcaEm: "2026-03-12T12:10:00Z", // 09:10 em São Luís
+  esperado: [viagem],
+  obs: [
+    { author: "cliente", content: "Tem vaga amanhã de Pirapemas, na volta? 2 passagens", created_at: "2026-03-12T12:00:00Z" },
+    { author: "equipe", content: "Agendado ☑️", created_at: "2026-03-12T12:10:00Z" },
+  ],
+  leitura: [{ tipo: "passagem", data: "2026-03-13", direcao: "volta", ponto: "pirapemas", endereco: "Rua Inventada", quantidade: 1 }],
+};
+
+Deno.test("variantes: determinísticas e com o certo de cada uma", () => {
+  const vs = gerarVariantes(CASO);
+  assertEquals(JSON.stringify(vs), JSON.stringify(gerarVariantes(CASO)));
+  const de = (p: string) => vs.find((v) => v.padrao === p)!;
+  assertEquals(de("ia_inverte_sentido").leitura![0].direcao, "ida");
+  assertEquals(de("ia_dia_seguinte").leitura![0].data, "2026-03-14");
+  assertEquals(de("ia_troca_cidade_da_volta").leitura![0].ponto, "cantanhede");
+  assertEquals(de("ia_sem_quantidade").leitura![0].quantidade, null);
+  assertEquals(de("ia_inventa_sem_texto").obs[0].content, AUDIO_SEM_TRANSCRICAO);
+  assertEquals(de("ia_inventa_sem_texto").verdade, "perguntar");
+  assert(de("texto_historia_no_meio").obs.some((f) => f.content === HISTORIA));
+  assertEquals(de("texto_amanha_vira_dia_da_semana").obs[0].content, "Tem vaga sexta de Pirapemas, na volta? 2 passagens");
+  const hoje = de("texto_amanha_vira_hoje");
+  assertEquals([hoje.leitura![0].data, (hoje.verdade as { viagens: { trip_date: string }[] }).viagens[0].trip_date], ["2026-03-12", "2026-03-12"]);
+  assertEquals(de("banco_cliente_novo").banco, "cliente_novo");
+  assertEquals(de("banco_rua_repetida").banco, "rua_repetida");
+  // a marca da equipe nunca é mexida
+  assert(vs.every((v) => v.obs.some((f) => f.content === "Agendado ☑️")));
+  // o que muda a conversa sem leitura conhecida espera o leitor
+  assertEquals(de("leitor_texto_ida_volta").leitura, null);
+  assertEquals(de("leitor_texto_sem_quantidade").obs[0].content, "Tem vaga amanhã de Pirapemas, na volta? passagens");
+});
+
+Deno.test("variantes: sem pedido lido, só as que esperam o leitor", () => {
+  const vs = gerarVariantes({ ...CASO, leitura: [] });
+  assert(vs.every((v) => v.leitura === null));
+});
+
+Deno.test("variantes: marca com dados da equipe não vira 'IA inventou'", () => {
+  const obs = CASO.obs.map((f) => (f.author === "equipe" ? { ...f, content: "Agendado ☑️ sex Volta 2P" } : f));
+  assert(!gerarVariantes({ ...CASO, obs }).some((v) => v.padrao === "ia_inventa_sem_texto"));
+});
