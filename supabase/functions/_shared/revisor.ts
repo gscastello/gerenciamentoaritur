@@ -606,7 +606,16 @@ export async function revisarCliente(
       const naMao = await mudancasDaEquipe(ativas.map((x) => x.id), botId);
       // não vale contra o próprio pedido de outra pessoa, que pode pedir de novo
       for (const x of outro ? [] : ativas) naMao[x.id] = comPedidoDeOutro(naMao[x.id], x._bruta.extra_data?.de_outro);
+      // remarcação: o bot lê no app as vagas da data nova (viagem sem linha = vazia)
+      const vagas: Record<string, number> = {};
+      for (const a of achados.filter((x) => x.campo === "data" && /^\d{4}-\d{2}-\d{2}$/.test(String(x.valor_correto ?? "")))) {
+        const dir = restantes.find((x) => x.id === a.reserva_id)?.direcao;
+        if (!dir) continue;
+        const { data: v } = await supabaseAdmin.from("v_trip_occupancy").select("available").eq("trip_date", a.valor_correto).eq("direction", dir).maybeSingle();
+        if (v) vagas[`${a.valor_correto}|${dir}`] = Number(v.available);
+      }
       const decisao = decidirRevisao(achados.filter((a) => restantes.some((x) => x.id === a.reserva_id)), {
+        vagas,
         reservas: restantes,
         conversa: conversa.prova,
         hoje,
