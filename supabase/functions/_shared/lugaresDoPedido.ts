@@ -256,10 +256,24 @@ export function completarLugares(
       feito.push(`Desce em ${d}, escrito pelo cliente.`);
     }
   }
+  // Ida com o embarque igual ao destino ("ida pra Cantanhede" lido como embarque em Cantanhede): o embarque
+  // é cópia e sai; com ele, o "Outros" que só existia por causa dele (issue #640, caso 5b2533a6)
+  if (direcao === "ida" && !vazio(p.endereco) && !vazio(p.desembarque) && desembarqueCopiaDoEmbarque(p.endereco, p.desembarque, ctx.bairros)) {
+    feito.push(`"${p.endereco}" é o destino, não o embarque.`);
+    p.endereco = null;
+    if (ponto === "outro") p.ponto = null;
+  }
   if (direcao !== "volta") return feito;
 
   if (!vazio(p.desembarque) && desembarqueCopiaDoEmbarque(p.desembarque, p.endereco, ctx.bairros)) {
     feito.push(`"${p.desembarque}" é o embarque, não o desembarque.`);
+    p.desembarque = null;
+  }
+  // a Volta não desce na cidade onde embarca: é o destino da Ida que sobrou quando o sentido virou
+  // (issue #640, casos 9439adf0 e d4d0716e). Vazio = São Luís (issue #497)
+  const cidadeDoEmbarque = normalizarTexto(p.cidade_dita ?? ponto);
+  if (!vazio(p.desembarque) && cidadeDoEmbarque && nucleo(String(p.desembarque)).join(" ") === cidadeDoEmbarque) {
+    feito.push(`"${p.desembarque}" é a cidade do embarque, não o desembarque.`);
     p.desembarque = null;
   }
   // com Ida na mesma leitura, o "vou ficar" pode ser da Ida

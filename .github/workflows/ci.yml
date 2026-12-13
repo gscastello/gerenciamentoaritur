@@ -67,6 +67,8 @@ jobs:
           deno-version: v2.x
       - run: deno check supabase/functions/chatwoot-bot/index.ts supabase/functions/bot-aprender/index.ts supabase/functions/assistente/index.ts supabase/functions/assistente-voz/index.ts supabase/functions/ler-documento/index.ts supabase/functions/lembrete-viagem/index.ts supabase/functions/sentinela-pedidos/index.ts supabase/functions/revisor-reservas/index.ts supabase/functions/avaliar-bot/index.ts
       - run: deno test supabase/functions/_shared
+      # cadeia async do Agendado ponta a ponta, com banco simulado e sem rede (issue #640)
+      - run: deno test --allow-env supabase/functions/_e2e
 
   test:
     name: Unit · Integração (Vitest + Codecov)
