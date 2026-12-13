@@ -116,7 +116,10 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   do pedido (depois da última pausa de 6 h) prova o dia, a quantidade e a cidade da Volta (dita, resposta ao endereço ou costume) e não
   contradiz o sentido (`conferenciaFinal`, embarque escrito no interior). Última mensagem ilegível ou áudio sem transcrição: pergunta com o
   texto do dono de 08/12. Reprovou = o atendente pergunta; `conferido_com_cliente`, `cidade_confirmada` e `sentido_confirmado` liberam
-  só depois da resposta. Medido no simulador: `simular.ts --atendente --projetar`.
+  só depois da resposta. Resolve sozinho com o contexto: dia e cidade escritos antes da pausa (48 h) se concordarem, dia/cidade
+  ditos pelo atendente e confirmados ("ok"), costume da Volta, bairro gravado como a tabela chama. Pergunta também: sentido escrito
+  junto do dia diferente, bairro que São Luís não conhece, "Outros" dentro da cidade; dia escrito sem reserva volta no resultado.
+  Medido no simulador: `simular.ts --atendente --projetar`.
 - **Teste sem custo** (dono, 25/11): `avaliar-bot` não chama IA paga nem internet sem `pago: true`, que só o dono autoriza. O
   Agendado guarda a leitura; a busca de bairro na internet é guardada 30 dias, inclusive o "não achei".
 - **Encomenda precisa de prova** (issue #531): "marcar uma pesagem" sem nada de encomenda na conversa é passagem
