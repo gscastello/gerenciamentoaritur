@@ -851,6 +851,17 @@ async function voltasAnteriores(ctx: ContextoDoAgente): Promise<{ direction: str
   return ((data ?? []) as Linha[]).map((r) => ({ direction: r.trip?.direction ?? "", route_point_code: r.route_point?.code ?? "" }));
 }
 
+/** O nome do bairro como na tabela de São Luís (direto, pela memória de apelidos ou parecido); null = desconhecido. */
+async function bairroDeSaoLuis(bairro: string): Promise<string | null> {
+  const [{ data: tabela }, { data: apelidos }] = await Promise.all([
+    supabaseAdmin.from("neighborhood_pricing").select("neighborhood"),
+    supabaseAdmin.from("bairro_aliases").select("apelido, bairro, confirmado"),
+  ]);
+  const bairros = (tabela ?? []) as { neighborhood: string }[];
+  return bairroDaTabela(bairro, bairros)?.neighborhood ?? bairroPorApelido(bairro, (apelidos ?? []) as Linha[]) ??
+    bairroParecido(bairro, bairros)?.bairro.neighborhood ?? null;
+}
+
 /**
  * Sem a marca da equipe, o código confere o que a IA leu contra a conversa antes de gravar (issue #649).
  * `soLegivel`: só o que vale para qualquer gravação (mensagem ilegível, só áudio, viagem que já saiu).
@@ -860,17 +871,8 @@ async function conferirComAConversa(ctx: ContextoDoAgente, p: PedidoAConferir, a
   const locais = !soLegivel && p.ponto === "outro"
     ? (((await supabaseAdmin.from("boarding_spot_prices").select("local")).data ?? []) as Linha[]).map((l) => String(l.local))
     : undefined;
-  let bairroConhecido: boolean | undefined;
-  if (!soLegivel && p.ponto === "busca" && p.bairro) {
-    const [{ data: tabela }, { data: apelidos }] = await Promise.all([
-      supabaseAdmin.from("neighborhood_pricing").select("neighborhood"),
-      supabaseAdmin.from("bairro_aliases").select("apelido, bairro, confirmado"),
-    ]);
-    const bairros = (tabela ?? []) as { neighborhood: string }[];
-    bairroConhecido = !!(bairroDaTabela(p.bairro, bairros) || bairroPorApelido(p.bairro, (apelidos ?? []) as Linha[]) || bairroParecido(p.bairro, bairros));
-  }
   const r = conferirPedidoDoAtendente(p, ctx.conversa, {
-    bairroConhecido,
+    bairroConhecido: !soLegivel && p.ponto === "busca" && p.bairro ? (await bairroDeSaoLuis(p.bairro)) != null : undefined,
     hoje: ctx.hoje,
     horaAgora: horaCivil(ctx.prova?.agora ?? new Date()),
     costumeDaVolta: costume,
@@ -897,6 +899,9 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
   }
   if (!ponto) return { ok: false, codigo: "PONTO_NAO_EXISTE", erro: "Ponto de embarque desconhecido.", pontos_validos: resumoDosPontos(pontos) };
 
+  // "Pátio Norte" é Saramanta, "Janaína" é Vila Janaína: o bairro vai como a tabela chama (issue #649)
+  const bairroLido = pedido.bairro;
+  if (String(ponto.code) === "busca" && pedido.bairro) pedido.bairro = (await bairroDeSaoLuis(pedido.bairro)) ?? pedido.bairro;
   const naConversa = await conferirComAConversa(
     ctx,
     {
@@ -905,7 +910,7 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
       ponto: String(ponto.code),
       quantidade: pedido.quantidade,
       desembarque: pedido.desembarque || null,
-      bairro: pedido.bairro,
+      bairro: bairroLido,
       endereco: pedido.enderecoEmbarque,
     },
     args,
