@@ -891,6 +891,7 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
       quantidade: pedido.quantidade,
       desembarque: pedido.desembarque || null,
       bairro: pedido.bairro,
+      endereco: pedido.enderecoEmbarque,
     },
     args,
   );

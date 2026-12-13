@@ -33,6 +33,8 @@ export type PedidoAConferir = {
   desembarque?: string | null;
   /** busca em casa: o bairro lido */
   bairro?: string | null;
+  /** o endereço de embarque lido */
+  endereco?: string | null;
 };
 export type Conferido = { ok: true } | { ok: false; codigo: string; erro: string };
 
@@ -108,7 +110,8 @@ export function conferirPedidoDoAtendente(
     };
   }
   // o cliente escreveu o endereço de onde sai no interior: é Volta (ordem das paradas, AGENTS §8)
-  if (p.direcao === "ida" && !ctx.sentidoConfirmado && embarqueNoInteriorEscrito(textos)) {
+  // ...ou o próprio endereço de embarque lido cita Pirapemas/Cantanhede: na dúvida pergunta (nunca decide pela rua)
+  if (p.direcao === "ida" && !ctx.sentidoConfirmado && (embarqueNoInteriorEscrito(textos) || cidadeEscritaPeloCliente([p.endereco]))) {
     return {
       ok: false,
       codigo: "SENTIDO_NAO_COMBINA",

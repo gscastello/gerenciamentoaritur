@@ -65,3 +65,9 @@ Deno.test("costume da Volta: uma cidade só", () => {
   assertEquals(cidadeDeCostumeDaVolta([{ direction: "volta", route_point_code: "pirapemas" }, { direction: "volta", route_point_code: "cantanhede" }]), null);
   assertEquals(cidadeDeCostumeDaVolta([]), null);
 });
+
+Deno.test("Ida com embarque escrito no interior pergunta o sentido", () => {
+  const r = conferirPedidoDoAtendente({ ...ida, endereco: "Rua Exemplo 10, Centro Pirapemas" }, [cli("uma passagem pra amanhã")], ctx);
+  assertEquals(codigo(r), "SENTIDO_NAO_COMBINA");
+  assertEquals(codigo(conferirPedidoDoAtendente({ ...ida, endereco: "Rua Exemplo 10, Centro Pirapemas" }, [cli("uma passagem pra amanhã")], { ...ctx, sentidoConfirmado: true })), "ok");
+});
