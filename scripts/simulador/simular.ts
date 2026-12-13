@@ -20,7 +20,7 @@ import { compararCaso, type ViagemDoCaso } from "../../supabase/functions/_share
 import { bairroDaTabela } from "../../supabase/functions/_shared/agentePuro.ts";
 import { variantesTelefone } from "../../supabase/functions/_shared/telefone.ts";
 
-const args = parseArgs(Deno.args, { string: ["espelho", "so", "max", "saida"], boolean: ["projetar", "atendente"] });
+const args = parseArgs(Deno.args, { string: ["espelho", "so", "max", "saida", "respostas"], boolean: ["projetar", "atendente"] });
 const CASA = Deno.env.get("USERPROFILE") ?? Deno.env.get("HOME") ?? ".";
 const PASTA = args.espelho ?? join(CASA, ".simulador", "espelho");
 
@@ -174,6 +174,8 @@ async function rodarAtendente(c: Linha, banco: stub.Banco, leitura: PedidoExtrai
             bairro: p.bairro,
             endereco_embarque: p.endereco,
             desembarque: p.desembarque,
+            trecho_do_dia: (p as Linha).trecho_do_dia,
+            trecho_de_onde_sai: (p as Linha).trecho_de_onde_sai,
             cliente_confirmou: true,
           }, ctx as Parameters<typeof executarFerramenta>[2])) as Linha;
           const a = acoes.slice(antes).find((x) => x.tipo === "criar");
@@ -215,6 +217,8 @@ function modoDoAtendente(planejadas: { pendencia?: { codigo?: string } | null }[
 }
 
 // ---------- C) reprodução ----------
+const respostas = args.respostas ? JSON.parse(await Deno.readTextFile(args.respostas)) as Record<string, PedidoExtraido[] | "perguntar"> : null;
+if (respostas) casos = casos.filter((c) => curto(String(c.id)) in respostas);
 const reproducao: Linha[] = [];
 const bases: { caso: Linha; base: CasoBase }[] = [];
 for (const c of casos) {
@@ -227,7 +231,11 @@ for (const c of casos) {
     r = await rodar(c, bancoDoCaso(c, obs), leituraIdeal(esperado));
     fonte = "leitura ideal";
   }
-  if (args.atendente && r.ok) r = await rodarAtendente(c, bancoDoCaso(c, obs), r.leitura ?? leituraIdeal(esperado), obs);
+  // --respostas: o que um modelo de fora (ex.: subagente) mandou o atendente fazer em cada caso (issue #652)
+  const resposta = respostas?.[curto(c.id)];
+  if (args.atendente && r.ok && resposta === "perguntar") {
+    r = { ok: true, planejadas: esperado.map((e) => ({ ...e, pendencia: { codigo: "pergunta", motivo: "IA_PERGUNTOU" } })) as never, motivos: [], fonte: null, leitura: null } as typeof r;
+  } else if (args.atendente && r.ok) r = await rodarAtendente(c, bancoDoCaso(c, obs), (resposta as PedidoExtraido[] | undefined) ?? r.leitura ?? leituraIdeal(esperado), obs);
   const prod = ultimaRodada.get(c.id);
   const linha: Linha = { caso: curto(c.id), fonte, producao: prod?.resultado ?? null, producaoEm: prod?.criado_em ?? null };
   if (!r.ok) {
