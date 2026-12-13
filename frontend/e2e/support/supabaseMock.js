@@ -730,6 +730,19 @@ export async function mockSupabase(page, opts = {}) {
       }
       if (fn === "rpc_bot_learning_stats") return route.fulfill(json(botStats));
       if (fn === "rpc_bot_acerto") return route.fulfill(json(botAcerto));
+      if (fn === "rpc_custo_da_ia") {
+        return route.fulfill(
+          json({
+            success: true,
+            dias: 7,
+            hoje: 0.4,
+            periodo: 5.95,
+            limite_dia: 3,
+            por_origem: [{ origem: "revisor", hoje: 0.39, periodo: 5.26 }],
+            por_dia: [],
+          }),
+        );
+      }
       if (fn === "rpc_set_reservation_extra") {
         const b = req.postDataJSON?.() ?? {};
         if (opts.extraRecusado && !b.p_extra) {
