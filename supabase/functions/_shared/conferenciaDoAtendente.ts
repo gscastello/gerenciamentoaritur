@@ -11,6 +11,8 @@ import {
   conferenciaFinal,
   datasConfirmadas,
   datasEscritas,
+  datasSemPedido,
+  diasSoPerguntados,
   embarqueNoInteriorEscrito,
   type FalaDoPedido,
   origemDoPedido,
@@ -175,4 +177,16 @@ export function conferirPedidoDoAtendente(
     }
   }
   return { ok: true };
+}
+
+/**
+ * Dias que o cliente escreveu (ou confirmou) no pedido e que ainda não têm reserva: "ida dia 24 e volta dia 27"
+ * com só a Ida gravada. O atendente pergunta, em vez de deixar o outro dia sumir calado.
+ */
+export function diasAindaSemReserva(conversa: FalaDoPedido[], datasReservadas: string[], hoje: string): string[] {
+  const trecho = trechoDoPedidoAtual(conversa.map((f) => (f.quem === "cliente" ? f : { ...f, quem: "equipe" })));
+  const doCliente = trecho.filter((f) => f.quem === "cliente" && !ilegivel(f.texto)).map((f) => ({ texto: f.texto, em: f.em }));
+  const escritas = [...datasEscritas(semFalaDeEncomenda(doCliente)), ...datasConfirmadas(trecho)];
+  const soPerguntados = new Set(diasSoPerguntados(doCliente, datasReservadas));
+  return datasSemPedido(escritas, datasReservadas, [], hoje).filter((d) => !soPerguntados.has(d));
 }

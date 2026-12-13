@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { cidadeDeCostumeDaVolta, conferirPedidoDoAtendente, PERGUNTA_ILEGIVEL, trechoDoPedidoAtual } from "./conferenciaDoAtendente.ts";
+import { cidadeDeCostumeDaVolta, conferirPedidoDoAtendente, diasAindaSemReserva, PERGUNTA_ILEGIVEL, trechoDoPedidoAtual } from "./conferenciaDoAtendente.ts";
 
 // 10/12/2026 (quinta) às 10h de São Luís = 13h UTC; dados inventados
 const em = (h: number) => `2026-12-10T${String(h).padStart(2, "0")}:00:00Z`;
@@ -82,4 +82,10 @@ Deno.test("pedido começado ontem: o dia escrito antes da pausa vale se bater", 
   const conversa = [cli("quero uma passagem pra sexta", 1), cli("rua exemplo 10", 13)];
   assertEquals(codigo(conferirPedidoDoAtendente(ida, conversa, ctx)), "ok");
   assertEquals(codigo(conferirPedidoDoAtendente({ ...ida, data: "2026-12-12" }, conversa, ctx)), "NAO_BATE_COM_O_CLIENTE");
+});
+
+Deno.test("dia escrito sem reserva fica aberto para a pergunta", () => {
+  const conversa = [cli("ida amanhã e volta domingo")];
+  assertEquals(diasAindaSemReserva(conversa, ["2026-12-11"], "2026-12-10"), ["2026-12-13"]);
+  assertEquals(diasAindaSemReserva(conversa, ["2026-12-11", "2026-12-13"], "2026-12-10"), []);
 });

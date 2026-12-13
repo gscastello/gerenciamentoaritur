@@ -43,7 +43,7 @@ import { lotadaPelaEquipe, viagensLotadasPelaEquipe } from "./recusaPura.ts";
 import { resolverBairro } from "./bairroResolver.ts";
 import { getBotContext } from "./botContext.ts";
 import { ehPostoCarone, horaCivil, type LugarNasCidades, lugarDeOutraCidade, PONTO_POSTO_CARONE, telefoneDoPassageiro } from "./rascunhoPuro.ts";
-import { cidadeDeCostumeDaVolta, conferirPedidoDoAtendente, type PedidoAConferir } from "./conferenciaDoAtendente.ts";
+import { cidadeDeCostumeDaVolta, conferirPedidoDoAtendente, diasAindaSemReserva, type PedidoAConferir } from "./conferenciaDoAtendente.ts";
 import { variantesTelefone } from "./telefone.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 import { cabeEmPe, lugaresContraOSentido, trechoCurto } from "./ladoDaRota.ts";
@@ -998,6 +998,13 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
     motivoPendente = conferido.motivo ? `${conferido.motivo} (menciona "${cidadeFora}")` : null;
   }
 
+  // o cliente escreveu outro dia sem reserva (a volta do "ida dia 24 e volta dia 27"): não some calado (issue #649)
+  const reservados = [pedido.data, ...existentes.filter((r) => ["confirmada", "pendente"].includes(r.status)).map((r) => String(r.trip?.trip_date ?? ""))];
+  const semReserva = diasAindaSemReserva(ctx.conversa, reservados, ctx.hoje);
+  const outrosDias = semReserva.length
+    ? { dias_ainda_sem_reserva: semReserva, proximo_passo_dos_dias: "O cliente também escreveu esses dias. Se ainda não combinou, pergunte se quer reservar (e em que sentido)." }
+    : {};
+
   // o texto do desembarque que bate com um local cadastrado também vai como "área" (rota do motorista)
   const areas = await whatsappService.listDropoffAreas(pedido.direcao).catch(() => []);
   const dropoffArea = areaDoDesembarque(pedido.desembarque, areas);
@@ -1036,6 +1043,7 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
       chave_pix: pix ? { chave: pix.key, titular: pix.name ?? null } : null,
       lembrete: pix ? "Se pagar por Pix, o cliente envia o comprovante aqui mesmo." : null,
       ...faltaCompletar,
+      ...outrosDias,
     };
   }
 
@@ -1091,6 +1099,7 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
       lembrete: pix ? "Se pagar por Pix, o cliente envia o comprovante aqui mesmo." : null,
       simulado: getBotContext()?.shadow === true,
       ...faltaCompletar,
+      ...outrosDias,
     };
   } catch (err) {
     if (err instanceof WhatsappServiceError && err.code === "RESERVATION_REJECTED") {
