@@ -1285,6 +1285,18 @@ export function semSugestoesRecusadas(endereco: string, recusadas: string[]): { 
 
 const RESPOSTA_SIM = /^(sim|isso|certo|exato|correto|isso mesmo|e isso|pode ser|pode|ok|blz|beleza|s)\b/;
 
+/** Textos da equipe/atendente que o cliente confirmou logo depois ("Saída de Cantanhede" → "Ok"). */
+export function falasConfirmadas(falas: FalaDoPedido[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < falas.length; i++) {
+    if (falas[i].quem !== "equipe") continue;
+    const r = falas.slice(i + 1, i + 4).find((f) => f.quem === "cliente");
+    const antes = falas.slice(i + 1, i + 4).findIndex((f) => f.quem === "cliente");
+    if (r && falas.slice(i + 1, i + 1 + antes).every((f) => f.quem === "equipe") && RESPOSTA_SIM.test(normalizarTexto(r.texto))) out.push(falas[i].texto);
+  }
+  return out;
+}
+
 /**
  * Datas de uma pergunta da equipe que o cliente confirmou: "A ida será no sábado,
  * certo?" → "Isso" vale como se ele tivesse escrito "sábado". Conta do dia da pergunta.

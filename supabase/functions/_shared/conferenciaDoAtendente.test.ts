@@ -96,3 +96,10 @@ Deno.test("sentido escrito junto do dia e bairro desconhecido perguntam", () => 
   assertEquals(codigo(conferirPedidoDoAtendente({ ...ida, bairro: "Bairro Exemplo" }, [cli("uma passagem amanhã, Bairro Exemplo")], { ...ctx, bairroConhecido: false })), "BAIRRO_DESCONHECIDO");
   assertEquals(codigo(conferirPedidoDoAtendente({ ...ida, bairro: "Bairro Exemplo" }, [cli("uma passagem amanhã, Bairro Exemplo")], { ...ctx, bairroConhecido: true })), "ok");
 });
+
+Deno.test("dia e cidade ditos pelo atendente e confirmados pelo cliente provam", () => {
+  const volta = { data: "2026-12-12", direcao: "volta" as const, ponto: "cantanhede", quantidade: 1 };
+  const conversa = [cli("quero ir pra São Luís"), { quem: "bot", texto: "Então sábado, saída de Cantanhede", em: em(13) }, cli("ok")];
+  assertEquals(codigo(conferirPedidoDoAtendente(volta, conversa, ctx)), "ok");
+  assertEquals(codigo(conferirPedidoDoAtendente({ ...volta, ponto: "pirapemas" }, conversa, ctx)), "CIDADE_DA_VOLTA");
+});

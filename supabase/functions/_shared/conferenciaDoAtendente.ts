@@ -12,6 +12,7 @@ import {
   datasConfirmadas,
   datasEscritas,
   datasSemPedido,
+  falasConfirmadas,
   diasSoPerguntados,
   embarqueNoInteriorEscrito,
   type FalaDoPedido,
@@ -102,7 +103,8 @@ export function conferirPedidoDoAtendente(
   if (ctx.conferido) return { ok: true };
 
   const textos = legiveis.map((m) => m.texto);
-  const confirmadas = datasConfirmadas(conversa);
+  // o dia que o atendente disse ("Então pra sábado") e o cliente confirmou ("ok") também prova
+  const confirmadas = datasConfirmadas(conversa, false);
   const datas = [...datasEscritas(semFalaDeEncomenda(legiveis)), ...confirmadas].filter((d) => d >= ctx.hoje);
   if (!datas.length) {
     const antes = [...datasEscritas(semFalaDeEncomenda(recentesDoCliente)), ...datasConfirmadas(recentes, false)].filter((d) => d >= ctx.hoje);
@@ -187,7 +189,8 @@ export function conferirPedidoDoAtendente(
     const dita = (origem?.sentido === "volta" ? pontoDaVoltaPelaOrigem(origem.de) : cidadeEscrita) ??
       cidadeNaRespostaDoEndereco(conversa) ?? cidadeDoEnderecoEscrito(textos)?.cidade ?? null;
     // o que a pausa de 6 h cortou (48 h) só conta se concordar com o ponto
-    const pista = dita ?? cidadeEscritaPeloCliente(recentesDoCliente.map((f) => f.texto));
+    // ...e a cidade que o atendente disse e o cliente confirmou logo depois ("Saída de Cantanhede" → "Ok")
+    const pista = dita ?? cidadeEscritaPeloCliente(recentesDoCliente.map((f) => f.texto)) ?? cidadeEscritaPeloCliente(falasConfirmadas(recentes));
     if (pista !== p.ponto && ctx.costumeDaVolta !== p.ponto) {
       return {
         ok: false,
