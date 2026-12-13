@@ -110,7 +110,12 @@ export function conferirPedidoDoAtendente(
 
   const textos = legiveis.map((m) => m.texto);
   // a prova citada pela IA tem de estar na conversa, como foi escrita, e dizer o que o pedido diz (issue #652)
-  const citado = (t: string) => recentes.find((f) => normalizarTexto(f.texto).includes(normalizarTexto(t)));
+  // a IA junta mensagens ("Rua X. Pirapemas"): cada pedaço do trecho tem de estar escrito na conversa
+  const citado = (t: string) => {
+    const achar = (x: string) => recentes.find((f) => normalizarTexto(f.texto).includes(normalizarTexto(x)));
+    const pedacos = t.split(/[.;,\n]+/).map((x) => x.trim()).filter((x) => x.length >= 3);
+    return pedacos.length && pedacos.every(achar) ? achar(pedacos[0]) : undefined;
+  };
   if (ctx.trechoDoDia?.trim()) {
     const onde = citado(ctx.trechoDoDia);
     const ditas = onde ? datasEscritas([{ texto: ctx.trechoDoDia, em: onde.em }]) : [];
