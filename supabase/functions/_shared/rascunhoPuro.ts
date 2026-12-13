@@ -120,6 +120,31 @@ export function inicioDoPedidoAtual(
   return corte;
 }
 
+/**
+ * Reserva lançada (por qualquer caminho, mesmo sem "Agendado ☑️") cuja viagem JÁ SAIU fecha o pedido de antes,
+ * como a marca (issue #640, caso 45a4e9c0: "pra São Luís, aqui de Pirapemas" era da Volta de ontem, já viajada).
+ * Vale com mensagem do cliente mais de 6 h depois da reserva. Só para as regras do código: a leitura da IA vê a
+ * conversa como sempre. Mensagem que cita um dia de hoje em diante fica (pode ser de um pedido ainda aberto).
+ * A IA leu um pedido SEM dia: pode ser o pedido antigo ainda aberto (sem reserva), e as regras que o conferem
+ * precisam do texto dele: nada sai.
+ */
+export function semPedidoJaAtendido<F extends { quem: string; em: string }>(
+  falas: F[],
+  reservas: { criadaEm: string; data: string; direcao: string }[],
+  ctx: { hoje: string; horaAgora: string | null; diasDe: (f: F) => string[]; pedidosLidos: { data?: string | null }[] },
+): F[] {
+  if (ctx.pedidosLidos.some((p) => !p.data)) return falas;
+  let corte = Number.NEGATIVE_INFINITY;
+  for (const r of reservas) {
+    const saiu = r.data < ctx.hoje || (r.data === ctx.hoje && (r.direcao === "ida" || r.direcao === "volta") && viagemDeHojeJaSaiu(r.direcao, ctx.horaAgora));
+    const criada = Date.parse(r.criadaEm);
+    if (!saiu || !(criada > corte)) continue;
+    if (falas.some((f) => f.quem === "cliente" && Date.parse(f.em) - criada > SEPARA_PEDIDOS_MS)) corte = criada;
+  }
+  if (corte === Number.NEGATIVE_INFINITY) return falas;
+  return falas.filter((f) => Date.parse(f.em) >= corte || ctx.diasDe(f).some((d) => d >= ctx.hoje));
+}
+
 /** Um pedido como o modelo devolve (ferramenta registrar_pedidos). */
 export type PedidoExtraido = {
   tipo?: string;

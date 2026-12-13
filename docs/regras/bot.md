@@ -319,6 +319,10 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   `embarqueNoInteriorEscrito`) é sentido escrito (Volta); a mensagem que o bot não leu não trava o dia que veio dessa
   regra (a equipe viu e marcou; aviso "Conferir dia"); "para hoje" sem sentido, com o Agendado, quando só uma viagem
   de hoje ainda sai, é essa; a correção do cliente ("marca só uma") vence a quantidade dita antes.
+- **Sete casos** (issue #640): reserva lançada (por qualquer caminho) cuja viagem já saiu fecha o pedido de antes, só nas regras
+  do código (`semPedidoJaAtendido`); a Volta não desce na cidade onde embarca e a Ida não embarca no destino (sobra da leitura
+  some, `completarLugares`). Qualquer lugar da memória de São Luís, mesmo fraco, continua fazendo a pergunta "Ida ou
+  Volta?" ao cliente: ruas repetem nas três cidades e um erro de sentido faz perder a viagem (o sentido nunca vira calado).
 - **Prova do atendente de IA** (etapa 2 do bot autônomo — issue #501, `provaDoAtendente.ts`, `provaPura.ts`,
   `database/133`): `avaliar-bot` com `{"atendente": true, "rodada": "atendente-…"}` refaz cada caso de `bot_casos` com o
   ATENDENTE (modo `ia`) no lugar da equipe. As mensagens do cliente até a marca entram em turnos (seguidas, sem a equipe
