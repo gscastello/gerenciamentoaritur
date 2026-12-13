@@ -126,6 +126,7 @@ import {
 } from "./pedidoDoCliente.ts";
 import { normalizarTexto, semLogradouros } from "./grafia.ts";
 import { embarqueNoCaminhoDe } from "./embarqueNoCaminho.ts";
+import { conferenciasEmSombraDoLeitor } from "./conferenciaSombraRun.ts";
 import { semCusto, SemLeituraGuardada } from "./semCusto.ts";
 import { BAIRROS_DO_TEXTO } from "./bairrosDoTexto.ts";
 import { completarLugares, enderecoQueFaltou } from "./lugaresDoPedido.ts";
@@ -1153,6 +1154,16 @@ async function lerEGravar(
       if (v.aConfirmar.length) aConfirmar.set(salvo.id, [...v.aConfirmar]);
     }
   }
+  // SOMBRA (issue #638): sentido, lugar conhecido e reserva irmã só viram evento; sobre uma cópia, não mudam nada
+  await conferenciasEmSombraDoLeitor({
+    conversa: entrada.chatwootConversationId,
+    pedidos: pedidos.map((p) => ({ ...p })),
+    telefone,
+    nomeDoCliente: cliente?.name ?? null,
+    bairros: ctx.bairrosTabela,
+    locaisDeOutros: ctx.locaisDeOutros,
+    antesDe: simular?.reservasAntesDe,
+  });
   // dia que o cliente pediu e a leitura não trouxe nem já está reservado: pedido de fora (issue #335)
   const soPerguntados = diasSoPerguntados(mensagensDoCliente, pedidos.map((p) => p.data));
   const diasSemPedido = datasSemPedido(

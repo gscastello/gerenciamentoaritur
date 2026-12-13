@@ -17,9 +17,18 @@ export type Equivalencia = {
   cidade?: string;
   /** O que o banco diz: o taxista busca em casa neste lugar? */
   buscaEmCasa: boolean;
+  /** Dono, 09/12: o bairro serve ao ponto E à busca em casa (Tirirical, São Cristóvão): dito só ele, pergunta. */
+  ambiguo?: boolean;
 };
 
-export type LugarConhecido = { nome: string; tipo: Equivalencia["tipo"]; ponto: string | null; cidade: string | null; buscaEmCasa: boolean };
+export type LugarConhecido = {
+  nome: string;
+  tipo: Equivalencia["tipo"];
+  ponto: string | null;
+  cidade: string | null;
+  buscaEmCasa: boolean;
+  ambiguo: boolean;
+};
 
 const pad = (t: string) => ` ${normalizarTexto(t)} `;
 
@@ -42,18 +51,21 @@ export function lugaresConhecidos(texto: string, equivalencias: Equivalencia[]):
       ponto: eq.ponto ?? null,
       cidade: eq.cidade ?? null,
       buscaEmCasa: eq.buscaEmCasa,
+      ambiguo: eq.ambiguo === true,
     }));
 }
 
 export type ItemDeLugar = { textoDoEmbarque: string; ponto: string | null; buscaEmCasa: boolean };
 export type ConferenciaDeLugar =
   | { ok: true }
-  | { ok: false; motivo: "busca_em_casa_de_lugar_conhecido" | "ponto_diferente_do_banco"; lugar: string; pontoSugerido: string | null };
+  | { ok: false; motivo: "busca_em_casa_de_lugar_conhecido" | "ponto_diferente_do_banco" | "perguntar_ponto_ou_busca"; lugar: string; pontoSugerido: string | null };
 
 /** Reprova item que trata lugar conhecido como endereço solto ou com outro ponto; não corrige. */
 export function conferirLugar(item: ItemDeLugar, equivalencias: Equivalencia[]): ConferenciaDeLugar {
   for (const l of lugaresConhecidos(item.textoDoEmbarque, equivalencias)) {
     if (l.tipo === "bairro_cidade") continue; // só informa cidade; não impõe ponto
+    // bairro que é ponto e também é atendido em casa: só o cliente sabe qual (nunca decide)
+    if (l.ambiguo) return { ok: false, motivo: "perguntar_ponto_ou_busca", lugar: l.nome, pontoSugerido: l.ponto };
     if (l.ponto && item.buscaEmCasa && !l.buscaEmCasa) {
       return { ok: false, motivo: "busca_em_casa_de_lugar_conhecido", lugar: l.nome, pontoSugerido: l.ponto };
     }

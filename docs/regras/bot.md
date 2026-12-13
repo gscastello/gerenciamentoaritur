@@ -159,6 +159,10 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   janela do lugar do cliente e diz pelo horário se já estamos em rota. Nunca diz onde a van está; se o cliente insistir,
   envia o contato do motorista (`settings.driver_contact`, aba Sistema → Bot). Na segunda, só a ida sai mais cedo.
   Paradas e plataforma viram lições `operacao`.
+- **Retorno x busca em casa** (dono, 09/12 — issue #638, `database/149`, `equivalenciasDeLugar.ts`): Tirirical e São Cristóvão são ligados ao ponto
+  Retorno, mas a busca em casa também os atende: dito só o bairro, é **ambíguo** e o bot pergunta ("Retorno ou busca em casa?"), nunca decide.
+  Sem dúvida é o Retorno: "terminal das vans", "ponto das vans", "em frente ao aeroporto", "retorno do Tirirical", "retorno do São Cristóvão", "Retorno".
+  Os termos são dado editável (`equivalencias_de_lugar`); sem a tabela vale o mesmo mapa embutido. As conferências em sombra (`bot_conferencia_reprovaria`) só logam.
 - **Cidade da Volta e lugares das cidades** (issues #272 e #274): ruas e referências se repetem em Pirapemas e
   Cantanhede, então a cidade de embarque da Volta só vale se o cliente disse (ou é o endereço de costume); nunca sai do
   nome da rua. A base `cidade_lugares` (ruas, pontos de referência, "casa de fulano", povoados; OpenStreetMap + toda
