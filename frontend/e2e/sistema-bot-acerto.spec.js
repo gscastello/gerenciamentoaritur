@@ -65,8 +65,16 @@ test("Sistema > Bot: mostra o acerto do bot e as correções por reserva", async
   await expect(page.getByText("dia/sentido: 12/11 Ida → 11/11 Volta")).toBeVisible();
   await expect(page.getByText("embarque: Buscar em Casa → Pirapemas")).toBeVisible();
 
-  await page.getByRole("button", { name: "7 dias" }).click();
+  await page
+    .getByRole("group", { name: "Período do acerto" })
+    .getByRole("button", { name: "7 dias" })
+    .click();
   await expect.poll(() => periodos.includes(7)).toBe(true);
+
+  // custo da IA (issue #566): hoje, o período e cada parte do bot
+  await expect(page.getByText("Custo da IA")).toBeVisible();
+  await expect(page.getByText("US$ 5,95")).toBeVisible();
+  await expect(page.getByText("Revisor de reservas")).toBeVisible();
 });
 
 test("Sistema > Bot: sem reservas do bot no período", async ({ page }) => {
