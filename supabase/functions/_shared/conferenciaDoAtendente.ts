@@ -6,9 +6,12 @@
 // quantidade sem número escrito, cidade da Volta não dita, mensagem ilegível (inclusive áudio sem transcrição), viagem
 // de hoje que já saiu. Reprovou = o atendente PERGUNTA ao cliente; nunca grava, nunca troca calado. Sem regra de frase nova.
 import {
+  cidadeDoEnderecoEscrito,
+  cidadeNaRespostaDoEndereco,
   conferenciaFinal,
   datasConfirmadas,
   datasEscritas,
+  embarqueNoInteriorEscrito,
   type FalaDoPedido,
   origemDoPedido,
   passagensComCrianca,
@@ -16,7 +19,7 @@ import {
   quantidadeEscrita,
   semFalaDeEncomenda,
 } from "./pedidoDoCliente.ts";
-import { CIDADES_DA_VOLTA, cidadeEscritaPeloCliente, ehMensagemIlegivel, SEPARA_PEDIDOS_MS, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
+import { bairroTemProva, CIDADES_DA_VOLTA, cidadeEscritaPeloCliente, ehMensagemIlegivel, SEPARA_PEDIDOS_MS, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
 
 /** Texto aprovado pelo dono em 08/12 (spec do atendente, §3). */
 export const PERGUNTA_ILEGIVEL = "Não consegui ler sua última mensagem. Se você corrigiu algum dado, pode mandar de novo?";
@@ -28,6 +31,8 @@ export type PedidoAConferir = {
   ponto: string;
   quantidade: number;
   desembarque?: string | null;
+  /** busca em casa: o bairro lido */
+  bairro?: string | null;
 };
 export type Conferido = { ok: true } | { ok: false; codigo: string; erro: string };
 
@@ -58,7 +63,16 @@ export function trechoDoPedidoAtual<F extends { em: string }>(conversa: F[]): F[
 export function conferirPedidoDoAtendente(
   p: PedidoAConferir,
   conversa: FalaDoPedido[],
-  ctx: { hoje: string; horaAgora?: string | null; costumeDaVolta?: string | null; cidadeConfirmada?: boolean; conferido?: boolean },
+  ctx: {
+    hoje: string;
+    horaAgora?: string | null;
+    costumeDaVolta?: string | null;
+    /** busca em casa: o bairro de costume do cliente */
+    costumeDoBairro?: string | null;
+    cidadeConfirmada?: boolean;
+    sentidoConfirmado?: boolean;
+    conferido?: boolean;
+  },
 ): Conferido {
   // a pergunta do atendente vale como a da equipe ("A ida é sábado, certo?" → "Isso")
   conversa = trechoDoPedidoAtual(conversa.map((f) => (f.quem === "cliente" ? f : { ...f, quem: "equipe" })));
@@ -93,6 +107,22 @@ export function conferirPedidoDoAtendente(
       erro: `Não bate com o que o cliente escreveu: ${naoBate.join("; ")}. Pergunte a ele, em uma frase, qual é o certo. Com a resposta, chame de novo com o dado certo (ou com conferido_com_cliente=true se ele confirmar o que está no pedido).`,
     };
   }
+  // o cliente escreveu o endereço de onde sai no interior: é Volta (ordem das paradas, AGENTS §8)
+  if (p.direcao === "ida" && !ctx.sentidoConfirmado && embarqueNoInteriorEscrito(textos)) {
+    return {
+      ok: false,
+      codigo: "SENTIDO_NAO_COMBINA",
+      erro: "O cliente escreveu que sai de Pirapemas/Cantanhede (embarque no interior = Volta) e o pedido está na Ida. Pergunte de onde ele sai e para onde vai; chame de novo com o sentido certo (ou sentido_confirmado=true se ele confirmar a Ida).",
+    };
+  }
+  // bairro da busca em casa sem prova na conversa nem no costume: pergunta (issue #419)
+  if (p.bairro && !bairroTemProva(p.bairro, { textos: conversa.map((f) => f.texto), costume: ctx.costumeDoBairro })) {
+    return {
+      ok: false,
+      codigo: "BAIRRO_SEM_PROVA",
+      erro: `Ninguém escreveu o bairro "${p.bairro}" na conversa. Pergunte ao cliente o bairro onde buscar e chame de novo com o que ele disser.`,
+    };
+  }
   // cada número que o cliente escreveu com "passagem/pessoa/vaga" (mensagem a mensagem: a correção conta)
   const escritas = new Set(textos.map((t) => quantidadeEscrita([t])).filter((q): q is number => q != null));
   const comCrianca = passagensComCrianca(textos);
@@ -107,7 +137,8 @@ export function conferirPedidoDoAtendente(
     };
   }
   if (p.direcao === "volta" && ehCidadeDaVolta(p.ponto) && !ctx.cidadeConfirmada) {
-    const dita = origem?.sentido === "volta" ? pontoDaVoltaPelaOrigem(origem.de) : cidadeEscrita;
+    const dita = (origem?.sentido === "volta" ? pontoDaVoltaPelaOrigem(origem.de) : cidadeEscrita) ??
+      cidadeNaRespostaDoEndereco(conversa) ?? cidadeDoEnderecoEscrito(textos)?.cidade ?? null;
     if (!dita && ctx.costumeDaVolta !== p.ponto) {
       return {
         ok: false,

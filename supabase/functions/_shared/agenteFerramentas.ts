@@ -861,6 +861,7 @@ async function conferirComAConversa(ctx: ContextoDoAgente, p: PedidoAConferir, a
     horaAgora: horaCivil(ctx.prova?.agora ?? new Date()),
     costumeDaVolta: costume,
     cidadeConfirmada: args.cidade_confirmada === true,
+    sentidoConfirmado: args.sentido_confirmado === true,
     conferido: soLegivel || args.conferido_com_cliente === true,
   });
   return r.ok ? null : { ok: false, codigo: r.codigo, erro: r.erro };
@@ -883,7 +884,14 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
 
   const naConversa = await conferirComAConversa(
     ctx,
-    { data: pedido.data, direcao: pedido.direcao, ponto: String(ponto.code), quantidade: pedido.quantidade, desembarque: pedido.desembarque || null },
+    {
+      data: pedido.data,
+      direcao: pedido.direcao,
+      ponto: String(ponto.code),
+      quantidade: pedido.quantidade,
+      desembarque: pedido.desembarque || null,
+      bairro: pedido.bairro,
+    },
     args,
   );
   if (naConversa) return naConversa;

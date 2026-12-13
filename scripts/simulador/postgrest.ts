@@ -118,7 +118,10 @@ export function filtrarLinhas(linhas: Linha[], params: URLSearchParams): Linha[]
   }
   const offset = Number(params.get("offset")) || 0;
   const limite = Number(params.get("limit"));
-  return r.slice(offset, limite > 0 ? offset + limite : undefined);
+  r = r.slice(offset, limite > 0 ? offset + limite : undefined);
+  // embutido com apelido (`trip:trips(...)`): o espelho guarda pelo nome da tabela
+  const apelidos = [...(params.get("select") ?? "").matchAll(/(\w+):(\w+)(?:!\w+)?\(/g)].map(([, a, t]) => [a, t]);
+  return apelidos.length ? r.map((l) => ({ ...l, ...Object.fromEntries(apelidos.filter(([a, t]) => l[a] === undefined && t in l).map(([a, t]) => [a, l[t]])) })) : r;
 }
 
 /** Chave estável da RPC no espelho: nome + argumentos em ordem. */
