@@ -15,6 +15,7 @@ import {
   falasConfirmadas,
   diasSoPerguntados,
   embarqueNoInteriorEscrito,
+  origemEscrita,
   type FalaDoPedido,
   origemDoPedido,
   passagensComCrianca,
@@ -23,6 +24,7 @@ import {
   semFalaDeEncomenda,
   sentidoDoDiaEscrito,
 } from "./pedidoDoCliente.ts";
+import { normalizarTexto } from "./grafia.ts";
 import { bairroTemProva, CIDADES_DA_VOLTA, JANELA_HORAS, outroPodeSerBusca, cidadeEscritaPeloCliente, ehMensagemIlegivel, SEPARA_PEDIDOS_MS, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
 
 /** Texto aprovado pelo dono em 08/12 (spec do atendente, §3). */
@@ -80,6 +82,10 @@ export function conferirPedidoDoAtendente(
     conferido?: boolean;
     /** busca em casa: o bairro lido está na tabela de São Luís ou na memória de apelidos (undefined = não conferido) */
     bairroConhecido?: boolean;
+    /** o trecho que a IA citou como prova do dia desta viagem (issue #652) */
+    trechoDoDia?: string | null;
+    /** o trecho que a IA citou como o lugar de onde o cliente sai (issue #652) */
+    trechoDeOndeSai?: string | null;
     /** os locais de "Outros" cadastrados (BR, aeroporto…) */
     locaisDeOutros?: string[];
   },
@@ -103,6 +109,32 @@ export function conferirPedidoDoAtendente(
   if (ctx.conferido) return { ok: true };
 
   const textos = legiveis.map((m) => m.texto);
+  // a prova citada pela IA tem de estar na conversa, como foi escrita, e dizer o que o pedido diz (issue #652)
+  // a IA junta mensagens ("Rua X. Pirapemas"): cada pedaço do trecho tem de estar escrito na conversa
+  const citado = (t: string) => {
+    const achar = (x: string) => recentes.find((f) => normalizarTexto(f.texto).includes(normalizarTexto(x)));
+    const pedacos = t.split(/[.;,\n]+/).map((x) => x.trim()).filter((x) => x.length >= 3);
+    return pedacos.length && pedacos.every(achar) ? achar(pedacos[0]) : undefined;
+  };
+  if (ctx.trechoDoDia?.trim()) {
+    const onde = citado(ctx.trechoDoDia);
+    const ditas = onde ? datasEscritas([{ texto: ctx.trechoDoDia, em: onde.em }]) : [];
+    if (!onde || (ditas.length && !ditas.includes(p.data))) {
+      return { ok: false, codigo: "DIA_SEM_PROVA", erro: `O trecho citado como prova do dia ${onde ? `diz ${ditas.join(" ou ")}, não ${p.data}` : "não está na conversa"}. Confira o dia desta viagem com o cliente.` };
+    }
+  }
+  if (ctx.trechoDeOndeSai?.trim()) {
+    const onde = citado(ctx.trechoDeOndeSai);
+    // "de Cantanhede pra São Luís" (origem e destino) ou "Rua X, Pirapemas" (endereço no interior) dizem o sentido
+    const sentido = origemEscrita(ctx.trechoDeOndeSai)?.sentido ?? (embarqueNoInteriorEscrito([ctx.trechoDeOndeSai]) || cidadeDoEnderecoEscrito([ctx.trechoDeOndeSai]) ? "volta" : null);
+    if (!onde || (sentido && sentido !== p.direcao && !ctx.sentidoConfirmado)) {
+      return {
+        ok: false,
+        codigo: "SENTIDO_NAO_COMBINA",
+        erro: onde ? `De onde ele sai ("${ctx.trechoDeOndeSai}") é ${sentido === "volta" ? "Volta" : "Ida"} e o pedido está na ${p.direcao === "volta" ? "Volta" : "Ida"}. Confira com ele.` : "O trecho de onde ele sai não está na conversa. Pergunte de onde ele sai.",
+      };
+    }
+  }
   // o dia que o atendente disse ("Então pra sábado") e o cliente confirmou ("ok") também prova
   const confirmadas = datasConfirmadas(conversa, false);
   const datas = [...datasEscritas(semFalaDeEncomenda(legiveis)), ...confirmadas].filter((d) => d >= ctx.hoje);

@@ -355,7 +355,7 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   a equipe assume. Toda mudança dessas passa pela prova antes de valer no `ia`.
   **O que é preciso para reservar** (dono, 23/11 — issue #504: "não deixar nenhum agendamento para trás"): só o
   ESSENCIAL trava a reserva do atendente — dia, sentido, onde embarca (na Volta, a cidade e a rua/referência; na busca
-  em casa, o endereço ou o bairro), quantidade (não dita = 1, escrita no resumo) e o telefone da conversa. Nome, onde
+  em casa, o endereço ou o bairro), quantidade (não dita = 1, escrita no resumo; **em medição, issue #652**: o atendente pergunta no próprio resumo, "São quantas passagens?", e nunca põe 1 calado — só vale depois de medido e aprovado pelo dono) e o telefone da conversa. Nome, onde
   desce (cidade e lugar) e pagamento são COMPLEMENTARES: sem eles a reserva sai (preço do ponto, como a equipe cobra;
   `extra_data.complementar`) e o atendente pede o que falta numa pergunta, na mensagem que conta que reservou. Nome = o
   que o cliente escreveu, mesmo só o primeiro; nunca o do perfil do WhatsApp. Base: nos 14 dias até 23/11, 57% das
