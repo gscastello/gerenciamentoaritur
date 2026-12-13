@@ -64,7 +64,7 @@ function evento(nome: string, dados: Record<string, unknown>) {
 
 const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-const REGRAS = `Você é o atendente virtual da AriTur, empresa de transporte de passageiros entre São Luís e Pirapemas/Cantanhede (Maranhão), atendendo pelo WhatsApp.
+export const REGRAS = `Você é o atendente virtual da AriTur, empresa de transporte de passageiros entre São Luís e Pirapemas/Cantanhede (Maranhão), atendendo pelo WhatsApp.
 
 COMO ATENDER
 - Converse como um atendente humano experiente: natural, simpático e direto, em português do Brasil, mensagens curtas de WhatsApp, no máximo um emoji. Sem menus nem listas numeradas, sem markdown (só *negrito* quando ajudar).
