@@ -20,6 +20,7 @@ import {
   pontoDaVoltaPelaOrigem,
   quantidadeEscrita,
   semFalaDeEncomenda,
+  sentidoDoDiaEscrito,
 } from "./pedidoDoCliente.ts";
 import { bairroTemProva, CIDADES_DA_VOLTA, JANELA_HORAS, outroPodeSerBusca, cidadeEscritaPeloCliente, ehMensagemIlegivel, SEPARA_PEDIDOS_MS, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
 
@@ -76,6 +77,8 @@ export function conferirPedidoDoAtendente(
     cidadeConfirmada?: boolean;
     sentidoConfirmado?: boolean;
     conferido?: boolean;
+    /** busca em casa: o bairro lido está na tabela de São Luís ou na memória de apelidos (undefined = não conferido) */
+    bairroConhecido?: boolean;
     /** os locais de "Outros" cadastrados (BR, aeroporto…) */
     locaisDeOutros?: string[];
   },
@@ -125,6 +128,15 @@ export function conferirPedidoDoAtendente(
       erro: `Não bate com o que o cliente escreveu: ${naoBate.join("; ")}. Pergunte a ele, em uma frase, qual é o certo. Com a resposta, chame de novo com o dado certo (ou com conferido_com_cliente=true se ele confirmar o que está no pedido).`,
     };
   }
+  // "dia 14 de Pedrinhas… de Pirapemas outra dia 15": o sentido escrito junto do dia tem de ser o do pedido
+  const doDia = sentidoDoDiaEscrito(legiveis, p.data);
+  if (doDia && doDia !== p.direcao && !ctx.sentidoConfirmado) {
+    return {
+      ok: false,
+      codigo: "NAO_BATE_COM_O_CLIENTE",
+      erro: `No dia ${p.data} o cliente escreveu ${doDia === "volta" ? "a Volta" : "a Ida"} e o pedido está na ${p.direcao === "volta" ? "Volta" : "Ida"}. Pergunte qual viagem é em cada dia.`,
+    };
+  }
   // o cliente escreveu o endereço de onde sai no interior: é Volta (ordem das paradas, AGENTS §8)
   // ...ou o próprio endereço de embarque lido cita Pirapemas/Cantanhede: na dúvida pergunta (nunca decide pela rua)
   if (p.direcao === "ida" && !ctx.sentidoConfirmado && (embarqueNoInteriorEscrito(textos) || cidadeEscritaPeloCliente([p.endereco]))) {
@@ -140,6 +152,14 @@ export function conferirPedidoDoAtendente(
       ok: false,
       codigo: "PONTO_A_CONFERIR",
       erro: `"${p.endereco}" parece um lugar dentro de São Luís, não um local de Outros (BR, posto, aeroporto). Pergunte o bairro para buscar em casa ou confirme o local.`,
+    };
+  }
+  // bairro que São Luís não conhece ("Rodagem", "Piçarreira" são do interior): pergunta antes de buscar na Ida
+  if (p.ponto === "busca" && p.bairro && ctx.bairroConhecido === false) {
+    return {
+      ok: false,
+      codigo: "BAIRRO_DESCONHECIDO",
+      erro: `"${p.bairro}" não é um bairro de São Luís que conhecemos. Confirme com o cliente o bairro onde buscar (e se ele sai mesmo de São Luís, na Ida).`,
     };
   }
   // bairro da busca em casa sem prova na conversa nem no costume: pergunta (issue #419)

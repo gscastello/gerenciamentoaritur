@@ -21,6 +21,7 @@ import {
   andamentoPeloHorario,
   areaDoDesembarque,
   bairroDaTabela,
+  bairroPorApelido,
   bairroParecido,
   calcularTotal,
   costumeParaFerramenta,
@@ -859,7 +860,17 @@ async function conferirComAConversa(ctx: ContextoDoAgente, p: PedidoAConferir, a
   const locais = !soLegivel && p.ponto === "outro"
     ? (((await supabaseAdmin.from("boarding_spot_prices").select("local")).data ?? []) as Linha[]).map((l) => String(l.local))
     : undefined;
+  let bairroConhecido: boolean | undefined;
+  if (!soLegivel && p.ponto === "busca" && p.bairro) {
+    const [{ data: tabela }, { data: apelidos }] = await Promise.all([
+      supabaseAdmin.from("neighborhood_pricing").select("neighborhood"),
+      supabaseAdmin.from("bairro_aliases").select("apelido, bairro, confirmado"),
+    ]);
+    const bairros = (tabela ?? []) as { neighborhood: string }[];
+    bairroConhecido = !!(bairroDaTabela(p.bairro, bairros) || bairroPorApelido(p.bairro, (apelidos ?? []) as Linha[]) || bairroParecido(p.bairro, bairros));
+  }
   const r = conferirPedidoDoAtendente(p, ctx.conversa, {
+    bairroConhecido,
     hoje: ctx.hoje,
     horaAgora: horaCivil(ctx.prova?.agora ?? new Date()),
     costumeDaVolta: costume,

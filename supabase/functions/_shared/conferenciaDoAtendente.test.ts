@@ -89,3 +89,10 @@ Deno.test("dia escrito sem reserva fica aberto para a pergunta", () => {
   assertEquals(diasAindaSemReserva(conversa, ["2026-12-11"], "2026-12-10"), ["2026-12-13"]);
   assertEquals(diasAindaSemReserva(conversa, ["2026-12-11", "2026-12-13"], "2026-12-10"), []);
 });
+
+Deno.test("sentido escrito junto do dia e bairro desconhecido perguntam", () => {
+  const conversa = [cli("ida dia 11 de São Luís"), cli("e de Pirapemas pra São Luís dia 13")];
+  assertEquals(codigo(conferirPedidoDoAtendente({ ...ida, data: "2026-12-13" }, conversa, ctx)), "NAO_BATE_COM_O_CLIENTE");
+  assertEquals(codigo(conferirPedidoDoAtendente({ ...ida, bairro: "Bairro Exemplo" }, [cli("uma passagem amanhã, Bairro Exemplo")], { ...ctx, bairroConhecido: false })), "BAIRRO_DESCONHECIDO");
+  assertEquals(codigo(conferirPedidoDoAtendente({ ...ida, bairro: "Bairro Exemplo" }, [cli("uma passagem amanhã, Bairro Exemplo")], { ...ctx, bairroConhecido: true })), "ok");
+});
