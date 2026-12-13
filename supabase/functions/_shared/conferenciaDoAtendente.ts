@@ -1,0 +1,120 @@
+// supabase/functions/_shared/conferenciaDoAtendente.ts
+//
+// CONFERÊNCIA DO ATENDENTE antes de gravar (issue #649) — PURO, sem rede. Sem a marca "Agendado ☑️", ninguém da
+// equipe conferiu o pedido: a IA leu, e aqui o código só CONFERE o que ela leu contra o que o cliente escreveu
+// (as mesmas conferências do Agendado, `conferenciaFinal`) e contra o que a marca escondia: dia sem prova,
+// quantidade sem número escrito, cidade da Volta não dita, mensagem ilegível (inclusive áudio sem transcrição), viagem
+// de hoje que já saiu. Reprovou = o atendente PERGUNTA ao cliente; nunca grava, nunca troca calado. Sem regra de frase nova.
+import {
+  conferenciaFinal,
+  datasConfirmadas,
+  datasEscritas,
+  type FalaDoPedido,
+  origemDoPedido,
+  passagensComCrianca,
+  pontoDaVoltaPelaOrigem,
+  quantidadeEscrita,
+  semFalaDeEncomenda,
+} from "./pedidoDoCliente.ts";
+import { CIDADES_DA_VOLTA, cidadeEscritaPeloCliente, ehMensagemIlegivel, SEPARA_PEDIDOS_MS, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
+
+/** Texto aprovado pelo dono em 08/12 (spec do atendente, §3). */
+export const PERGUNTA_ILEGIVEL = "Não consegui ler sua última mensagem. Se você corrigiu algum dado, pode mandar de novo?";
+
+export type PedidoAConferir = {
+  data: string;
+  direcao: "ida" | "volta";
+  /** código do ponto de embarque */
+  ponto: string;
+  quantidade: number;
+  desembarque?: string | null;
+};
+export type Conferido = { ok: true } | { ok: false; codigo: string; erro: string };
+
+const ilegivel = (t: string) => ehMensagemIlegivel(t) || t.includes("�");
+const ehCidadeDaVolta = (c: string | null | undefined) => (CIDADES_DA_VOLTA as readonly string[]).includes(String(c));
+
+/** A cidade de embarque da Volta das reservas anteriores do cliente: uma só = o costume; nenhuma ou as duas = null. */
+export function cidadeDeCostumeDaVolta(anteriores: { direction?: string | null; route_point_code?: string | null }[]): string | null {
+  const cidades = new Set(anteriores.filter((r) => r.direction === "volta" && ehCidadeDaVolta(r.route_point_code)).map((r) => String(r.route_point_code)));
+  return cidades.size === 1 ? [...cidades][0] : null;
+}
+
+/**
+ * Sem a marca, o pedido atual é o trecho depois da última pausa longa da conversa (6 h, como a marca separa pedidos):
+ * o "quero duas" de um pedido antigo não confere o de hoje (issue #649).
+ */
+export function trechoDoPedidoAtual<F extends { em: string }>(conversa: F[]): F[] {
+  for (let i = conversa.length - 1; i > 0; i--) {
+    if (Date.parse(conversa[i].em) - Date.parse(conversa[i - 1].em) > SEPARA_PEDIDOS_MS) return conversa.slice(i);
+  }
+  return conversa;
+}
+
+/**
+ * `conversa`: as falas do pedido (cliente e atendente/equipe), mais antigas primeiro. `ctx.conferido`: o cliente
+ * respondeu à pergunta que esta conferência mandou fazer e confirmou o que está no pedido.
+ */
+export function conferirPedidoDoAtendente(
+  p: PedidoAConferir,
+  conversa: FalaDoPedido[],
+  ctx: { hoje: string; horaAgora?: string | null; costumeDaVolta?: string | null; cidadeConfirmada?: boolean; conferido?: boolean },
+): Conferido {
+  // a pergunta do atendente vale como a da equipe ("A ida é sábado, certo?" → "Isso")
+  conversa = trechoDoPedidoAtual(conversa.map((f) => (f.quem === "cliente" ? f : { ...f, quem: "equipe" })));
+  const doCliente = conversa.filter((f) => f.quem === "cliente");
+  const ultima = doCliente.at(-1);
+  if (ultima && ilegivel(ultima.texto)) {
+    return { ok: false, codigo: "MENSAGEM_ILEGIVEL", erro: `Não grave ainda. Mande ao cliente exatamente: "${PERGUNTA_ILEGIVEL}"` };
+  }
+  const legiveis = doCliente.filter((f) => !ilegivel(f.texto)).map((f) => ({ texto: f.texto, em: f.em }));
+  if (p.data === ctx.hoje && viagemDeHojeJaSaiu(p.direcao, ctx.horaAgora)) {
+    return { ok: false, codigo: "VIAGEM_JA_SAIU", erro: "A viagem de hoje nesse sentido já saiu. Não grave: pergunte para qual dia ele quer." };
+  }
+  if (ctx.conferido) return { ok: true };
+
+  const textos = legiveis.map((m) => m.texto);
+  const confirmadas = datasConfirmadas(conversa);
+  const datas = [...datasEscritas(semFalaDeEncomenda(legiveis)), ...confirmadas].filter((d) => d >= ctx.hoje);
+  if (!datas.length) {
+    return { ok: false, codigo: "DIA_SEM_PROVA", erro: "O cliente não escreveu o dia da viagem. Pergunte o dia (com o dia da semana) antes de gravar." };
+  }
+  const origem = origemDoPedido(conversa);
+  const cidadeEscrita = cidadeEscritaPeloCliente(textos);
+  const naoBate = conferenciaFinal(
+    { trip_date: p.data, direction: p.direcao, quantity: p.quantidade, route_point_code: p.ponto, dropoff_location: p.desembarque ?? null },
+    legiveis,
+    { hoje: ctx.hoje, pedidosLidos: 1, cidadeEscrita, datasConfirmadas: confirmadas, origem },
+  );
+  if (naoBate.length) {
+    return {
+      ok: false,
+      codigo: "NAO_BATE_COM_O_CLIENTE",
+      erro: `Não bate com o que o cliente escreveu: ${naoBate.join("; ")}. Pergunte a ele, em uma frase, qual é o certo. Com a resposta, chame de novo com o dado certo (ou com conferido_com_cliente=true se ele confirmar o que está no pedido).`,
+    };
+  }
+  // cada número que o cliente escreveu com "passagem/pessoa/vaga" (mensagem a mensagem: a correção conta)
+  const escritas = new Set(textos.map((t) => quantidadeEscrita([t])).filter((q): q is number => q != null));
+  const comCrianca = passagensComCrianca(textos);
+  if (comCrianca) escritas.add(comCrianca.total);
+  // um número só (ou a correção dele) já foi conferido pela conferenciaFinal; aqui, o que ela não decide
+  const decidida = quantidadeEscrita(textos) != null || comCrianca != null;
+  if (!decidida && (escritas.size ? !escritas.has(p.quantidade) : p.quantidade > 1)) {
+    return {
+      ok: false,
+      codigo: "QUANTIDADE_SEM_PROVA",
+      erro: `O pedido tem ${p.quantidade} passagem(ns) e ${escritas.size ? `o cliente escreveu ${[...escritas].join(" ou ")}` : "o cliente não escreveu quantas são"}. Pergunte quantas antes de gravar (ou chame de novo com conferido_com_cliente=true se ele confirmar ${p.quantidade}).`,
+    };
+  }
+  if (p.direcao === "volta" && ehCidadeDaVolta(p.ponto) && !ctx.cidadeConfirmada) {
+    const dita = origem?.sentido === "volta" ? pontoDaVoltaPelaOrigem(origem.de) : cidadeEscrita;
+    if (!dita && ctx.costumeDaVolta !== p.ponto) {
+      return {
+        ok: false,
+        codigo: "CIDADE_DA_VOLTA",
+        erro: "O cliente não disse se embarca em Pirapemas ou em Cantanhede, e o costume dele não confirma. Pergunte a cidade; com a resposta, chame de novo com cidade_confirmada=true.",
+      };
+    }
+  }
+  return { ok: true };
+}

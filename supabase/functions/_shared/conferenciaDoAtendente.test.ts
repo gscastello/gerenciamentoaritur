@@ -1,0 +1,67 @@
+import { assertEquals } from "jsr:@std/assert@1";
+import { cidadeDeCostumeDaVolta, conferirPedidoDoAtendente, PERGUNTA_ILEGIVEL, trechoDoPedidoAtual } from "./conferenciaDoAtendente.ts";
+
+// 10/12/2026 (quinta) às 10h de São Luís = 13h UTC; dados inventados
+const em = (h: number) => `2026-12-10T${String(h).padStart(2, "0")}:00:00Z`;
+const cli = (texto: string, h = 13) => ({ quem: "cliente", texto, em: em(h) });
+const ctx = { hoje: "2026-12-10", horaAgora: "10:00" };
+const ida = { data: "2026-12-11", direcao: "ida" as const, ponto: "busca", quantidade: 1 };
+const codigo = (r: ReturnType<typeof conferirPedidoDoAtendente>) => (r.ok ? "ok" : r.codigo);
+
+Deno.test("pedido com dia e quantidade escritos passa", () => {
+  assertEquals(codigo(conferirPedidoDoAtendente(ida, [cli("quero uma passagem pra amanhã")], ctx)), "ok");
+});
+
+Deno.test("última mensagem ilegível: não grava e usa o texto do dono", () => {
+  const r = conferirPedidoDoAtendente(ida, [cli("quero uma passagem amanhã"), cli("[mensagem editada] ��")], ctx);
+  assertEquals(codigo(r), "MENSAGEM_ILEGIVEL");
+  assertEquals(!r.ok && r.erro.includes(PERGUNTA_ILEGIVEL), true);
+});
+
+Deno.test("conversa só com áudio sem transcrição: pede por escrito", () => {
+  assertEquals(codigo(conferirPedidoDoAtendente(ida, [cli("[áudio sem transcrição — ouça no WhatsApp]")], ctx)), "MENSAGEM_ILEGIVEL");
+  assertEquals(
+    codigo(conferirPedidoDoAtendente(ida, [cli("[áudio sem transcrição — ouça no WhatsApp]"), { quem: "equipe", texto: "Bom dia", em: em(13) }], ctx)),
+    "MENSAGEM_ILEGIVEL",
+  );
+});
+
+Deno.test("dia sem prova e dia diferente do escrito viram pergunta", () => {
+  assertEquals(codigo(conferirPedidoDoAtendente(ida, [cli("quero uma passagem")], ctx)), "DIA_SEM_PROVA");
+  assertEquals(codigo(conferirPedidoDoAtendente({ ...ida, data: "2026-12-12" }, [cli("uma passagem pra amanhã")], ctx)), "NAO_BATE_COM_O_CLIENTE");
+});
+
+Deno.test("data confirmada pelo atendente vale como escrita", () => {
+  const conversa = [cli("quero uma passagem"), { quem: "bot", texto: "Seria amanhã, sexta?", em: em(13) }, cli("isso")];
+  assertEquals(codigo(conferirPedidoDoAtendente(ida, conversa, ctx)), "ok");
+});
+
+Deno.test("viagem de hoje que já saiu não grava", () => {
+  assertEquals(codigo(conferirPedidoDoAtendente({ ...ida, data: "2026-12-10" }, [cli("uma passagem hoje")], { ...ctx, horaAgora: "08:00" })), "VIAGEM_JA_SAIU");
+});
+
+Deno.test("quantidade: a mais sem número escrito pergunta; número escrito vale", () => {
+  assertEquals(codigo(conferirPedidoDoAtendente({ ...ida, quantidade: 2 }, [cli("passagem pra amanhã")], ctx)), "QUANTIDADE_SEM_PROVA");
+  assertEquals(codigo(conferirPedidoDoAtendente({ ...ida, quantidade: 2 }, [cli("duas passagens pra amanhã")], ctx)), "ok");
+  assertEquals(codigo(conferirPedidoDoAtendente({ ...ida, quantidade: 2 }, [cli("duas passagens pra amanhã")], { ...ctx, conferido: true })), "ok");
+});
+
+Deno.test("cidade da Volta: só dita ou pelo costume", () => {
+  const volta = { data: "2026-12-11", direcao: "volta" as const, ponto: "cantanhede", quantidade: 1 };
+  assertEquals(codigo(conferirPedidoDoAtendente(volta, [cli("uma passagem pra São Luís amanhã")], ctx)), "CIDADE_DA_VOLTA");
+  assertEquals(codigo(conferirPedidoDoAtendente(volta, [cli("uma passagem pra São Luís amanhã")], { ...ctx, costumeDaVolta: "cantanhede" })), "ok");
+  assertEquals(codigo(conferirPedidoDoAtendente(volta, [cli("uma passagem amanhã saindo de Cantanhede")], ctx)), "ok");
+  assertEquals(codigo(conferirPedidoDoAtendente(volta, [cli("uma passagem pra São Luís amanhã")], { ...ctx, cidadeConfirmada: true })), "ok");
+});
+
+Deno.test("pedido antigo (antes de uma pausa longa) não confere o de hoje", () => {
+  const conversa = [cli("quero duas passagens", 1), cli("uma passagem pra amanhã", 13)];
+  assertEquals(trechoDoPedidoAtual(conversa).length, 1);
+  assertEquals(codigo(conferirPedidoDoAtendente(ida, conversa, ctx)), "ok");
+});
+
+Deno.test("costume da Volta: uma cidade só", () => {
+  assertEquals(cidadeDeCostumeDaVolta([{ direction: "volta", route_point_code: "pirapemas" }, { direction: "ida", route_point_code: "busca" }]), "pirapemas");
+  assertEquals(cidadeDeCostumeDaVolta([{ direction: "volta", route_point_code: "pirapemas" }, { direction: "volta", route_point_code: "cantanhede" }]), null);
+  assertEquals(cidadeDeCostumeDaVolta([]), null);
+});
