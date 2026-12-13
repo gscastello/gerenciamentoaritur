@@ -103,3 +103,13 @@ Deno.test("dia e cidade ditos pelo atendente e confirmados pelo cliente provam",
   assertEquals(codigo(conferirPedidoDoAtendente(volta, conversa, ctx)), "ok");
   assertEquals(codigo(conferirPedidoDoAtendente({ ...volta, ponto: "pirapemas" }, conversa, ctx)), "CIDADE_DA_VOLTA");
 });
+
+Deno.test("prova citada pela IA: tem de estar na conversa e dizer o mesmo dia e sentido", () => {
+  const conversa = [cli("uma passagem pra amanhã"), cli("e outra no domingo")];
+  assertEquals(codigo(conferirPedidoDoAtendente(ida, conversa, { ...ctx, trechoDoDia: "uma passagem pra amanhã" })), "ok");
+  assertEquals(codigo(conferirPedidoDoAtendente(ida, conversa, { ...ctx, trechoDoDia: "e outra no domingo" })), "DIA_SEM_PROVA");
+  assertEquals(codigo(conferirPedidoDoAtendente(ida, conversa, { ...ctx, trechoDoDia: "sexta que vem" })), "DIA_SEM_PROVA");
+  const saindo = [cli("uma passagem pra amanhã"), cli("Rua Exemplo 10, Pirapemas")];
+  assertEquals(codigo(conferirPedidoDoAtendente(ida, saindo, { ...ctx, trechoDeOndeSai: "Rua Exemplo 10, Pirapemas", sentidoConfirmado: false })) !== "ok", true);
+  assertEquals(codigo(conferirPedidoDoAtendente(ida, conversa, { ...ctx, trechoDeOndeSai: "rua que não existe" })), "SENTIDO_NAO_COMBINA");
+});

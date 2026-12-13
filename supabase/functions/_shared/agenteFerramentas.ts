@@ -194,6 +194,14 @@ export const FERRAMENTAS: Ferramenta[] = [
           type: "boolean",
           description: "Só depois de um SENTIDO_NAO_COMBINA: true se o cliente confirmou que embarca e desce mesmo onde está no pedido.",
         },
+        trecho_do_dia: {
+          type: "string",
+          description: "Copie, como ele escreveu, o trecho do cliente que diz o dia DESTA viagem (ou a sua pergunta com o dia que ele confirmou).",
+        },
+        trecho_de_onde_sai: {
+          type: "string",
+          description: "Copie, como ele escreveu, o trecho do cliente que diz de onde ele sai (casa, rua, cidade, ponto). É o que decide Ida ou Volta.",
+        },
         conferido_com_cliente: {
           type: "boolean",
           description: "Só depois de um NAO_BATE_COM_O_CLIENTE ou QUANTIDADE_SEM_PROVA: true se você perguntou aquele dado e o cliente confirmou o que está no pedido.",
@@ -878,6 +886,8 @@ async function conferirComAConversa(ctx: ContextoDoAgente, p: PedidoAConferir, a
     costumeDaVolta: costume,
     cidadeConfirmada: args.cidade_confirmada === true,
     sentidoConfirmado: args.sentido_confirmado === true,
+    trechoDoDia: typeof args.trecho_do_dia === "string" ? args.trecho_do_dia : null,
+    trechoDeOndeSai: typeof args.trecho_de_onde_sai === "string" ? args.trecho_de_onde_sai : null,
     locaisDeOutros: locais,
     conferido: soLegivel || args.conferido_com_cliente === true,
   });
