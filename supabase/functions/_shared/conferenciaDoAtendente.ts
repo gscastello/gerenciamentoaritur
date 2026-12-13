@@ -19,7 +19,7 @@ import {
   quantidadeEscrita,
   semFalaDeEncomenda,
 } from "./pedidoDoCliente.ts";
-import { bairroTemProva, CIDADES_DA_VOLTA, cidadeEscritaPeloCliente, ehMensagemIlegivel, SEPARA_PEDIDOS_MS, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
+import { bairroTemProva, CIDADES_DA_VOLTA, JANELA_HORAS, outroPodeSerBusca, cidadeEscritaPeloCliente, ehMensagemIlegivel, SEPARA_PEDIDOS_MS, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
 
 /** Texto aprovado pelo dono em 08/12 (spec do atendente, §3). */
 export const PERGUNTA_ILEGIVEL = "Não consegui ler sua última mensagem. Se você corrigiu algum dado, pode mandar de novo?";
@@ -74,10 +74,17 @@ export function conferirPedidoDoAtendente(
     cidadeConfirmada?: boolean;
     sentidoConfirmado?: boolean;
     conferido?: boolean;
+    /** os locais de "Outros" cadastrados (BR, aeroporto…) */
+    locaisDeOutros?: string[];
   },
 ): Conferido {
   // a pergunta do atendente vale como a da equipe ("A ida é sábado, certo?" → "Isso")
-  conversa = trechoDoPedidoAtual(conversa.map((f) => (f.quem === "cliente" ? f : { ...f, quem: "equipe" })));
+  const todas = conversa.map((f) => (f.quem === "cliente" ? f : { ...f, quem: "equipe" }));
+  conversa = trechoDoPedidoAtual(todas);
+  // pedido começado num dia e completado no outro: o que a pausa de 6 h cortou ainda prova, se concordar (48 h)
+  const fim = Date.parse(todas.at(-1)?.em ?? "") || 0;
+  const recentes = todas.filter((f) => fim - Date.parse(f.em) <= JANELA_HORAS * 3600_000);
+  const recentesDoCliente = recentes.filter((f) => f.quem === "cliente" && !ilegivel(f.texto)).map((f) => ({ texto: f.texto, em: f.em }));
   const doCliente = conversa.filter((f) => f.quem === "cliente");
   const ultima = doCliente.at(-1);
   if (ultima && ilegivel(ultima.texto)) {
@@ -92,6 +99,13 @@ export function conferirPedidoDoAtendente(
   const textos = legiveis.map((m) => m.texto);
   const confirmadas = datasConfirmadas(conversa);
   const datas = [...datasEscritas(semFalaDeEncomenda(legiveis)), ...confirmadas].filter((d) => d >= ctx.hoje);
+  if (!datas.length) {
+    const antes = [...datasEscritas(semFalaDeEncomenda(recentesDoCliente)), ...datasConfirmadas(recentes, false)].filter((d) => d >= ctx.hoje);
+    if (antes.length && !antes.includes(p.data)) {
+      return { ok: false, codigo: "NAO_BATE_COM_O_CLIENTE", erro: `O dia combinado na conversa foi ${antes.join(" ou ")} e o pedido está em ${p.data}. Pergunte o dia antes de gravar.` };
+    }
+    datas.push(...antes);
+  }
   if (!datas.length) {
     return { ok: false, codigo: "DIA_SEM_PROVA", erro: "O cliente não escreveu o dia da viagem. Pergunte o dia (com o dia da semana) antes de gravar." };
   }
@@ -118,6 +132,14 @@ export function conferirPedidoDoAtendente(
       erro: "O cliente escreveu que sai de Pirapemas/Cantanhede (embarque no interior = Volta) e o pedido está na Ida. Pergunte de onde ele sai e para onde vai; chame de novo com o sentido certo (ou sentido_confirmado=true se ele confirmar a Ida).",
     };
   }
+  // "Outros" num lugar da cidade (shopping, praça): é busca em casa, pelo bairro (issue #419)
+  if (ctx.locaisDeOutros && outroPodeSerBusca({ direction: p.direcao, route_point_code: p.ponto, pickup_detail: p.endereco ?? null }, ctx.locaisDeOutros)) {
+    return {
+      ok: false,
+      codigo: "PONTO_A_CONFERIR",
+      erro: `"${p.endereco}" parece um lugar dentro de São Luís, não um local de Outros (BR, posto, aeroporto). Pergunte o bairro para buscar em casa ou confirme o local.`,
+    };
+  }
   // bairro da busca em casa sem prova na conversa nem no costume: pergunta (issue #419)
   if (p.bairro && !bairroTemProva(p.bairro, { textos: conversa.map((f) => f.texto), costume: ctx.costumeDoBairro })) {
     return {
@@ -142,7 +164,9 @@ export function conferirPedidoDoAtendente(
   if (p.direcao === "volta" && ehCidadeDaVolta(p.ponto) && !ctx.cidadeConfirmada) {
     const dita = (origem?.sentido === "volta" ? pontoDaVoltaPelaOrigem(origem.de) : cidadeEscrita) ??
       cidadeNaRespostaDoEndereco(conversa) ?? cidadeDoEnderecoEscrito(textos)?.cidade ?? null;
-    if (!dita && ctx.costumeDaVolta !== p.ponto) {
+    // o que a pausa de 6 h cortou (48 h) só conta se concordar com o ponto
+    const pista = dita ?? cidadeEscritaPeloCliente(recentesDoCliente.map((f) => f.texto));
+    if (pista !== p.ponto && ctx.costumeDaVolta !== p.ponto) {
       return {
         ok: false,
         codigo: "CIDADE_DA_VOLTA",

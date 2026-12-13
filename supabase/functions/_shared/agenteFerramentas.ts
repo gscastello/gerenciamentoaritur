@@ -856,12 +856,16 @@ async function voltasAnteriores(ctx: ContextoDoAgente): Promise<{ direction: str
  */
 async function conferirComAConversa(ctx: ContextoDoAgente, p: PedidoAConferir, args: Linha, soLegivel = false) {
   const costume = !soLegivel && p.direcao === "volta" ? cidadeDeCostumeDaVolta(await voltasAnteriores(ctx)) : null;
+  const locais = !soLegivel && p.ponto === "outro"
+    ? (((await supabaseAdmin.from("boarding_spot_prices").select("local")).data ?? []) as Linha[]).map((l) => String(l.local))
+    : undefined;
   const r = conferirPedidoDoAtendente(p, ctx.conversa, {
     hoje: ctx.hoje,
     horaAgora: horaCivil(ctx.prova?.agora ?? new Date()),
     costumeDaVolta: costume,
     cidadeConfirmada: args.cidade_confirmada === true,
     sentidoConfirmado: args.sentido_confirmado === true,
+    locaisDeOutros: locais,
     conferido: soLegivel || args.conferido_com_cliente === true,
   });
   return r.ok ? null : { ok: false, codigo: r.codigo, erro: r.erro };

@@ -71,3 +71,15 @@ Deno.test("Ida com embarque escrito no interior pergunta o sentido", () => {
   assertEquals(codigo(r), "SENTIDO_NAO_COMBINA");
   assertEquals(codigo(conferirPedidoDoAtendente({ ...ida, endereco: "Rua Exemplo 10, Centro Pirapemas" }, [cli("uma passagem pra amanhã")], { ...ctx, sentidoConfirmado: true })), "ok");
 });
+
+Deno.test("Outros num lugar da cidade pergunta; local cadastrado passa", () => {
+  const outro = { ...ida, ponto: "outro", endereco: "em frente ao Shopping Exemplo" };
+  assertEquals(codigo(conferirPedidoDoAtendente(outro, [cli("uma passagem pra amanhã")], { ...ctx, locaisDeOutros: ["Pedrinhas"] })), "PONTO_A_CONFERIR");
+  assertEquals(codigo(conferirPedidoDoAtendente({ ...outro, endereco: "Pedrinhas" }, [cli("uma passagem pra amanhã")], { ...ctx, locaisDeOutros: ["Pedrinhas"] })), "ok");
+});
+
+Deno.test("pedido começado ontem: o dia escrito antes da pausa vale se bater", () => {
+  const conversa = [cli("quero uma passagem pra sexta", 1), cli("rua exemplo 10", 13)];
+  assertEquals(codigo(conferirPedidoDoAtendente(ida, conversa, ctx)), "ok");
+  assertEquals(codigo(conferirPedidoDoAtendente({ ...ida, data: "2026-12-12" }, conversa, ctx)), "NAO_BATE_COM_O_CLIENTE");
+});

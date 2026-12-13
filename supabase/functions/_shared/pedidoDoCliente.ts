@@ -1289,11 +1289,12 @@ const RESPOSTA_SIM = /^(sim|isso|certo|exato|correto|isso mesmo|e isso|pode ser|
  * Datas de uma pergunta da equipe que o cliente confirmou: "A ida será no sábado,
  * certo?" → "Isso" vale como se ele tivesse escrito "sábado". Conta do dia da pergunta.
  */
-export function datasConfirmadas(falas: FalaDoPedido[]): string[] {
+export function datasConfirmadas(falas: FalaDoPedido[], soPergunta = true): string[] {
   const out: string[] = [];
   for (let i = 0; i < falas.length; i++) {
     const m = falas[i];
-    if (m.quem !== "equipe" || !m.texto.includes("?")) continue;
+    // soPergunta=false: o resumo do atendente ("Fica pra sexta, 5h") seguido de "ok/sim" do cliente também vale
+    if (m.quem !== "equipe" || (soPergunta && !m.texto.includes("?"))) continue;
     const ds = datasEscritas([{ texto: m.texto, em: m.em }]);
     if (!ds.length) continue;
     for (let k = i + 1; k < falas.length && k <= i + 3; k++) {
