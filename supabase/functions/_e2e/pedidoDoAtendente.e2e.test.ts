@@ -37,9 +37,9 @@ const obs = (author: string, content: string, id: number) => ({ chatwoot_convers
 const aberto = { status: "esperando_cliente", itens: [{ acao: "criar", campos: { direction: "ida" }, prova: {} }], faltando: [], perguntas: [], versao: 3, ultima_mensagem_id: 4, atualizado_em: agora() };
 
 /** Um turno de verdade sobre o banco simulado; devolve o que foi mandado gravar. `recusa`: a RPC recusa as N primeiras. */
-async function turno(falas: Linha[], pedido: Linha | null, recusa = 0, salvos: Linha[] = []) {
+async function turno(falas: Linha[], pedido: Linha | null, recusa = 0, salvos: Linha[] = [], tabelas: Record<string, Linha[]> = {}) {
   usarBanco({
-    tabelas: { bot_observations: falas, users: [{ id: "bot", name: "Bot WhatsApp" }] },
+    tabelas: { ...tabelas, bot_observations: falas, users: [{ id: "bot", name: "Bot WhatsApp" }] },
     rpc: {
       rpc_pedido_da_conversa: { success: true, pedido },
       rpc_pedido_salvar: (p: Linha) => {
@@ -90,4 +90,18 @@ Deno.test("erro no envio: o pedido não some, fica com a equipe", async () => {
   await turno([obs("cliente", "quero uma passagem", 5)], null, 0, salvos).catch(() => {});
   chatwootFora = false;
   assertEquals(salvos.at(-1)?.p_status, "com_equipe");
+});
+
+Deno.test("#674 cancelar só depois do sim: primeiro vai o resumo, sem segunda chamada ao modelo", async () => {
+  const reserva = { id: "r1", status: "confirmada", quantity: 1, trip: { trip_date: "2099-01-05", direction: "ida" } };
+  doModelo = [{ type: "tool_use", id: "t1", name: "cancelar_reserva", input: { reserva_id: "r1", cliente_confirmou: true } }];
+  chamadas = 0;
+  const [s] = await turno([obs("cliente", "não vou mais", 5)], null, 0, [], {
+    customers: [{ id: "c1", name: "Fulano", phone: "98900000001" }],
+    reservations: [reserva],
+  });
+  assertEquals(chamadas, 1);
+  assertEquals(s.p_status, "esperando_sim");
+  assertEquals(s.p_extra.resumo_enviado, s.p_itens);
+  assertEquals(s.p_extra.perguntas?.[0].includes("Posso confirmar?"), true);
 });

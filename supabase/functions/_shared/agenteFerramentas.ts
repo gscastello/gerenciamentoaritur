@@ -46,7 +46,8 @@ import { getBotContext } from "./botContext.ts";
 import { ehPostoCarone, horaCivil, type LugarNasCidades, lugarDeOutraCidade, PONTO_POSTO_CARONE, telefoneDoPassageiro } from "./rascunhoPuro.ts";
 import { cidadeDeCostumeDaVolta, conferirComProva, conferirPedidoDoAtendente, diasAindaSemReserva, type PedidoAConferir } from "./conferenciaDoAtendente.ts";
 import { variantesTelefone } from "./telefone.ts";
-import { type Feito, type ItemDoPedido, itensAnotados, oQueFalta } from "./pedidoPuro.ts";
+import { type Feito, type ItemDoPedido, itensAnotados, oQueFalta, temSim } from "./pedidoPuro.ts";
+import { carregarPedido } from "./pedidoDoAtendente.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 import { cabeEmPe, lugaresContraOSentido, trechoCurto } from "./ladoDaRota.ts";
 import { whatsappService, WhatsappServiceError } from "./whatsappService.ts";
@@ -74,6 +75,8 @@ export type ContextoDoAgente = {
   /** quais reservas foram gravadas, e o que o modelo anotou do pedido (issue #672) */
   feitos?: Feito[];
   anotado?: { itens: ItemDoPedido[]; desistiu: boolean };
+  /** o que ainda espera o sim do cliente: no fim do turno vai o resumo montado pelo sistema (issue #674) */
+  aResumir?: { item: ItemDoPedido; preco: number | null; ponto: string | null }[];
   consultouReservas: boolean;
   transferiu: boolean;
   /** a dúvida que o bot não soube responder (vai para a lista do painel), se foi falta de conhecimento */
@@ -195,7 +198,7 @@ export const FERRAMENTAS: Ferramenta[] = [
   {
     name: "criar_reserva",
     description:
-      "Cria a reserva do cliente no app. Só chame depois de: (1) ter o essencial (dia, sentido, onde ele embarca — na busca em casa, o endereço ou o bairro — e quantas passagens, 1 se ele não disse), (2) ter consultado a viagem (há vaga) e o valor, (3) ter mostrado o resumo ao cliente e ele ter dito sim (cliente_confirmou=true). Nome e onde ele desce são complementares: sem eles a reserva sai, e o resultado diz o que pedir depois. O preço e a vaga são conferidos pelo sistema. Trajeto fora da área padrão vira 'pendente' para a equipe confirmar. Encomenda NÃO é criada aqui (use chamar_atendente).",
+      "Cria a reserva do cliente no app. Só chame depois de: (1) ter o essencial (dia, sentido, onde ele embarca — na busca em casa, o endereço ou o bairro — e quantas passagens, 1 se ele não disse), (2) ter consultado a viagem (há vaga) e o valor, (3) o cliente ter dito sim ao resumo (cliente_confirmou=true). Antes do sim, chame com cliente_confirmou=false: o sistema manda o resumo ao cliente. Nome e onde ele desce são complementares: sem eles a reserva sai, e o resultado diz o que pedir depois. O preço e a vaga são conferidos pelo sistema. Trajeto fora da área padrão vira 'pendente' para a equipe confirmar. Encomenda NÃO é criada aqui (use chamar_atendente).",
     input_schema: {
       type: "object",
       properties: {
@@ -208,7 +211,7 @@ export const FERRAMENTAS: Ferramenta[] = [
         endereco_embarque: { type: "string", description: "Rua/ponto de referência onde buscar, ou detalhe do local de embarque." },
         desembarque: { type: "string", description: "Onde ele desce: a cidade (São Luís, Pirapemas, Cantanhede ou cidade do caminho) e, se ele disse, o lugar. Opcional." },
         forma_pagamento: { type: "string", enum: ["dinheiro", "pix", "cartao"] },
-        cliente_confirmou: { type: "boolean", description: "true só se o cliente confirmou o resumo com um sim claro nesta conversa." },
+        cliente_confirmou: { type: "boolean", description: "true só se o cliente confirmou o resumo com um sim claro nesta conversa; senão false, e o sistema manda o resumo." },
         provas: PROVAS,
         contexto: CONTEXTO,
         telefone_passageiro: {
@@ -958,8 +961,34 @@ async function conferirComAConversa(
   return r.ok ? null : { ok: false, codigo: r.codigo, erro: r.erro };
 }
 
+/**
+ * Nada é gravado, mudado ou cancelado sem o cliente dizer sim ao resumo (dono, 06/12 — issue #674). Só vale para
+ * gravação de verdade: a prova e o modo sombra não têm resposta do cliente.
+ */
+async function esperaOSim(
+  ctx: ContextoDoAgente,
+  args: Linha,
+  item: ItemDoPedido,
+  preco: number | null,
+  ponto: string | null,
+) {
+  if (ctx.prova || getBotContext()?.shadow === true) {
+    return args.cliente_confirmou === true ? null : { ok: false, codigo: "FALTA_CONFIRMACAO", erro: "O cliente ainda não confirmou." };
+  }
+  const salvo = await carregarPedido(ctx.conversationId);
+  const mensagens = ctx.conversa.map((m: { id?: number; quem: string; texto: string }) => ({ id: m.id ?? 0, quem: m.quem, texto: m.texto }));
+  if (args.cliente_confirmou === true && temSim(salvo, item, ctx.mensagemId, mensagens)) return null;
+  (ctx.aResumir ??= []).push({ item, preco, ponto });
+  return {
+    ok: false,
+    codigo: "FALTA_SIM",
+    erro: "Ainda não foi gravado. O sistema manda o resumo ao cliente agora: não escreva o resumo. Quando ele disser sim, chame esta ferramenta de novo, com os mesmos dados e cliente_confirmou=true.",
+  };
+}
+
 async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
-  const valido = validarPedidoDeReserva(args, ctx.hoje);
+  // o sim é conferido no fim (esperaOSim); aqui os dados são validados mesmo antes dele
+  const valido = validarPedidoDeReserva({ ...args, cliente_confirmou: true }, ctx.hoje);
   if (!valido.ok) return { ok: false, codigo: "PEDIDO_INCOMPLETO", problemas: valido.erros };
   const pedido: PedidoValidado = valido.pedido;
 
@@ -1106,6 +1135,27 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
   const areas = await whatsappService.listDropoffAreas(pedido.direcao).catch(() => []);
   const dropoffArea = areaDoDesembarque(pedido.desembarque, areas);
 
+  const semSim = await esperaOSim(
+    ctx,
+    args,
+    {
+      acao: "criar",
+      campos: {
+        trip_date: pedido.data,
+        direction: pedido.direcao,
+        quantity: pedido.quantidade,
+        route_point_code: String(ponto.code),
+        pickup_neighborhood: pedido.bairro,
+        pickup_detail: pedido.enderecoEmbarque,
+        dropoff_location: pedido.desembarque || null,
+      },
+      prova: {},
+    },
+    valorFalta ? null : calcularTotal(valorUnitario, pedido.quantidade),
+    ponto.name ?? null,
+  );
+  if (semSim) return semSim;
+
   if (ctx.prova) {
     const id = `prova-${ctx.prova.acoes.length + 1}`;
     anotarNaProva(ctx, {
@@ -1222,7 +1272,6 @@ function viagemJaPassou(reserva: Linha, ctx: ContextoDoAgente): Linha | null {
 }
 
 async function alterarReserva(args: Linha, ctx: ContextoDoAgente) {
-  if (args.cliente_confirmou !== true) return { ok: false, codigo: "FALTA_CONFIRMACAO", erro: "O cliente ainda não confirmou a mudança." };
   const reserva = await acharReservaDoCliente(ctx, args.reserva_id);
   if (!reserva) return { ok: false, codigo: "RESERVA_NAO_E_DESTE_CLIENTE", erro: "Reserva não encontrada entre as reservas ativas deste cliente." };
   const passou = viagemJaPassou(reserva, ctx);
@@ -1346,6 +1395,28 @@ async function alterarReserva(args: Linha, ctx: ContextoDoAgente) {
     ...(valor.novo ? { preco_por_passagem: valor.novo, total: calcularTotal(valor.novo, a.quantidade) } : {}),
   };
 
+  const semSim = await esperaOSim(
+    ctx,
+    args,
+    {
+      acao: "alterar",
+      reservation_id: reserva.id,
+      campos: {
+        trip_date: a.data,
+        direction: a.direcao,
+        quantity: a.quantidade,
+        route_point_code: a.ponto,
+        pickup_neighborhood: a.bairro,
+        pickup_detail: a.endereco,
+        dropoff_location: a.desembarque,
+      },
+      prova: {},
+    },
+    valor.novo ? calcularTotal(valor.novo, a.quantidade) : null,
+    ponto.name ?? null,
+  );
+  if (semSim) return semSim;
+
   if (ctx.prova) {
     const daProva = ctx.prova.acoes.find((x) => x.tipo === "criar" && x.id === reserva.id);
     if (daProva && daProva.tipo === "criar") {
@@ -1414,12 +1485,19 @@ async function alterarReserva(args: Linha, ctx: ContextoDoAgente) {
 }
 
 async function cancelarReserva(args: Linha, ctx: ContextoDoAgente) {
-  if (args.cliente_confirmou !== true) return { ok: false, codigo: "FALTA_CONFIRMACAO", erro: "O cliente ainda não confirmou o cancelamento." };
   const reserva = await acharReservaDoCliente(ctx, args.reserva_id);
   if (!reserva) return { ok: false, codigo: "RESERVA_NAO_E_DESTE_CLIENTE", erro: "Reserva não encontrada entre as reservas ativas deste cliente." };
   const passou = viagemJaPassou(reserva, ctx);
   if (passou) return passou;
   const feito: Feito = { acao: "cancelar", reservation_id: reserva.id, trip_date: reserva.trip?.trip_date, direction: reserva.trip?.direction };
+  const semSim = await esperaOSim(
+    ctx,
+    args,
+    { acao: "cancelar", reservation_id: reserva.id, campos: { trip_date: reserva.trip?.trip_date, direction: reserva.trip?.direction }, prova: {} },
+    null,
+    null,
+  );
+  if (semSim) return semSim;
   if (ctx.prova) {
     const daProva = ctx.prova.acoes.find((a) => a.tipo === "criar" && a.id === reserva.id);
     if (daProva && daProva.tipo === "criar") daProva.cancelada = true;

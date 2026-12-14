@@ -12,6 +12,7 @@ export type PedidoSalvo = {
   faltando: string[];
   perguntas: string[];
   reservation_ids?: string[];
+  resumo_enviado?: ItemDoPedido[] | null;
   ultima_mensagem_id?: number | null;
   versao: number;
   atualizado_em?: string;
@@ -29,7 +30,7 @@ export async function carregarPedido(conversationId: string): Promise<PedidoSalv
     const p = data?.pedido as PedidoSalvo | null | undefined;
     if (!p) return null;
     const velho = Date.now() - Date.parse(p.atualizado_em ?? "") > JANELA_HORAS * 3600_000;
-    return velho ? { ...p, itens: [], faltando: [], perguntas: [] } : p;
+    return velho ? { ...p, itens: [], faltando: [], perguntas: [], resumo_enviado: null } : p;
   } catch (err) {
     aviso(err);
     return null;
@@ -46,6 +47,8 @@ export async function salvarFimDoTurno(
     itens?: ItemDoPedido[];
     feitos?: Feito[];
     resposta?: string;
+    /** o resumo que acabou de ir ao cliente: o pedido fica esperando o sim */
+    resumo?: ItemDoPedido[];
     /** abrir um pedido se não houver nenhum aberto */
     abrir: boolean;
   },
@@ -57,7 +60,10 @@ export async function salvarFimDoTurno(
       if (!atual && !fim.abrir) return;
       // um turno mais novo já escreveu: vale o dele
       if ((atual?.ultima_mensagem_id ?? 0) > mensagemId) return;
-      const { status, itens } = fecharTurno(fim.itens ?? atual?.itens ?? [], fim);
+      const fechado = fecharTurno(fim.itens ?? atual?.itens ?? [], fim);
+      const resumo = fim.equipe ? undefined : fim.resumo;
+      const status = resumo ? "esperando_sim" : fechado.status;
+      const itens = resumo ?? fechado.itens;
       const pergunta = fim.resposta?.includes("?") ? fim.resposta.slice(0, 500) : null;
       const ids = (fim.feitos ?? []).flatMap((f) => f.reservation_id ?? []);
       const { data, error } = await supabaseAdmin.rpc("rpc_pedido_salvar", {
@@ -69,6 +75,7 @@ export async function salvarFimDoTurno(
         p_extra: {
           ...(fim.resposta != null ? { perguntas: [...(atual?.perguntas ?? []), ...(pergunta ? [pergunta] : [])].slice(-5) } : {}),
           ...(ids.length ? { reservation_ids: [...new Set([...(atual?.reservation_ids ?? []), ...ids])] } : {}),
+          ...(resumo ? { resumo_enviado: resumo } : {}),
           ...(fim.equipe ? { motivo_equipe: fim.equipe.slice(0, 300) } : {}),
           ...(mensagemId > 0 ? { ultima_mensagem_id: mensagemId } : {}),
         },
