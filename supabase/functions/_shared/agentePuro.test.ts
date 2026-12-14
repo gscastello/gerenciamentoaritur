@@ -31,6 +31,8 @@ import {
   diaPorExtenso,
   equipeRespondeuRecentemente,
   formatarHistorico,
+  licoesRelevantes,
+  ultimaPerguntaDaEmpresa,
   somarDias,
   ultimaFoiDoCliente,
   validarPedidoDeReserva,
@@ -773,4 +775,23 @@ Deno.test("#524: horário de um dia só com os horários daquele dia consultados
   assertEquals(n("Amanhã, terça, passamos às 5:40.", true), 0);
   assertEquals(n("Amanhã temos vaga sim.", false), 0);
   assertEquals(n("A van sai do Retorno a partir das 6h.", false), 0);
+});
+
+Deno.test("histórico do atendente: mensagem longa inteira e limite por conversa", () => {
+  const longa = m("cliente", "a".repeat(3000), "2026-11-03T12:00:00Z");
+  assertEquals(formatarHistorico([longa]).includes("a".repeat(3000)), true);
+  const antiga = m("cliente", "velha " + "b".repeat(200), "2026-11-03T11:00:00Z");
+  assertEquals(formatarHistorico([antiga, longa], 40, undefined, 3100).includes("velha"), false);
+  assertStringIncludes(formatarHistorico([antiga, longa], 40, undefined, 100), "a".repeat(3000));
+});
+
+Deno.test("última pergunta da empresa e lições do assunto", () => {
+  const h = [m("equipe", "Qual o bairro?", "2026-11-03T12:00:00Z"), m("cliente", "Cohab?", "2026-11-03T12:01:00Z")];
+  assertEquals(ultimaPerguntaDaEmpresa(h), "Qual o bairro?");
+  const licoes = [
+    { tipo: "situacao", titulo: "Encomenda", texto: "perguntar o que é a encomenda" },
+    { tipo: "situacao", titulo: "Criança", texto: "criança de colo" },
+  ];
+  assertEquals(licoesRelevantes(licoes, "quero mandar uma encomenda", ""), [licoes[0]]);
+  assertEquals(licoesRelevantes(licoes, "quero mandar uma encomenda", "- Encomenda: perguntar o que é a encomenda"), []);
 });
