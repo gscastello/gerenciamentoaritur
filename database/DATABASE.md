@@ -123,6 +123,15 @@ bairro, ponto por direção) são todos **parciais** (`where deleted_at is
 null`), para permitir recriar um registro com o mesmo valor depois de
 "apagado" sem violar unicidade.
 
+## O cérebro do atendente (database/150, issue #654)
+
+Três peças, ainda sem nada ligado ao cliente. **Pedido em andamento**: tabela `bot_pedidos` (um aberto por
+conversa; `versao` impede que duas mensagens seguidas apaguem um item). **Ficha**: `bot_customer_notes.ficha`
+(costume, endereços, "marca para"; remover = `arquivado_em`). **Caderno**: `bot_knowledge` (coluna `categoria`,
+oficial) + `bot_learnings` ativas; preço e horário vêm do banco na hora. RPCs (admin, atendente ou service role;
+nada para `anon`): `rpc_pedido_salvar` (`p_versao = 0` abre; versão velha devolve `pedido mudou`),
+`rpc_pedido_da_conversa`, `rpc_ficha_do_cliente`, `rpc_caderno_do_atendente` (ordem fixa, por causa do cache).
+
 ## 6. Estratégia de migração dos dados atuais (V2 → V3)
 
 Os dados do V2 vivem em `window.storage` do próprio app (chaves
