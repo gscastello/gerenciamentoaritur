@@ -101,7 +101,7 @@ const hora = (hhmm: string) => {
   return `${Number(h)}h${m === "00" ? "" : m}`;
 };
 
-function bloco(r: ReservaParaConfirmar, hoje: string): string[] {
+export function bloco(r: ReservaParaConfirmar, hoje: string): string[] {
   const sentido = r.direcao === "ida" ? "Ida" : "Volta";
   const dia = rotuloDoDia(r.data, hoje);
   const quem = r.passageiro ? `${r.passageiro}: ` : "";
