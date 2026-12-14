@@ -137,16 +137,72 @@ export function calendarioParaOPrompt(agora: Date): string {
   return linhas.join("\n");
 }
 
-/** Conversa em texto corrido para o modelo: mais recentes por último, com dia e hora. */
-export function formatarHistorico(mensagens: MensagemDaConversa[], max = 40, maxCharsPorMensagem = 700): string {
+/**
+ * Conversa em texto corrido para o modelo: mais recentes por último, com dia e hora. Sem `maxCharsPorMensagem`
+ * (o atendente), a mensagem longa vai inteira e o limite é da conversa: sai primeiro o que é mais antigo.
+ * Com ele (leitor do Agendado e revisor), corta por mensagem como sempre.
+ */
+export function formatarHistorico(
+  mensagens: MensagemDaConversa[],
+  max = 40,
+  maxCharsPorMensagem?: number,
+  maxCharsDaConversa = MAX_CHARS_DA_CONVERSA,
+): string {
   const ordenadas = [...mensagens].sort((a, b) => a.em.localeCompare(b.em)).slice(-max);
-  return ordenadas
-    .map((m) => {
-      const quando = fmtDiaHora.format(new Date(m.em)).replace(",", "");
-      const texto = m.texto.replace(/\s+/g, " ").trim().slice(0, maxCharsPorMensagem);
-      return `[${quando}] ${ROTULO[m.quem]}: ${texto || "[anexo sem texto]"}`;
-    })
-    .join("\n");
+  const linhas = ordenadas.map((m) => {
+    const quando = fmtDiaHora.format(new Date(m.em)).replace(",", "");
+    const texto = m.texto.replace(/\s+/g, " ").trim().slice(0, maxCharsPorMensagem);
+    return `[${quando}] ${ROTULO[m.quem]}: ${texto || "[anexo sem texto]"}`;
+  });
+  if (maxCharsPorMensagem === undefined) {
+    let resta = maxCharsDaConversa;
+    for (let i = linhas.length - 1; i >= 0; i--) {
+      // a última (a que se responde) entra sempre, inteira
+      if (i < linhas.length - 1 && linhas[i].length > resta) return linhas.slice(i + 1).join("\n");
+      resta -= linhas[i].length;
+    }
+  }
+  return linhas.join("\n");
+}
+
+const MAX_CHARS_DA_CONVERSA = 16_000;
+
+/** A última pergunta que a empresa (equipe ou bot) fez antes da mensagem a responder. */
+export function ultimaPerguntaDaEmpresa(mensagens: MensagemDaConversa[]): string {
+  const ordenadas = [...mensagens].sort((a, b) => a.em.localeCompare(b.em));
+  const p = ordenadas.filter((m) => m.quem !== "cliente" && m.texto.includes("?")).at(-1);
+  return p ? p.texto.replace(/\s+/g, " ").trim().slice(0, 500) : "";
+}
+
+export type LicaoDoCaderno = { tipo: string; titulo: string; texto: string };
+
+const palavras = (t: string) =>
+  new Set(t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().match(/[a-z]{4,}/g) ?? []);
+
+/**
+ * Do caderno (~400 lições), só as que falam do assunto das últimas mensagens e ainda não estão na parte fixa.
+ * Palavra rara pesa mais; palavra presente em mais de 1/10 das lições não conta.
+ * shortcut: casa palavras iguais (não é intenção); se errar muito, trocar por busca por significado.
+ */
+export function licoesRelevantes(
+  licoes: LicaoDoCaderno[],
+  assunto: string,
+  jaNoPrompt: string,
+  { max = 8, maxChars = 2000 } = {},
+): LicaoDoCaderno[] {
+  const docs = licoes.map((l) => ({ l, p: palavras(`${l.titulo} ${l.texto}`) }));
+  const df = new Map<string, number>();
+  for (const d of docs) for (const w of d.p) df.set(w, (df.get(w) ?? 0) + 1);
+  const comum = Math.max(3, licoes.length / 10);
+  const alvo = [...palavras(assunto)].filter((w) => (df.get(w) ?? 0) <= comum);
+  const notas = docs
+    .filter((d) => !jaNoPrompt.includes(`- ${d.l.titulo}: ${d.l.texto}`))
+    .map((d) => ({ l: d.l, nota: alvo.reduce((n, w) => n + (d.p.has(w) ? 1 / df.get(w)! : 0), 0) }))
+    .filter((x) => x.nota > 0)
+    .sort((a, b) => b.nota - a.nota)
+    .slice(0, max);
+  let resta = maxChars;
+  return notas.map((x) => x.l).filter((l) => (resta -= l.titulo.length + l.texto.length) >= 0);
 }
 
 /** A equipe respondeu há pouco? Então o bot não atropela (silêncio de 10 min). */

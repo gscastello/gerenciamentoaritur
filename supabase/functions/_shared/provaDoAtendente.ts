@@ -83,7 +83,7 @@ export async function simularAtendimento(c: {
           prova,
           conversa: historicoDoTurno(turnos, respostas, i),
         };
-        const { system, fontes } = await montarSistema(agora, c.telefone, { antesDe });
+        const { system, fontes } = await montarSistema(agora, c.telefone, { antesDe, ctx, historico: historicoDoTurno(turnos, respostas, i) });
         const r = await rodarAgente(system, fontes, historicoDoTurno(turnos, respostas, i), ctx, c.chatwootConversationId);
         const resposta = ctx.silencio ? null : r.resposta || (ctx.transferiu ? "Vou chamar alguém da equipe para te ajudar com isso. 🙋" : null);
         respostas.push(resposta);
@@ -171,7 +171,7 @@ export async function responderTurno(t: { conversationId: string | null; cw: num
     conversa: historico,
   };
   return await runWithBotContext({ chatwootConversationId: t.cw, conversationId: t.conversationId ?? "", shadow: true, teste: true }, async () => {
-    const { system, fontes } = await montarSistema(agora, t.telefone, { antesDe: em });
+    const { system, fontes } = await montarSistema(agora, t.telefone, { antesDe: em, ctx, historico });
     const r = await rodarAgente(system, fontes, historico, ctx, t.cw);
     return {
       cw: t.cw,

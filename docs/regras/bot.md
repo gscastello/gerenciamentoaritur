@@ -356,6 +356,10 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   ferramenta relia tudo); "ok"/"obrigado"/👍 depois de uma resposta SEM pergunta nem chama o modelo
   (`soCortesiaSemPergunta`; "ok" depois de pergunta, número, cumprimento e áudio vão para o modelo). Recusa sem reserva →
   a equipe assume. Toda mudança dessas passa pela prova antes de valer no `ia`.
+  **Contexto do cliente** (dono, 09/12 — issue #666, `contextoDoCliente` em `agente.ts`): o atendente recebe de saída,
+  SEMPRE depois do ponto de cache, as reservas ativas e o costume do cliente, a ficha, o pedido em andamento, as reservas
+  de quem ele marca (só ligação confirmada na ficha: nome, dia, sentido e quantidade), a última pergunta da empresa e até
+  8 lições do caderno sobre o assunto. Cada mensagem vai inteira; o limite é por conversa (16 mil letras).
   **O que é preciso para reservar** (dono, 23/11 — issue #504: "não deixar nenhum agendamento para trás"): só o
   ESSENCIAL trava a reserva do atendente — dia, sentido, onde embarca (na Volta, a cidade e a rua/referência; na busca
   em casa, o endereço ou o bairro), quantidade (não dita = 1, escrita no resumo) e o telefone da conversa. Nome, onde
