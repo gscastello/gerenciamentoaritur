@@ -45,13 +45,15 @@ const FAKE_USER = {
   app_metadata: { provider: "email" },
 };
 
+// vence em 2100: o relógio da página é fixado (`hora`) e pode estar horas à frente do da máquina
+const SESSAO_VENCE_EM = 4102444800;
+
 function fakeSession() {
-  const now = Math.floor(Date.now() / 1000);
   return {
     access_token: "e2e-access-token",
     token_type: "bearer",
     expires_in: 3600,
-    expires_at: now + 3600,
+    expires_at: SESSAO_VENCE_EM,
     refresh_token: "e2e-refresh-token",
     user: FAKE_USER,
   };
@@ -730,6 +732,19 @@ export async function mockSupabase(page, opts = {}) {
       }
       if (fn === "rpc_bot_learning_stats") return route.fulfill(json(botStats));
       if (fn === "rpc_bot_acerto") return route.fulfill(json(botAcerto));
+      if (fn === "rpc_custo_da_ia") {
+        return route.fulfill(
+          json({
+            success: true,
+            dias: 7,
+            hoje: 0.4,
+            periodo: 5.95,
+            limite_dia: 3,
+            por_origem: [{ origem: "revisor", hoje: 0.39, periodo: 5.26 }],
+            por_dia: [],
+          }),
+        );
+      }
       if (fn === "rpc_set_reservation_extra") {
         const b = req.postDataJSON?.() ?? {};
         if (opts.extraRecusado && !b.p_extra) {

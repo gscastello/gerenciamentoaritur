@@ -24,9 +24,7 @@ import {
   sentidoDoDiaEscrito,
 } from "./pedidoDoCliente.ts";
 import { bairroTemProva, CIDADES_DA_VOLTA, JANELA_HORAS, outroPodeSerBusca, cidadeEscritaPeloCliente, ehMensagemIlegivel, SEPARA_PEDIDOS_MS, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
-
-/** Texto aprovado pelo dono em 08/12 (spec do atendente, §3). */
-export const PERGUNTA_ILEGIVEL = "Não consegui ler sua última mensagem. Se você corrigiu algum dado, pode mandar de novo?";
+import { PERGUNTA_ILEGIVEL } from "./pedidoPuro.ts";
 
 export type PedidoAConferir = {
   data: string;

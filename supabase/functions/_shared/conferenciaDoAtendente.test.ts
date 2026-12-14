@@ -1,5 +1,6 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { cidadeDeCostumeDaVolta, conferirPedidoDoAtendente, diasAindaSemReserva, PERGUNTA_ILEGIVEL, trechoDoPedidoAtual } from "./conferenciaDoAtendente.ts";
+import { cidadeDeCostumeDaVolta, conferirPedidoDoAtendente, diasAindaSemReserva, trechoDoPedidoAtual } from "./conferenciaDoAtendente.ts";
+import { PERGUNTA_ILEGIVEL } from "./pedidoPuro.ts";
 
 // 10/12/2026 (quinta) às 10h de São Luís = 13h UTC; dados inventados
 const em = (h: number) => `2026-12-10T${String(h).padStart(2, "0")}:00:00Z`;
