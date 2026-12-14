@@ -25,6 +25,8 @@ import {
 } from "./pedidoDoCliente.ts";
 import { bairroTemProva, CIDADES_DA_VOLTA, JANELA_HORAS, outroPodeSerBusca, cidadeEscritaPeloCliente, ehMensagemIlegivel, SEPARA_PEDIDOS_MS, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
 import { PERGUNTA_ILEGIVEL } from "./pedidoPuro.ts";
+import { normalizarTexto } from "./grafia.ts";
+import { conferirProvas, type TrechoDeContexto } from "./provaPorCampoPura.ts";
 
 export type PedidoAConferir = {
   data: string;
@@ -198,6 +200,43 @@ export function conferirPedidoDoAtendente(
     }
   }
   return { ok: true };
+}
+
+/** O que a IA cita para um campo: a frase literal do cliente e, se ela responde a uma pergunta nossa, a pergunta. */
+type ProvaCitada = { frase?: string | null; pergunta?: string | null };
+
+/**
+ * Prova por campo (issue #630), POR CIMA das conferências de sempre: o que elas recusaram continua recusado, e o que
+ * passaram só grava se cada campo vier com a frase do cliente. `campos`: o valor gravado de cada campo (vazio = não exige).
+ */
+export function conferirComProva(
+  atual: Conferido,
+  campos: Record<string, string | number | null | undefined>,
+  provas: unknown,
+  contexto: unknown,
+  conversa: FalaDoPedido[],
+): Conferido {
+  const obrigatorios = Object.keys(campos).filter((k) => campos[k] != null && campos[k] !== "");
+  if (!atual.ok || !obrigatorios.length) return atual;
+  const falas = conversa.map((f, id) => ({ id, quem: f.quem === "cliente" ? "cliente" as const : "equipe" as const, texto: f.texto, em: f.em }));
+  const citadas = (provas && typeof provas === "object" ? provas : {}) as Record<string, ProvaCitada | undefined>;
+  const item = Object.fromEntries(obrigatorios.flatMap((k) => {
+    const c = citadas[k];
+    if (!c) return [];
+    const p = normalizarTexto(String(c.pergunta ?? ""));
+    // pergunta citada que ninguém da empresa fez: id -1, reprovada
+    const responde_a = p ? (falas.findLast((f) => f.quem !== "cliente" && normalizarTexto(f.texto).includes(p))?.id ?? -1) : null;
+    return [[k, { valor: campos[k]!, prova: String(c.frase ?? ""), responde_a }]];
+  }));
+  const erros = Array.isArray(contexto)
+    ? conferirProvas({ campos: item }, contexto.map((c) => ({ ...c, trecho: String(c?.trecho ?? "") })) as TrechoDeContexto[], falas, obrigatorios)
+    : [{ campo: "contexto", motivo: "contexto_ausente" }];
+  if (!erros.length) return atual;
+  return {
+    ok: false,
+    codigo: "PROVA_SEM_FRASE",
+    erro: `Não grave ainda: falta prova (${erros.map((e) => `${e.campo}: ${e.motivo}`).join("; ")}). Cite em provas a frase do cliente, copiada como ele escreveu (e em pergunta, a sua pergunta que ela respondeu). Se ele não disse, pergunte a ele.`,
+  };
 }
 
 /**

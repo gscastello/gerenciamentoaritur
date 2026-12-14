@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { cidadeDeCostumeDaVolta, conferirPedidoDoAtendente, diasAindaSemReserva, trechoDoPedidoAtual } from "./conferenciaDoAtendente.ts";
+import { cidadeDeCostumeDaVolta, conferirComProva, conferirPedidoDoAtendente, diasAindaSemReserva, trechoDoPedidoAtual } from "./conferenciaDoAtendente.ts";
 import { PERGUNTA_ILEGIVEL } from "./pedidoPuro.ts";
 
 // 10/12/2026 (quinta) às 10h de São Luís = 13h UTC; dados inventados
@@ -103,4 +103,69 @@ Deno.test("dia e cidade ditos pelo atendente e confirmados pelo cliente provam",
   const conversa = [cli("quero ir pra São Luís"), { quem: "bot", texto: "Então sábado, saída de Cantanhede", em: em(13) }, cli("ok")];
   assertEquals(codigo(conferirPedidoDoAtendente(volta, conversa, ctx)), "ok");
   assertEquals(codigo(conferirPedidoDoAtendente({ ...volta, ponto: "pirapemas" }, conversa, ctx)), "CIDADE_DA_VOLTA");
+});
+
+// prova por campo, por cima das conferências de sempre; dados inventados
+const conversaProvada = [cli("quero uma passagem pra amanhã saindo da Rua Exemplo 10")];
+const campos = { dia: "2026-12-11", sentido: "ida", quantidade: 1, embarque: "Rua Exemplo 10" };
+const frase = { frase: "uma passagem pra amanhã" };
+const provas = { dia: frase, sentido: frase, quantidade: frase, embarque: { frase: "saindo da Rua Exemplo 10" } };
+const passou = { ok: true } as const;
+
+Deno.test("prova: citação literal do cliente passa", () => {
+  assertEquals(codigo(conferirComProva(passou, campos, provas, [], conversaProvada)), "ok");
+});
+
+Deno.test("prova: ausente, inventada, só da empresa, de contexto ou de outro dia viram pergunta", () => {
+  const conversa = [...conversaProvada, { quem: "bot", texto: "São duas passagens?", em: em(13) }, cli("minha tia vai no domingo")];
+  const ruim = (p: unknown, contexto: unknown = []) => codigo(conferirComProva(passou, campos, p, contexto, conversa));
+  assertEquals(ruim(undefined), "PROVA_SEM_FRASE");
+  assertEquals(ruim({ ...provas, quantidade: undefined }), "PROVA_SEM_FRASE");
+  assertEquals(ruim({ ...provas, quantidade: { frase: "" } }), "PROVA_SEM_FRASE");
+  assertEquals(ruim({ ...provas, quantidade: { frase: "três passagens" } }), "PROVA_SEM_FRASE");
+  assertEquals(ruim({ ...provas, quantidade: { frase: "duas passagens" } }), "PROVA_SEM_FRASE");
+  assertEquals(ruim({ ...provas, quantidade: { ...frase, pergunta: "pergunta que ninguém fez" } }), "PROVA_SEM_FRASE");
+  assertEquals(ruim({ ...provas, dia: { frase: "vai no domingo" } }), "PROVA_SEM_FRASE");
+  assertEquals(ruim(provas, [{ tipo: "parente", trecho: conversaProvada[0].texto }]), "PROVA_SEM_FRASE");
+  assertEquals(ruim(provas, null), "PROVA_SEM_FRASE");
+});
+
+Deno.test("prova: o sim ao resumo prova os campos que o resumo diz", () => {
+  const resumo = "Amanhã, Ida, te buscando na Rua Exemplo 10 até Cantanhede, 1 passagem. Confirmo?";
+  const conversa = [cli("quero ir"), { quem: "bot", texto: resumo, em: em(13) }, cli("sim")];
+  const sim = { frase: "sim", pergunta: resumo };
+  const r = conferirComProva(passou, { ...campos, desembarque: "Cantanhede" }, { dia: sim, sentido: sim, quantidade: sim, embarque: sim, desembarque: sim }, [], conversa);
+  assertEquals(codigo(r), "ok");
+});
+
+Deno.test("prova: sem campo a gravar (só pagamento) não exige", () => {
+  assertEquals(codigo(conferirComProva(passou, { dia: null, quantidade: null }, undefined, undefined, [])), "ok");
+});
+
+// monotonicidade: com prova, só grava o que as conferências de sempre já gravariam, e a recusa delas não muda
+Deno.test("prova por cima nunca libera o que as conferências recusaram", () => {
+  const conversas = [
+    conversaProvada,
+    [cli("quero uma passagem")],
+    [cli("duas passagens pra amanhã")],
+    [cli("uma passagem pra São Luís amanhã")],
+    [cli("[áudio sem transcrição — ouça no WhatsApp]")],
+  ];
+  const pedidos = [ida, { ...ida, data: "2026-12-12" }, { ...ida, quantidade: 2 }, { ...ida, direcao: "volta" as const, ponto: "cantanhede" }];
+  let recusados = 0;
+  for (const conversa of conversas) {
+    for (const p of pedidos) {
+      const atual = conferirPedidoDoAtendente(p, conversa, ctx);
+      const citada = { frase: conversa[0].texto };
+      for (const pr of [undefined, {}, { dia: citada, sentido: citada, quantidade: citada, embarque: citada }]) {
+        const r = conferirComProva(atual, { dia: p.data, sentido: p.direcao, quantidade: p.quantidade, embarque: "Rua" }, pr, [], conversa);
+        if (!atual.ok) {
+          recusados++;
+          assertEquals(r, atual);
+        }
+        if (r.ok) assertEquals(atual.ok, true);
+      }
+    }
+  }
+  assertEquals(recusados > 0, true);
 });

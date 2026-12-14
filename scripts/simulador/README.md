@@ -47,7 +47,8 @@ por pseudônimos estáveis ao carregar (`pseudonimo.ts`). Testes e exemplos usam
    a pedido, para a ferramenta `criar_reserva` do atendente em modo prova, com a conversa só até antes do "Agendado ☑️"
    (a marca não existe) e `cliente_confirmou=true` (pior caso: o cliente diz "sim" ao resumo sem ler). Recusa com
    código = o atendente pergunta ao cliente; reserva "pendente" ou encomenda = pendência da equipe. Vaga sempre sobra
-   (o espelho não tem as vagas por dia): mede a leitura, não a lotação. Junta com `--projetar` para as variantes.
+   (o espelho não tem as vagas por dia): mede a leitura, não a lotação. A prova por campo fica de fora (não há IA para citar as frases): o
+   número é o teto do que se grava. Junta com `--projetar` para as variantes.
 
 ## Como ler
 
