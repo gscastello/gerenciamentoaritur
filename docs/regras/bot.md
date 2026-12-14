@@ -372,6 +372,13 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   **Cache do cliente** (issue #670): o que não muda de uma mensagem para a outra (cadastro, anotação, reservas,
   costume, ficha, ligações) tem ponto de cache próprio de 5 min; calendário (tem a hora), pedido em andamento, última
   pergunta e lições vêm depois dele. Nada que mude a cada mensagem pode entrar antes.
+  **Memória do pedido** (issue #672; `bot_pedidos`, `pedidoDoAtendente.ts`): a IA anota o pedido com a ferramenta
+  `anotar_pedido`, de preferência junto da própria resposta (sem chamada a mais), e recebe de volta o que falta em cada
+  item. Todo turno deixa o pedido com status: `gravado`, `esperando_cliente` (com o que falta e a pergunta feita),
+  `com_equipe` (equipe na conversa, transferência, sem resposta segura ou erro) ou `desistiu`. A anotação só lembra:
+  mensagem mais nova do cliente vale sobre ela, e gravar reserva continua conferindo a conversa. Parado há mais de 48 h
+  volta sem itens. Versão velha ou pedido aberto no meio: relê e tenta uma vez; turno mais novo vence. Teste e sombra
+  não gravam.
   **O que é preciso para reservar** (dono, 23/11 — issue #504: "não deixar nenhum agendamento para trás"): só o
   ESSENCIAL trava a reserva do atendente — dia, sentido, onde embarca (na Volta, a cidade e a rua/referência; na busca
   em casa, o endereço ou o bairro), quantidade (não dita = 1, escrita no resumo) e o telefone da conversa. Nome, onde
