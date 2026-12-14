@@ -110,3 +110,10 @@ Deno.test("variantes: marca com dados da equipe não vira 'IA inventou'", () => 
   const obs = CASO.obs.map((f) => (f.author === "equipe" ? { ...f, content: "Agendado ☑️ sex Volta 2P" } : f));
   assert(!gerarVariantes({ ...CASO, obs }).some((v) => v.padrao === "ia_inventa_sem_texto"));
 });
+
+Deno.test("postgrest: embutido com apelido lê do nome da tabela", () => {
+  const linhas = [{ id: "r1", trips: { direction: "volta" }, route_points: { code: "pirapemas" } }];
+  const [l] = filtrarLinhas(linhas, new URLSearchParams({ select: "id, trip:trips(direction), route_point:route_points(code)" }));
+  assertEquals(l.trip, { direction: "volta" });
+  assertEquals(l.route_point, { code: "pirapemas" });
+});

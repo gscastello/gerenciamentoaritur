@@ -21,6 +21,7 @@ import {
   andamentoPeloHorario,
   areaDoDesembarque,
   bairroDaTabela,
+  bairroPorApelido,
   bairroParecido,
   calcularTotal,
   costumeParaFerramenta,
@@ -42,7 +43,8 @@ import { detalhesDaAlteracao, lugaresAMais, montarAlteracao, mudaOValor, type Re
 import { lotadaPelaEquipe, viagensLotadasPelaEquipe } from "./recusaPura.ts";
 import { resolverBairro } from "./bairroResolver.ts";
 import { getBotContext } from "./botContext.ts";
-import { ehPostoCarone, type LugarNasCidades, lugarDeOutraCidade, PONTO_POSTO_CARONE, telefoneDoPassageiro } from "./rascunhoPuro.ts";
+import { ehPostoCarone, horaCivil, type LugarNasCidades, lugarDeOutraCidade, PONTO_POSTO_CARONE, telefoneDoPassageiro } from "./rascunhoPuro.ts";
+import { cidadeDeCostumeDaVolta, conferirPedidoDoAtendente, diasAindaSemReserva, type PedidoAConferir } from "./conferenciaDoAtendente.ts";
 import { variantesTelefone } from "./telefone.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 import { cabeEmPe, lugaresContraOSentido, trechoCurto } from "./ladoDaRota.ts";
@@ -81,6 +83,8 @@ export type ContextoDoAgente = {
   reservasCache?: any[];
   /** prova com uma conversa real: nada é gravado nem enviado (issue #501) */
   prova?: ProvaDoAtendente;
+  /** as falas do pedido (cliente e atendente/equipe), mais antigas primeiro: a conferência antes de gravar (issue #649) */
+  conversa: { quem: string; texto: string; em: string }[];
 };
 
 type Ferramenta = {
@@ -189,6 +193,10 @@ export const FERRAMENTAS: Ferramenta[] = [
         sentido_confirmado: {
           type: "boolean",
           description: "Só depois de um SENTIDO_NAO_COMBINA: true se o cliente confirmou que embarca e desce mesmo onde está no pedido.",
+        },
+        conferido_com_cliente: {
+          type: "boolean",
+          description: "Só depois de um NAO_BATE_COM_O_CLIENTE ou QUANTIDADE_SEM_PROVA: true se você perguntou aquele dado e o cliente confirmou o que está no pedido.",
         },
       },
       required: ["data", "direcao", "ponto", "quantidade", "cliente_confirmou"],
@@ -828,6 +836,54 @@ async function conferirLugares(
   return null;
 }
 
+/** Volta das reservas anteriores do cliente (na prova, só as de antes da conversa): o costume da cidade. */
+async function voltasAnteriores(ctx: ContextoDoAgente): Promise<{ direction: string; route_point_code: string }[]> {
+  const cliente = await clienteDaConversa(ctx);
+  if (!cliente) return [];
+  let q = supabaseAdmin
+    .from("reservations")
+    .select("status, trip:trips(direction), route_point:route_points(code)")
+    .eq("customer_id", cliente.id)
+    .is("deleted_at", null)
+    .neq("status", "cancelada");
+  if (ctx.prova) q = q.lt("created_at", ctx.prova.antesDe);
+  const { data } = await q.order("created_at", { ascending: false }).limit(20);
+  return ((data ?? []) as Linha[]).map((r) => ({ direction: r.trip?.direction ?? "", route_point_code: r.route_point?.code ?? "" }));
+}
+
+/** O nome do bairro como na tabela de São Luís (direto, pela memória de apelidos ou parecido); null = desconhecido. */
+async function bairroDeSaoLuis(bairro: string): Promise<string | null> {
+  const [{ data: tabela }, { data: apelidos }] = await Promise.all([
+    supabaseAdmin.from("neighborhood_pricing").select("neighborhood"),
+    supabaseAdmin.from("bairro_aliases").select("apelido, bairro, confirmado"),
+  ]);
+  const bairros = (tabela ?? []) as { neighborhood: string }[];
+  return bairroDaTabela(bairro, bairros)?.neighborhood ?? bairroPorApelido(bairro, (apelidos ?? []) as Linha[]) ??
+    bairroParecido(bairro, bairros)?.bairro.neighborhood ?? null;
+}
+
+/**
+ * Sem a marca da equipe, o código confere o que a IA leu contra a conversa antes de gravar (issue #649).
+ * `soLegivel`: só o que vale para qualquer gravação (mensagem ilegível, só áudio, viagem que já saiu).
+ */
+async function conferirComAConversa(ctx: ContextoDoAgente, p: PedidoAConferir, args: Linha, soLegivel = false) {
+  const costume = !soLegivel && p.direcao === "volta" ? cidadeDeCostumeDaVolta(await voltasAnteriores(ctx)) : null;
+  const locais = !soLegivel && p.ponto === "outro"
+    ? (((await supabaseAdmin.from("boarding_spot_prices").select("local")).data ?? []) as Linha[]).map((l) => String(l.local))
+    : undefined;
+  const r = conferirPedidoDoAtendente(p, ctx.conversa, {
+    bairroConhecido: !soLegivel && p.ponto === "busca" && p.bairro ? (await bairroDeSaoLuis(p.bairro)) != null : undefined,
+    hoje: ctx.hoje,
+    horaAgora: horaCivil(ctx.prova?.agora ?? new Date()),
+    costumeDaVolta: costume,
+    cidadeConfirmada: args.cidade_confirmada === true,
+    sentidoConfirmado: args.sentido_confirmado === true,
+    locaisDeOutros: locais,
+    conferido: soLegivel || args.conferido_com_cliente === true,
+  });
+  return r.ok ? null : { ok: false, codigo: r.codigo, erro: r.erro };
+}
+
 async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
   const valido = validarPedidoDeReserva(args, ctx.hoje);
   if (!valido.ok) return { ok: false, codigo: "PEDIDO_INCOMPLETO", problemas: valido.erros };
@@ -842,6 +898,24 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
     pedido.enderecoEmbarque = null;
   }
   if (!ponto) return { ok: false, codigo: "PONTO_NAO_EXISTE", erro: "Ponto de embarque desconhecido.", pontos_validos: resumoDosPontos(pontos) };
+
+  // "Pátio Norte" é Saramanta, "Janaína" é Vila Janaína: o bairro vai como a tabela chama (issue #649)
+  const bairroLido = pedido.bairro;
+  if (String(ponto.code) === "busca" && pedido.bairro) pedido.bairro = (await bairroDeSaoLuis(pedido.bairro)) ?? pedido.bairro;
+  const naConversa = await conferirComAConversa(
+    ctx,
+    {
+      data: pedido.data,
+      direcao: pedido.direcao,
+      ponto: String(ponto.code),
+      quantidade: pedido.quantidade,
+      desembarque: pedido.desembarque || null,
+      bairro: bairroLido,
+      endereco: pedido.enderecoEmbarque,
+    },
+    args,
+  );
+  if (naConversa) return naConversa;
 
   const lugarErrado = await conferirLugares(
     { direcao: pedido.direcao, bairro: pedido.bairro, endereco: pedido.enderecoEmbarque, desembarque: pedido.desembarque },
@@ -940,6 +1014,13 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
     motivoPendente = conferido.motivo ? `${conferido.motivo} (menciona "${cidadeFora}")` : null;
   }
 
+  // o cliente escreveu outro dia sem reserva (a volta do "ida dia 24 e volta dia 27"): não some calado (issue #649)
+  const reservados = [pedido.data, ...existentes.filter((r) => ["confirmada", "pendente"].includes(r.status)).map((r) => String(r.trip?.trip_date ?? ""))];
+  const semReserva = diasAindaSemReserva(ctx.conversa, reservados, ctx.hoje);
+  const outrosDias = semReserva.length
+    ? { dias_ainda_sem_reserva: semReserva, proximo_passo_dos_dias: "O cliente também escreveu esses dias. Se ainda não combinou, pergunte se quer reservar (e em que sentido)." }
+    : {};
+
   // o texto do desembarque que bate com um local cadastrado também vai como "área" (rota do motorista)
   const areas = await whatsappService.listDropoffAreas(pedido.direcao).catch(() => []);
   const dropoffArea = areaDoDesembarque(pedido.desembarque, areas);
@@ -978,6 +1059,7 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
       chave_pix: pix ? { chave: pix.key, titular: pix.name ?? null } : null,
       lembrete: pix ? "Se pagar por Pix, o cliente envia o comprovante aqui mesmo." : null,
       ...faltaCompletar,
+      ...outrosDias,
     };
   }
 
@@ -1033,6 +1115,7 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
       lembrete: pix ? "Se pagar por Pix, o cliente envia o comprovante aqui mesmo." : null,
       simulado: getBotContext()?.shadow === true,
       ...faltaCompletar,
+      ...outrosDias,
     };
   } catch (err) {
     if (err instanceof WhatsappServiceError && err.code === "RESERVATION_REJECTED") {
@@ -1101,6 +1184,8 @@ async function alterarReserva(args: Linha, ctx: ContextoDoAgente) {
   const a = montada.alteracao;
   const ponto = acharPonto(pontos, a.ponto);
   if (!ponto) return { ok: false, codigo: "PONTO_NAO_EXISTE", erro: "Ponto de embarque desconhecido.", pontos_validos: resumoDosPontos(pontos) };
+  const naConversa = await conferirComAConversa(ctx, { data: a.data, direcao: a.direcao, ponto: a.ponto, quantidade: a.quantidade }, args, true);
+  if (naConversa) return naConversa;
 
   if (a.mudou.ponto || a.mudou.embarque || a.mudou.desembarque) {
     const lugarErrado = await conferirLugares(a, ponto, args);

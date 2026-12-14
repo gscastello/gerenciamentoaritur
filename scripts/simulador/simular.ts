@@ -140,6 +140,7 @@ async function rodarAtendente(c: Linha, banco: stub.Banco, leitura: PedidoExtrai
   const acoes: Linha[] = [];
   const planejadas: ReturnType<typeof resumo>[] = [];
   const motivos: string[] = [];
+  const diasAbertos = new Set<string>();
   calar();
   try {
     await runWithBotContext(
@@ -176,6 +177,7 @@ async function rodarAtendente(c: Linha, banco: stub.Banco, leitura: PedidoExtrai
             cliente_confirmou: true,
           }, ctx as Parameters<typeof executarFerramenta>[2])) as Linha;
           const a = acoes.slice(antes).find((x) => x.tipo === "criar");
+          for (const d of (r?.dias_ainda_sem_reserva ?? []) as string[]) diasAbertos.add(d);
           if (r?.ok && a) {
             planejadas.push({
               trip_date: a.trip_date,
@@ -195,6 +197,8 @@ async function rodarAtendente(c: Linha, banco: stub.Banco, leitura: PedidoExtrai
         }
       },
     );
+    // dia escrito sem reserva nem pergunta deste turno: o atendente pergunta (resultado da ferramenta)
+    if ([...diasAbertos].some((d) => !planejadas.some((p) => p.trip_date === d))) motivos.push("DIA_AINDA_SEM_RESERVA");
     return { ok: true as const, planejadas, motivos, fonte: null, leitura };
   } catch (e) {
     return { ok: false as const, erro: String(e).slice(0, 200), semLeitura: false };

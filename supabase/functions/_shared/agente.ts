@@ -409,6 +409,7 @@ export async function responderComAgente(
     transferiu: false,
     silencio: false,
     parar: false,
+    conversa: historico,
   };
 
   const enviar = (texto: string) =>
