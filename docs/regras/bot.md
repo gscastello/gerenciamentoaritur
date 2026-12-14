@@ -234,6 +234,12 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   a frase pode querer dizer; avisa o cliente (`mensagemDeCancelamento`, mesma chave da confirmação). Pergunta, mudança de
   dia, só uma de várias passagens, encomenda, reserva paga, cliente que voltou atrás, equipe que marcou ou mexeu depois →
   pendência, nunca cancela. Próxima etapa (lançar pedidos claros sem a marca) só depois do banco de casos.
+  **"Despachar o agendamento" é cancelar** (dono, 14/12 — issue #664): só nas instruções do revisor (não no leitor do Agendado
+  nem no atendente). "Despachar" encomenda é enviar, nunca cancela. Na dúvida se o cliente larga uma reserva, o revisor põe em
+  cancelamentos com certeza baixa: vira pendência, nunca cancela sozinho. "…, entendeu?" no fim da frase é confirmação, não
+  pergunta ("Seu Ari, cancela?" continua pergunta). Quem não vai é dito pelo modelo (`quem_desiste`) e o código confere; sem
+  essa resposta, vale a trava das palavras. Áudio que cita dias que se contradizem: vale o trecho citado só se há mais de uma
+  reserva e ele aponta uma só.
   **Volta sem desembarque não é pendência** (dono, 23/11 — issue #497, `soFaltaDesembarqueDaVolta`): é São Luís. Só conta
   o lugar que o cliente escreveu e a reserva não tem.
   Duplicada do bot na mesma viagem → cancela a mais nova. Tudo auditado (`revisoes_reservas`, `audit_logs`,
