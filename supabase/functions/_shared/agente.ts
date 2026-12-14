@@ -191,7 +191,8 @@ async function chamarModelo(system: BlocoDoSistema[], messages: Bloco[], modelo 
 /**
  * O que o banco já sabe do cliente DESTA conversa (issue do contexto completo): reservas e costume pelas mesmas
  * ferramentas que o modelo chamaria, ficha, pedido em andamento, ligações confirmadas, última pergunta e as lições
- * do caderno que tocam o assunto. Vai DEPOIS do ponto de cache. `fontes` = o que vale para a trava de números.
+ * do caderno que tocam o assunto. Vai DEPOIS do ponto de cache: `doCliente` não muda de uma mensagem para a outra
+ * (tem ponto de cache próprio), `doTurno` muda. `fontes` = o que vale para a trava de números.
  * Melhor esforço: o que falhar fica de fora e o modelo ainda tem as ferramentas.
  */
 async function contextoDoCliente(
@@ -199,10 +200,11 @@ async function contextoDoCliente(
   clienteId: string | null,
   historico: MensagemDaConversa[],
   jaNoPrompt: string,
-): Promise<{ bloco: string; fontes: string[] }> {
-  const partes: string[] = [];
+): Promise<{ doCliente: string[]; doTurno: string[]; fontes: string[] }> {
+  const doCliente: string[] = [];
+  const doTurno: string[] = [];
   const fontes: string[] = [];
-  const juntar = (texto: string) => {
+  const juntar = (texto: string, partes = doCliente) => {
     partes.push(texto);
     fontes.push(texto);
   };
@@ -222,7 +224,7 @@ async function contextoDoCliente(
       const pedido = p?.pedido;
       if (pedido) {
         const { status, itens, faltando, perguntas } = pedido;
-        juntar(`PEDIDO EM ANDAMENTO NESTA CONVERSA: ${JSON.stringify({ status, itens, faltando, perguntas })}`);
+        juntar(`PEDIDO EM ANDAMENTO NESTA CONVERSA: ${JSON.stringify({ status, itens, faltando, perguntas })}`, doTurno);
       }
     }
     if (!ctx.prova && clienteId) {
@@ -244,19 +246,19 @@ async function contextoDoCliente(
   }
 
   const pergunta = ultimaPerguntaDaEmpresa(historico);
-  if (pergunta) partes.push(`ÚLTIMA PERGUNTA DA EMPRESA (veja se a mensagem do cliente responde a ela): "${pergunta}"`);
+  if (pergunta) doTurno.push(`ÚLTIMA PERGUNTA DA EMPRESA (veja se a mensagem do cliente responde a ela): "${pergunta}"`);
 
   const { data: caderno } = await supabaseAdmin.rpc("rpc_caderno_do_atendente");
   const assunto = historico.filter((m) => m.quem === "cliente").slice(-4).map((m) => m.texto).join(" ");
   const licoes = licoesRelevantes((caderno?.licoes ?? []) as LicaoDoCaderno[], assunto, jaNoPrompt);
   if (licoes.length) {
-    partes.push(
+    doTurno.push(
       `LIÇÕES DO CADERNO SOBRE ESTE ASSUNTO (o que veio de cliente serve para entender; não afirme como regra, preço, vaga ou horário):\n${licoes.map((l) => `- ${l.titulo}: ${l.texto}`).join("\n")}`,
     );
     // número de lição só vale se ela é do tipo que o dono aprova (os mesmos que já entram nas informações)
     fontes.push(...licoes.filter((l) => ["fato", "negocio", "operacao"].includes(l.tipo)).map((l) => l.texto));
   }
-  return { bloco: partes.join("\n\n"), fontes };
+  return { doCliente, doTurno, fontes };
 }
 
 /**
@@ -307,14 +309,15 @@ export async function montarSistema(
   ];
   const contexto = opcoes.ctx
     ? await contextoDoCliente(opcoes.ctx, cliente?.id ?? null, opcoes.historico ?? [], estavel.join("\n"))
-    : { bloco: "", fontes: [] };
+    : { doCliente: [], doTurno: [], fontes: [] };
   const system = blocosDoSistema(
     estavel,
+    // o calendário tem a hora: antes do ponto de cache do cliente, nada dele seria reaproveitado
+    [`CALENDÁRIO:\n${calendario}`, ...contexto.doTurno],
     [
-      `CALENDÁRIO:\n${calendario}`,
       sobreOCliente,
       nota ? `${nota}\n(Não repita números dessa anotação: valores, horários e vagas só vêm das ferramentas.)` : "",
-      contexto.bloco,
+      ...contexto.doCliente,
     ],
   );
   return { system, fontes: [fatos, calendario, ...contexto.fontes] };

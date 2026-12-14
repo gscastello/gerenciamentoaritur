@@ -478,7 +478,8 @@ export const whatsappService = {
       .eq("customer_id", customerId)
       .in("status", ["confirmada", "pendente", "espera"])
       .is("deleted_at", null)
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .order("id"); // empate (ida e volta gravadas juntas): ordem fixa, o texto vai para o cache do modelo
     if (error) throw new WhatsappServiceError(`Falha ao listar reservas: ${error.message}`);
     // trip/route_point são joins de 1 linha, mas o tipo inferido os dá como lista
     // biome-ignore lint/suspicious/noExplicitAny: ver acima
