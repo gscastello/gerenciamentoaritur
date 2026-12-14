@@ -1,5 +1,6 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { compararCasoComAcoes, separarEsperado } from "./casoAcaoPura.ts";
+import { compararCaso, type ViagemDoCaso } from "./avaliacaoPura.ts";
+import { compararCasoComAcoes, compararDoCaso, separarEsperado } from "./casoAcaoPura.ts";
 
 const viagem = { trip_date: "2030-01-10", direction: "ida", route_point_code: "pirapemas", quantity: 1, type: "passagem" };
 const alvo = { trip_date: "2030-01-12", direction: "volta" };
@@ -60,4 +61,19 @@ Deno.test("esperado criar e o leitor só perguntou = pendente", () => {
 
 Deno.test("caso fora do formato nunca dá certo", () => {
   assertEquals(compararCasoComAcoes([{ acao: "voar" }], {}).resultado, "errado");
+});
+
+Deno.test("avaliar-bot: caso sem cancelar dá exatamente o resultado do compararCaso", () => {
+  const casos: [ViagemDoCaso[], ViagemDoCaso[]][] = [[[viagem as ViagemDoCaso], [viagem as ViagemDoCaso]], [[viagem as ViagemDoCaso], []], [[], [viagem as ViagemDoCaso]], [[], []]];
+  for (const [esperado, planejadas] of casos) {
+    for (const opcoes of [{}, { motivos: ["sem_data"], pendenteOk: true }, { mudouDepois: true }]) {
+      assertEquals(compararDoCaso(esperado, { planejadas }, opcoes), compararCaso(esperado, planejadas, opcoes));
+    }
+  }
+});
+
+Deno.test("avaliar-bot: caso com cancelar passa quando o revisor cancela", () => {
+  const esperado = [{ acao: "cancelar", ...alvo }];
+  assertEquals(compararDoCaso(esperado, { planejadas: [], cancelamentos: [{ ...alvo, quantity: 1 }] }).resultado, "certo");
+  assertEquals(compararDoCaso(esperado, { planejadas: [], cancelamentos: [] }).resultado, "faltou");
 });

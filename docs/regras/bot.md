@@ -310,6 +310,9 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   outra pessoa **corrigiu** (mudou o que o bot gravou), **completou** (preencheu o que estava vazio/"a confirmar") e
   **cancelou**. Acerto = lançadas sem correção ÷ lançadas. É o número que decide quando ligar o modo `ia`; todo erro do
   bot vira um teste de regressão antes de ser corrigido.
+- **Caso que espera cancelamento** (issue #628, `acao: "cancelar"`): a avaliação roda o revisor como estava na hora do caso
+  (`revisarCliente` com `momento`): reservas, conversa, auditoria e pagamentos até ali, sempre simulando (não cancela, não avisa,
+  não grava). A resposta do modelo fica em `bot_leituras_memo` (30 dias): a primeira vez exige `pago: true`, depois é de graça.
 - **Banco de casos reais e avaliação** (issue #419, `database/111`, função `avaliar-bot`, `avaliacaoPura.ts`): meta do
   dono **99,9%** — um erro faz o passageiro perder a viagem. Cada "Agendado ☑️" real vira um caso em `bot_casos`
   (`fn_gerar_casos_bot`): a conversa até a marca e as viagens que ficaram (cancelada em até 30 min = correção da equipe;
