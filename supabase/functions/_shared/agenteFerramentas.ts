@@ -44,7 +44,7 @@ import { lotadaPelaEquipe, viagensLotadasPelaEquipe } from "./recusaPura.ts";
 import { resolverBairro } from "./bairroResolver.ts";
 import { getBotContext } from "./botContext.ts";
 import { ehPostoCarone, horaCivil, type LugarNasCidades, lugarDeOutraCidade, PONTO_POSTO_CARONE, telefoneDoPassageiro } from "./rascunhoPuro.ts";
-import { cidadeDeCostumeDaVolta, conferirPedidoDoAtendente, diasAindaSemReserva, type PedidoAConferir } from "./conferenciaDoAtendente.ts";
+import { cidadeDeCostumeDaVolta, conferirComProva, conferirPedidoDoAtendente, diasAindaSemReserva, type PedidoAConferir } from "./conferenciaDoAtendente.ts";
 import { variantesTelefone } from "./telefone.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 import { cabeEmPe, lugaresContraOSentido, trechoCurto } from "./ladoDaRota.ts";
@@ -83,6 +83,8 @@ export type ContextoDoAgente = {
   reservasCache?: any[];
   /** prova com uma conversa real: nada é gravado nem enviado (issue #501) */
   prova?: ProvaDoAtendente;
+  /** só o simulador: não há IA para citar as frases (mede o teto do que as outras conferências deixam gravar) */
+  semProvaPorCampo?: boolean;
   /** as falas do pedido (cliente e atendente/equipe), mais antigas primeiro: a conferência antes de gravar (issue #649) */
   conversa: { quem: string; texto: string; em: string }[];
 };
@@ -95,6 +97,32 @@ type Ferramenta = {
 
 const DATA = { type: "string", description: "Data no formato AAAA-MM-DD (use o calendário do prompt)." };
 const DIRECAO = { type: "string", enum: ["ida", "volta"], description: "ida = São Luís → Pirapemas/Cantanhede; volta = o sentido contrário." };
+
+const CITACAO = {
+  type: "object",
+  properties: {
+    frase: { type: "string", description: "Trecho da mensagem do CLIENTE que sustenta este campo, copiado como ele escreveu." },
+    pergunta: { type: "string", description: "Se a frase é a resposta a uma pergunta ou resumo da empresa ('sim', 'isso', 'duas'), copie essa pergunta." },
+  },
+  required: ["frase"],
+};
+const PROVAS = {
+  type: "object",
+  description: "A prova de cada campo que será gravado (na alteração, só dos que mudam). Nunca invente nem parafraseie: sem frase do cliente, pergunte a ele.",
+  properties: { dia: CITACAO, sentido: CITACAO, quantidade: CITACAO, embarque: CITACAO, desembarque: CITACAO },
+};
+const CONTEXTO = {
+  type: "array",
+  description: "Trechos do cliente que você leu e NÃO usou no pedido (história, outra pessoa, outro pedido). Lista vazia se não houver.",
+  items: {
+    type: "object",
+    properties: {
+      tipo: { type: "string", enum: ["compromisso", "parente", "motivo", "endereco_de_outro", "outro_pedido", "historia"] },
+      trecho: { type: "string" },
+    },
+    required: ["tipo", "trecho"],
+  },
+};
 
 export const FERRAMENTAS: Ferramenta[] = [
   {
@@ -177,6 +205,8 @@ export const FERRAMENTAS: Ferramenta[] = [
         desembarque: { type: "string", description: "Onde ele desce: a cidade (São Luís, Pirapemas, Cantanhede ou cidade do caminho) e, se ele disse, o lugar. Opcional." },
         forma_pagamento: { type: "string", enum: ["dinheiro", "pix", "cartao"] },
         cliente_confirmou: { type: "boolean", description: "true só se o cliente confirmou o resumo com um sim claro nesta conversa." },
+        provas: PROVAS,
+        contexto: CONTEXTO,
         telefone_passageiro: {
           type: "string",
           description: "Só se ele marca para OUTRA pessoa: o telefone do passageiro (do card '[contato compartilhado: …]' ou digitado).",
@@ -199,7 +229,7 @@ export const FERRAMENTAS: Ferramenta[] = [
           description: "Só depois de um NAO_BATE_COM_O_CLIENTE ou QUANTIDADE_SEM_PROVA: true se você perguntou aquele dado e o cliente confirmou o que está no pedido.",
         },
       },
-      required: ["data", "direcao", "ponto", "quantidade", "cliente_confirmou"],
+      required: ["data", "direcao", "ponto", "quantidade", "cliente_confirmou", "provas", "contexto"],
     },
   },
   {
@@ -220,10 +250,12 @@ export const FERRAMENTAS: Ferramenta[] = [
         nova_forma_pagamento: { type: "string", enum: ["dinheiro", "pix", "cartao"] },
         novo_nome: { type: "string", description: "Só se o cliente corrigiu ou completou o nome do passageiro desta reserva." },
         cliente_confirmou: { type: "boolean" },
+        provas: PROVAS,
+        contexto: CONTEXTO,
         cidade_confirmada: { type: "boolean", description: "Só depois de um CIDADE_A_CONFIRMAR, se o cliente confirmou a cidade." },
         sentido_confirmado: { type: "boolean", description: "Só depois de um SENTIDO_NAO_COMBINA, se o cliente confirmou." },
       },
-      required: ["reserva_id", "cliente_confirmou"],
+      required: ["reserva_id", "cliente_confirmou", "provas", "contexto"],
     },
   },
   {
@@ -866,12 +898,18 @@ async function bairroDeSaoLuis(bairro: string): Promise<string | null> {
  * Sem a marca da equipe, o código confere o que a IA leu contra a conversa antes de gravar (issue #649).
  * `soLegivel`: só o que vale para qualquer gravação (mensagem ilegível, só áudio, viagem que já saiu).
  */
-async function conferirComAConversa(ctx: ContextoDoAgente, p: PedidoAConferir, args: Linha, soLegivel = false) {
+async function conferirComAConversa(
+  ctx: ContextoDoAgente,
+  p: PedidoAConferir,
+  args: Linha,
+  campos: Parameters<typeof conferirComProva>[1],
+  soLegivel = false,
+) {
   const costume = !soLegivel && p.direcao === "volta" ? cidadeDeCostumeDaVolta(await voltasAnteriores(ctx)) : null;
   const locais = !soLegivel && p.ponto === "outro"
     ? (((await supabaseAdmin.from("boarding_spot_prices").select("local")).data ?? []) as Linha[]).map((l) => String(l.local))
     : undefined;
-  const r = conferirPedidoDoAtendente(p, ctx.conversa, {
+  const atual = conferirPedidoDoAtendente(p, ctx.conversa, {
     bairroConhecido: !soLegivel && p.ponto === "busca" && p.bairro ? (await bairroDeSaoLuis(p.bairro)) != null : undefined,
     hoje: ctx.hoje,
     horaAgora: horaCivil(ctx.prova?.agora ?? new Date()),
@@ -881,6 +919,7 @@ async function conferirComAConversa(ctx: ContextoDoAgente, p: PedidoAConferir, a
     locaisDeOutros: locais,
     conferido: soLegivel || args.conferido_com_cliente === true,
   });
+  const r = ctx.semProvaPorCampo ? atual : conferirComProva(atual, campos, args.provas, args.contexto, ctx.conversa);
   return r.ok ? null : { ok: false, codigo: r.codigo, erro: r.erro };
 }
 
@@ -914,6 +953,13 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
       endereco: pedido.enderecoEmbarque,
     },
     args,
+    {
+      dia: pedido.data,
+      sentido: pedido.direcao,
+      quantidade: pedido.quantidade,
+      embarque: pedido.enderecoEmbarque || bairroLido || String(ponto.name ?? ponto.code),
+      desembarque: pedido.desembarque,
+    },
   );
   if (naConversa) return naConversa;
 
@@ -1184,7 +1230,15 @@ async function alterarReserva(args: Linha, ctx: ContextoDoAgente) {
   const a = montada.alteracao;
   const ponto = acharPonto(pontos, a.ponto);
   if (!ponto) return { ok: false, codigo: "PONTO_NAO_EXISTE", erro: "Ponto de embarque desconhecido.", pontos_validos: resumoDosPontos(pontos) };
-  const naConversa = await conferirComAConversa(ctx, { data: a.data, direcao: a.direcao, ponto: a.ponto, quantidade: a.quantidade }, args, true);
+  // prova só do que muda
+  const mudados = {
+    dia: a.data !== atual.data ? a.data : null,
+    sentido: a.direcao !== atual.direcao ? a.direcao : null,
+    quantidade: a.quantidade !== atual.quantidade ? a.quantidade : null,
+    embarque: a.mudou.ponto || a.mudou.embarque ? a.endereco || a.bairro || String(ponto.name ?? ponto.code) : null,
+    desembarque: a.mudou.desembarque ? a.desembarque : null,
+  };
+  const naConversa = await conferirComAConversa(ctx, { data: a.data, direcao: a.direcao, ponto: a.ponto, quantidade: a.quantidade }, args, mudados, true);
   if (naConversa) return naConversa;
 
   if (a.mudou.ponto || a.mudou.embarque || a.mudou.desembarque) {

@@ -163,6 +163,7 @@ async function rodarAtendente(c: Linha, banco: stub.Banco, leitura: PedidoExtrai
             silencio: false,
             parar: false,
             prova: { antesDe: new Date(marca).toISOString(), agora, turno: 0, acoes },
+            semProvaPorCampo: true,
             conversa,
           };
           const antes = acoes.length;

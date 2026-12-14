@@ -100,7 +100,9 @@ export function conferirProvas(
     erros.push({ campo: "desembarque", motivo: "embarque_igual_ao_desembarque" });
   } else if (emb?.prova && des?.prova && normalizarTexto(emb.prova) === normalizarTexto(des.prova)) {
     // a mesma frase só prova os dois se citar os dois lugares ("de X para Y")
-    const p = normalizarTexto(emb.prova);
+    // ...e um "sim" ao resumo vale se o resumo cita os dois
+    const pergunta = emb.responde_a != null ? falas.find((x) => String(x.id) === String(emb.responde_a))?.texto : "";
+    const p = normalizarTexto(`${emb.prova} ${pergunta ?? ""}`);
     for (const [k, c] of [["embarque", emb], ["desembarque", des]] as const) {
       if (!p.includes(normalizarTexto(String(c.valor ?? "")))) erros.push({ campo: k, motivo: "mesma_prova_nos_dois_lugares" });
     }
