@@ -13,11 +13,13 @@
 // Use uma rodada própria (ex.: "atendente-2026-11-23"); o custo de cada caso vai em `tokens.custo_usd`.
 
 import { bairroDaTabela } from "../_shared/agentePuro.ts";
-import { compararCaso, type ViagemDoCaso } from "../_shared/avaliacaoPura.ts";
+import { type ViagemDoCaso } from "../_shared/avaliacaoPura.ts";
+import { compararDoCaso, esperaCancelar } from "../_shared/casoAcaoPura.ts";
 import { type CampoDaReserva, esperadoNaHoraDaMarca, type MudancaDoCampo, quemMudou } from "../_shared/mudancaDepoisDaMarca.ts";
 import { responderTurno, simularAtendimento } from "../_shared/provaDoAtendente.ts";
 import { compararProva, type EsperadaComPreco } from "../_shared/provaPura.ts";
 import { simularAgendado } from "../_shared/rascunhoReserva.ts";
+import { revisarCliente } from "../_shared/revisor.ts";
 import { travarCusto } from "../_shared/semCusto.ts";
 import { supabaseAdmin } from "../_shared/supabaseAdmin.ts";
 
@@ -31,9 +33,21 @@ function evento(nome: string, dados: Record<string, unknown>) {
 // deno-lint-ignore no-explicit-any
 type Linha = Record<string, any>;
 
+/** O que o revisor de reservas cancelaria na hora do caso (o único que cancela pela conversa, issue #628). */
+async function cancelamentosDoRevisor(caso: Linha, fresco: boolean) {
+  const { data: cliente, error } = await supabaseAdmin.rpc("fn_cliente_por_telefone", { p_telefone: String(caso.telefone) });
+  if (error || !cliente) throw new Error(`cliente do caso não encontrado: ${error?.message ?? ""}`);
+  const r: Linha = await revisarCliente(String(cliente), "", { momento: { em: String(caso.marca_em), fresco } });
+  if (r.resultado === "erro") throw new Error(String(r.erro));
+  return { cancelamentos: r.cancelamentos ?? [], pendencias: r.pendencias ?? [], custo: Number(r.custo ?? 0) };
+}
+
 async function avaliarCaso(caso: Linha, rodada: string, versao: string | null, modelo: string | null, memoria: boolean, bairros: { neighborhood: string }[]) {
   try {
-    const r = await simularAgendado({
+    const cancela = esperaCancelar(caso.esperado);
+    // caso só de cancelar não tem marca de Agendado: em produção a leitura não roda, só o revisor
+    const soCancela = cancela && (caso.esperado as Linha[]).every((e) => e.acao === "cancelar");
+    const r = soCancela ? { planejadas: [], motivos: [], diasSemPedido: [], releu: false, tokens: {} } : await simularAgendado({
       conversationId: caso.conversation_id,
       chatwootConversationId: Number(caso.chatwoot_conversation_id),
       mensagemId: Number(caso.mensagem_id),
@@ -55,7 +69,8 @@ async function avaliarCaso(caso: Linha, rodada: string, versao: string | null, m
       notes: p.notes ?? null,
     }));
     await supabaseAdmin.from("bot_avaliacoes").delete().eq("rodada", rodada).eq("caso_id", caso.id).eq("resultado", "erro");
-    const cmp = compararCaso((caso.esperado ?? []) as ViagemDoCaso[], planejadas, {
+    const revisao = cancela ? await cancelamentosDoRevisor(caso, !memoria) : null;
+    const cmp = compararDoCaso(caso.esperado, { planejadas, cancelamentos: revisao?.cancelamentos }, {
       motivos: r.motivos,
       pendenteOk: caso.pendente_ok === true,
       // a reserva mudou depois de uma nova mensagem do cliente e ninguém conferiu (issue #508)
@@ -67,9 +82,14 @@ async function avaliarCaso(caso: Linha, rodada: string, versao: string | null, m
       caso_id: caso.id,
       resultado: cmp.resultado,
       diferencas: cmp.diferencas,
-      lido: { planejadas, motivos: r.motivos, dias_sem_pedido: r.diasSemPedido },
+      lido: {
+        planejadas,
+        motivos: r.motivos,
+        dias_sem_pedido: r.diasSemPedido,
+        ...(revisao ? { cancelamentos: revisao.cancelamentos, pendencias: revisao.pendencias } : {}),
+      },
       releu: r.releu,
-      tokens: r.tokens,
+      tokens: revisao ? { ...r.tokens, custo_usd: revisao.custo } : r.tokens,
       versao,
     });
     return cmp.resultado;

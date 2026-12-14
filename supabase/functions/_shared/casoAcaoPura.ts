@@ -137,3 +137,17 @@ export function compararCasoComAcoes(esperado: unknown, feito: AcoesFeitas, opco
   const resultado = errado ? "errado" : faltou ? "faltou" : pendente && !opcoes.pendenteOk ? "pendente" : "certo";
   return { resultado, diferencas };
 }
+
+/**
+ * A comparação que o avaliar-bot usa: só o caso que espera um cancelamento passa pelo comparador por ação;
+ * os outros seguem exatamente no `compararCaso`, como antes.
+ */
+export function compararDoCaso(esperado: unknown, feito: AcoesFeitas, opcoes: Parameters<typeof compararCaso>[2] = {}): ResultadoDoCaso {
+  return esperaCancelar(esperado)
+    ? compararCasoComAcoes(esperado, feito, opcoes)
+    : compararCaso((esperado ?? []) as ViagemDoCaso[], feito.planejadas ?? [], opcoes);
+}
+
+export function esperaCancelar(esperado: unknown): boolean {
+  return Array.isArray(esperado) && esperado.some((e) => eObjeto(e) && e.acao === "cancelar");
+}

@@ -36,6 +36,7 @@ import {
 } from "./revisaoPura.ts";
 import { falhaDoServicoDaIa, sistemaComCache, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
 import { situacaoDaIa } from "./rascunhoReserva.ts";
+import { SemLeituraGuardada, semCusto } from "./semCusto.ts";
 import {
   FERRAMENTA_RESPOSTA,
   FERRAMENTA_TRIAGEM,
@@ -90,16 +91,22 @@ async function tetoDoMes(): Promise<number> {
   return Number.isFinite(v) && v >= 0 ? v : TETO_PADRAO_USD;
 }
 
-/** Reservas futuras do passageiro, no formato do revisor. */
-async function reservasDoCliente(customerId: string, hoje: string, botId: string | null) {
-  const { data } = await supabaseAdmin
+/**
+ * Reservas futuras do passageiro, no formato do revisor. `ate` (avaliação de caso antigo, issue #628):
+ * as que existiam e não estavam canceladas naquele instante.
+ * shortcut: dia, ponto e quantidade são os de hoje; reconstruir pela auditoria se um caso depender disso.
+ */
+async function reservasDoCliente(customerId: string, hoje: string, botId: string | null, ate?: string) {
+  const q = supabaseAdmin
     .from("reservations")
     .select(
       "id, status, type, quantity, unit_price, pickup_neighborhood, pickup_detail, dropoff_location, dropoff_area, created_by, created_at, trip_id, extra_data, trips!inner(trip_date, direction), route_points(code, name)",
     )
     .eq("customer_id", customerId)
-    .is("deleted_at", null)
-    .in("status", ["confirmada", "pendente"])
+    .is("deleted_at", null);
+  const { data } = await (ate
+    ? q.lt("created_at", ate).or(`status.neq.cancelada,cancelled_at.gte.${ate}`)
+    : q.in("status", ["confirmada", "pendente"]))
     .gte("trips.trip_date", hoje)
     .order("created_at");
   return ((data ?? []) as Linha[]).map((r): ReservaRevisada & { _bruta: Linha } => ({
@@ -114,7 +121,7 @@ async function reservasDoCliente(customerId: string, hoje: string, botId: string
     quantidade: r.quantity ?? 1,
     valor: r.unit_price == null ? null : Number(r.unit_price),
     tipo: r.type === "encomenda" ? "encomenda" : "passagem",
-    status: r.status,
+    status: ate && r.status !== "pendente" ? "confirmada" : r.status,
     criada_pelo_bot: !!botId && r.created_by === botId,
     criada_em: r.created_at,
     _bruta: r,
@@ -122,7 +129,7 @@ async function reservasDoCliente(customerId: string, hoje: string, botId: string
 }
 
 /** Conversa do passageiro (14 dias): o texto todo para o modelo e só cliente+equipe para a prova. */
-async function conversaDoCliente(telefone: string, aPartirDe?: string) {
+async function conversaDoCliente(telefone: string, aPartirDe?: string, ate?: string) {
   const { data: variantes } = await supabaseAdmin.rpc("fn_variantes_telefone", { p_telefone: telefone });
   const formas = ((variantes as string[] | null) ?? [telefone]).flatMap((v) => [v, `55${v}`]);
   const { data: convs } = await supabaseAdmin
@@ -132,12 +139,13 @@ async function conversaDoCliente(telefone: string, aPartirDe?: string) {
     .is("deleted_at", null);
   const ids = ((convs ?? []) as Linha[]).map((c) => c.id);
   if (!ids.length) return { texto: "", prova: "", falas: [] as FalaDaRevisao[], chatwoot: null as number | null };
-  const desde = aPartirDe ?? new Date(Date.now() - 14 * 86400 * 1000).toISOString();
-  const { data: obs } = await supabaseAdmin
+  const desde = aPartirDe ?? new Date((ate ? Date.parse(ate) : Date.now()) - 14 * 86400 * 1000).toISOString();
+  const q = supabaseAdmin
     .from("bot_observations")
     .select("author, content, created_at")
     .in("conversation_id", ids)
-    .gte("created_at", desde)
+    .gte("created_at", desde);
+  const { data: obs } = await (ate ? q.lte("created_at", ate) : q)
     .order("created_at")
     .limit(200);
   const rotulo: Record<string, string> = { cliente: "CLIENTE", equipe: "EQUIPE", bot: "BOT", bot_rascunho: "BOT" };
@@ -159,16 +167,17 @@ async function conversaDoCliente(telefone: string, aPartirDe?: string) {
 const fmtSoHora = new Intl.DateTimeFormat("en-GB", { timeZone: "America/Fortaleza", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 /** Viagens dos últimos 10 dias (para o revisor não confundir pedido antigo com o atual). */
-async function viagensPassadas(customerId: string, hoje: string): Promise<string> {
-  const desde = new Date(Date.now() - 10 * 86400 * 1000).toISOString().slice(0, 10);
-  const { data } = await supabaseAdmin
+async function viagensPassadas(customerId: string, hoje: string, ate?: string): Promise<string> {
+  const desde = new Date((ate ? Date.parse(ate) : Date.now()) - 10 * 86400 * 1000).toISOString().slice(0, 10);
+  const q = supabaseAdmin
     .from("reservations")
-    .select("status, pickup_detail, dropoff_location, quantity, trips!inner(trip_date, direction), route_points(code)")
+    .select(`status, ${ate ? "cancelled_at, " : ""}pickup_detail, dropoff_location, quantity, trips!inner(trip_date, direction), route_points(code)`)
     .eq("customer_id", customerId)
     .is("deleted_at", null)
     .gte("trips.trip_date", desde)
     .lt("trips.trip_date", hoje);
-  const linhas = ((data ?? []) as Linha[]).map((r) =>
+  const { data } = await (ate ? q.lt("created_at", ate) : q);
+  const linhas = ((data ?? []) as Linha[]).map((r) => ate && Date.parse(r.cancelled_at) >= Date.parse(ate) ? { ...r, status: "confirmada" } : r).map((r) =>
     `- ${r.trips.direction === "ida" ? "Ida" : "Volta"} ${String(r.trips.trip_date).split("-").reverse().slice(0, 2).join("/")} · ponto ${r.route_points?.code ?? "?"} · embarque "${r.pickup_detail ?? ""}" · ${r.quantity} passagem(ns) · ${r.status}`
   );
   return linhas.length ? linhas.join("\n") : "(nenhuma nos últimos 10 dias)";
@@ -202,17 +211,42 @@ async function chamarRevisor(
   return { entrada: bloco?.input ?? null, custo: custoUsd(modelo, corpo.usage) };
 }
 
+/**
+ * Avaliação (issue #628): a resposta do revisor fica guardada, como a leitura do Agendado (issue #494). A chave
+ * é modelo, instruções fixas e conteúdo; as instruções sobre o passageiro e o costume (os de hoje) ficam fora
+ * dela para a próxima rodada não pagar de novo.
+ */
+async function chamarRevisorGuardado(
+  fresco: boolean,
+  system: ReturnType<typeof sistemaComCache>,
+  conteudo: string,
+  modelo = MODELO,
+): Promise<{ entrada: Linha | null; custo: number }> {
+  const partes = [modelo, JSON.stringify(FERRAMENTA_DA_REVISAO), system[0].text, conteudo];
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(partes)));
+  const chave = `revisor:${[...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+  if (!fresco) {
+    const { data } = await supabaseAdmin.from("bot_leituras_memo").select("pedidos").eq("chave", chave).maybeSingle();
+    if (data) return { entrada: (data.pedidos as Linha).entrada, custo: 0 };
+  }
+  if (semCusto()) throw new SemLeituraGuardada(modelo);
+  const lido = await chamarRevisor(system, conteudo, modelo);
+  const { error } = await supabaseAdmin.from("bot_leituras_memo").upsert({ chave, pedidos: { entrada: lido.entrada } });
+  if (error) evento("bot_aviso", { aviso: "leitura_do_revisor_nao_guardada", erro: error.message });
+  return lido;
+}
+
 /** Por reserva, quando uma pessoa (não o bot) mudou cada campo — o revisor não desfaz (issue #389). */
-async function mudancasDaEquipe(ids: string[], botId: string | null) {
+async function mudancasDaEquipe(ids: string[], botId: string | null, ate?: string) {
   const out: Record<string, ReturnType<typeof camposMudadosPelaEquipe>> = {};
   if (!ids.length) return out;
-  const { data } = await supabaseAdmin
+  const q = supabaseAdmin
     .from("audit_logs")
     .select("entity_id, before_data, after_data, performed_by, performed_at")
     .eq("entity_table", "reservations")
     .in("entity_id", ids)
-    .eq("action", "update")
-    .limit(1000);
+    .eq("action", "update");
+  const { data } = await (ate ? q.lte("performed_at", ate) : q).limit(1000);
   const porReserva = new Map<string, MudancaAuditada[]>();
   for (const l of (data ?? []) as Linha[]) {
     porReserva.set(l.entity_id, [...(porReserva.get(l.entity_id) ?? []), l as MudancaAuditada]);
@@ -394,28 +428,30 @@ async function geografiaDeSaoLuis() {
 }
 
 /** Reservas com pagamento recebido: o revisor não cancela (reembolso é com a equipe — issue #490). */
-async function reservasPagas(ids: string[]): Promise<string[]> {
+async function reservasPagas(ids: string[], ate?: string): Promise<string[]> {
   if (!ids.length) return [];
-  const { data, error } = await supabaseAdmin
+  const q = supabaseAdmin
     .from("payments")
     .select("reservation_id")
     .in("reservation_id", ids)
     .eq("status", "pago")
     .is("deleted_at", null);
+  const { data, error } = await (ate ? q.lte("created_at", ate) : q);
   if (error) return ids; // sem saber, trata como paga: vira pendência, nunca cancela às cegas
   return ((data ?? []) as Linha[]).map((p) => String(p.reservation_id));
 }
 
 /** Última vez que uma PESSOA (não o bot) mexeu em cada reserva, inclusive restaurar uma cancelada (issue #490). */
-async function mexidaPelaEquipe(ids: string[], botId: string | null): Promise<Record<string, string>> {
+async function mexidaPelaEquipe(ids: string[], botId: string | null, ate?: string): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
   if (!ids.length) return out;
-  const { data, error } = await supabaseAdmin
+  const q = supabaseAdmin
     .from("audit_logs")
     .select("entity_id, performed_by, performed_at")
     .eq("entity_table", "reservations")
     .in("entity_id", ids)
-    .not("performed_by", "is", null)
+    .not("performed_by", "is", null);
+  const { data, error } = await (ate ? q.lte("performed_at", ate) : q)
     .order("performed_at", { ascending: false })
     .limit(500);
   if (error) throw new Error(`audit_logs: ${error.message}`); // sem a auditoria não se cancela às cegas
@@ -442,15 +478,24 @@ export async function revisarCliente(
     triagem?: string;
     /** outra pessoa pede mudança na reserva deste passageiro (issue #608): a conversa é a dela */
     pedidoDeOutro?: { telefone: string; reservaId: string; desde: string };
+    /** avaliação de caso antigo (issue #628): revisa como estava em `em`, sempre simulando; `fresco` relê */
+    momento?: { em: string; fresco?: boolean };
   } = {},
 ) {
   const outro = opcoes.pedidoDeOutro;
   let aConfirmar: Mudanca | null = null;
   const diretas: Correcao[] = [];
   const triagem = opcoes.triagem ?? TRIAGEM;
-  const simular = opcoes.simular === true;
+  const momento = opcoes.momento;
+  const simular = opcoes.simular === true || !!momento;
   const equipeConfirmou = opcoes.equipeConfirmou === true;
-  const hoje = diaCivil(new Date());
+  // como o Agendado simulado: o que chegou até 30 s depois da mensagem do caso
+  const ate = momento ? new Date(Date.parse(momento.em) + 30_000).toISOString() : undefined;
+  const instante = () => ate ? new Date(ate) : new Date();
+  const hoje = diaCivil(instante());
+  const ler = (system: ReturnType<typeof sistemaComCache>, conteudo: string, modelo?: string) =>
+    momento ? chamarRevisorGuardado(momento.fresco === true, system, conteudo, modelo) : chamarRevisor(system, conteudo, modelo);
+  const cancelamentos: { trip_date: string; direction: "ida" | "volta"; quantity: number }[] = [];
   const { data: bot } = await supabaseAdmin.from("users").select("id").eq("name", "Bot WhatsApp").maybeSingle();
   const botId: string | null = bot?.id ?? null;
   const { data: cliente } = await supabaseAdmin
@@ -479,12 +524,12 @@ export async function revisarCliente(
     }
   };
   try {
-    const reservas = (await reservasDoCliente(customerId, hoje, botId)).filter((r) => !outro || r.id === outro.reservaId);
+    const reservas = (await reservasDoCliente(customerId, hoje, botId, ate)).filter((r) => !outro || r.id === outro.reservaId);
     if (!reservas.length) {
       if (linhaId) await gravar({ assinatura: assinaturaAntes, resultado: "ok" });
       return { resultado: "ok", semReserva: true };
     }
-    const conversa = await conversaDoCliente(outro?.telefone ?? cliente.phone, outro?.desde);
+    const conversa = await conversaDoCliente(outro?.telefone ?? cliente.phone, outro?.desde, ate);
     // o resumo vai sempre ao dono da reserva; quem pediu recebe texto sem dados
     const doDono = outro ? (await conversaDoCliente(cliente.phone)).chatwoot : conversa.chatwoot;
     const chatwootDoDono = outro && doDono === conversa.chatwoot ? null : doDono;
@@ -497,6 +542,8 @@ export async function revisarCliente(
     for (const id of dup.cancelar) {
       if (simular) {
         aplicados.push(`[simulação] cancelaria a reserva repetida ${id.slice(0, 8)}`);
+        const x = reservas.find((y) => y.id === id) as ReservaRevisada;
+        cancelamentos.push({ trip_date: x.data, direction: x.direcao, quantity: x.quantidade });
         continue;
       }
       const { data, error } = await supabaseAdmin.rpc("rpc_cancel_reservation", { p_reservation_id: id, p_actor: botId });
@@ -507,7 +554,7 @@ export async function revisarCliente(
     }
     for (const grupo of dup.pendentes) pendenciasTexto.push(`Reservas repetidas na mesma viagem (${grupo.map((i) => i.slice(0, 8)).join(", ")}): a equipe lançou alguma — conferir.`);
     // viagem de hoje que já saiu não é revisada (não há mais o que corrigir)
-    const agora = fmtSoHora.format(new Date());
+    const agora = fmtSoHora.format(instante());
     const ativas = reservas.filter((r) =>
       !dup.cancelar.includes(r.id) && !(r.data === hoje && viagemDeHojeJaSaiu(r.direcao, agora))
     );
@@ -535,7 +582,7 @@ export async function revisarCliente(
         instrucoesDoRevisor({ pontos: lista.map((p) => `- ${p.direction}: ${p.code} = ${p.name}`).join("\n"), hoje }),
         extras,
       );
-      const passadas = await viagensPassadas(customerId, hoje);
+      const passadas = await viagensPassadas(customerId, hoje, ate);
       const marcaDaEquipe = outro
         ? "QUEM ESCREVE NESTA CONVERSA NÃO É O PASSAGEIRO: é outra pessoa pedindo mudança na reserva que este passageiro marcou. Aponte só o que o pedido dela muda nesta reserva, com o trecho literal.\n\n"
         : equipeConfirmou
@@ -543,12 +590,12 @@ export async function revisarCliente(
         : "";
       const conteudo = `${marcaDaEquipe}PASSAGEIRO: ${cliente.name || "(sem nome)"}\n\nRESERVAS FUTURAS (revise estas):\n${reservasParaOPrompt(ativas, nomes)}\n\nVIAGENS PASSADAS (já feitas; os pedidos delas na conversa NÃO valem para as futuras):\n${passadas}\n\nCONVERSA (mais antiga primeiro):\n${conversa.texto}`;
       // a triagem só fecha a revisão quando não acha nada; a "Atualizado ☑️" da equipe vai direto ao capaz
-      let r = !outro && triagem && podeTriar(conversa.falas, equipeConfirmou) ? await chamarRevisor(system, conteudo, triagem) : null;
+      let r = !outro && triagem && podeTriar(conversa.falas, equipeConfirmou) ? await ler(system, conteudo, triagem) : null;
       if (r) custo += r.custo;
       if (r && triagemLimpa(r.entrada)) {
         modeloUsado = triagem;
       } else {
-        r = await chamarRevisor(system, conteudo);
+        r = await ler(system, conteudo);
         custo += r.custo;
         modeloUsado = MODELO;
       }
@@ -560,16 +607,16 @@ export async function revisarCliente(
       // 2a) desistência do cliente: cancela sozinho só com todas as travas (issue #490)
       const pedidosDeCancelar = cancelamentosValidos(r.entrada?.cancelamentos);
       const idsDeCancelar = pedidosDeCancelar.map((c) => c.reserva_id).filter((id) => ativas.some((x) => x.id === id));
-      const equipeMexeu = await mexidaPelaEquipe(idsDeCancelar, botId);
+      const equipeMexeu = await mexidaPelaEquipe(idsDeCancelar, botId, ate);
       for (const x of outro ? [] : ativas) {
         const em = x._bruta.extra_data?.de_outro?.em;
-        if (em && !(Date.parse(equipeMexeu[x.id]) > Date.parse(em))) equipeMexeu[x.id] = em;
+        if (em && !(ate && em > ate) && !(Date.parse(equipeMexeu[x.id]) > Date.parse(em))) equipeMexeu[x.id] = em;
       }
       const desistencias = decidirCancelamentos(pedidosDeCancelar, {
         reservas: ativas,
         conversa: conversa.prova,
         falas: conversa.falas,
-        pagas: await reservasPagas(idsDeCancelar),
+        pagas: await reservasPagas(idsDeCancelar, ate),
         confirmadoPelaEquipe: equipeConfirmou,
         mexidaPelaEquipe: equipeMexeu,
       });
@@ -584,6 +631,7 @@ export async function revisarCliente(
         }
         if (simular) {
           aplicados.push(`[simulação] cancelaria a ${qual}: "${c.evidencia}"`);
+          cancelamentos.push({ trip_date: alvo.data, direction: alvo.direcao, quantity: alvo.quantidade });
           continue;
         }
         const { data, error } = await supabaseAdmin.rpc("rpc_cancel_reservation", { p_reservation_id: alvo.id, p_actor: botId });
@@ -603,7 +651,7 @@ export async function revisarCliente(
       // a desistência tratada não vira pendência de novo pela observação do modelo
       if (canceladas.length && canceladas.length === ativas.length) observacoes = null;
       const restantes = ativas.filter((x) => !canceladas.some((c) => c.id === x.id));
-      const naMao = await mudancasDaEquipe(ativas.map((x) => x.id), botId);
+      const naMao = await mudancasDaEquipe(ativas.map((x) => x.id), botId, ate);
       // não vale contra o próprio pedido de outra pessoa, que pode pedir de novo
       for (const x of outro ? [] : ativas) naMao[x.id] = comPedidoDeOutro(naMao[x.id], x._bruta.extra_data?.de_outro);
       const decisao = decidirRevisao(achados.filter((a) => restantes.some((x) => x.id === a.reserva_id)), {
@@ -653,7 +701,7 @@ export async function revisarCliente(
     // 3) preço pela tabela, com os dados já corrigidos
     if (simular) {
       evento("revisor_simulacao", { aplicados: aplicados.length, pendencias: pendenciasTexto.length, custo });
-      return { resultado: "simulacao", aplicados, pendencias: pendenciasTexto, achados, custo, modelo: modeloUsado, aConfirmar, diretas };
+      return { resultado: "simulacao", aplicados, pendencias: pendenciasTexto, achados, custo, modelo: modeloUsado, aConfirmar, diretas, cancelamentos };
     }
     const depois = (await reservasDoCliente(customerId, hoje, botId)).filter((r) => !outro || r.id === outro.reservaId);
     for (const r of depois) {
@@ -683,7 +731,8 @@ export async function revisarCliente(
     evento("revisor_cliente", { resultado, aplicados: aplicados.length, pendencias: pendenciasTexto.length, custo, equipe: equipeConfirmou });
     return { resultado, aplicados, pendencias: pendenciasTexto.length, aConfirmar, diretas };
   } catch (err) {
-    await gravar({
+    // simulação não grava nada
+    if (!simular) await gravar({
       assinatura: assinaturaAntes,
       resultado: "erro",
       erro: String(err).slice(0, 500),
@@ -691,7 +740,7 @@ export async function revisarCliente(
     });
     evento("bot_erro", { etapa: "revisor", erro: String(err).slice(0, 300) });
     // a IA recusou ou caiu: aviso único "IA fora do ar" (issue #462)
-    if (falhaDoServicoDaIa(String(err))) await situacaoDaIa(String(err));
+    if (!momento && falhaDoServicoDaIa(String(err))) await situacaoDaIa(String(err));
     return { resultado: "erro", erro: String(err) };
   }
 }
