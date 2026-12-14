@@ -511,3 +511,54 @@ Deno.test("#611: áudio que cita o pedido antigo e termina em \"tá bom?\" cance
     if (decidir(t, t) !== 0) throw new Error(t);
   }
 });
+
+Deno.test("cancelamento: confirmação no fim, quem não vai dito pelo modelo e trecho que aponta a reserva", async () => {
+  const { decidirCancelamentos, cancelamentosValidos } = await import("./revisaoPura.ts");
+  const r = (id: string, data: string, direcao: "ida" | "volta") => ({ id, criada_em: "2026-12-01T10:00:00-03:00", data, direcao, quantidade: 1, tipo: "passagem" });
+  const decidir = (texto: string, o: { evidencia?: string; quem?: string; reservas?: unknown[]; alvo?: string; tipo?: string } = {}) =>
+    decidirCancelamentos(
+      cancelamentosValidos([{ reserva_id: o.alvo ?? "r1", evidencia: o.evidencia ?? texto, certeza: "alta", intencao: "cancelar_tudo", quem_desiste: o.quem }]),
+      {
+        reservas: (o.reservas ?? [{ ...r("r1", "2026-12-05", "volta"), tipo: o.tipo ?? "passagem" }]),
+        falas: [{ quem: "cliente", texto, em: "2026-12-03T10:00:00-03:00" }],
+        conversa: texto,
+      } as never,
+    );
+  const cancela = (t: string, o?: Parameters<typeof decidir>[1]) => decidir(t, o).cancelar.map((c) => c.reserva_id);
+  // 1) "…, entendeu?" é confirmação; o pedido em forma de pergunta continua pergunta
+  assertEquals(cancela("Cancela essa passagem, porque eu falei com o senhor, entendeu? Era pra outra pessoa. Só cancela ela mesmo."), ["r1"]);
+  assertEquals(cancela("Pode cancelar minha passagem, sabe?"), ["r1"]);
+  for (const t of ["Posso cancelar?", "Seu Ari, cancela?", "Seu Ari, posso cancelar?", "Entendeu? Cancela a passagem", "Cancela a passagem? Ou deixo?"]) {
+    assertEquals(cancela(t), [], t);
+  }
+  // 2a) o modelo diz quem não vai: "meu amigo" é vocativo
+  const vocativo = "Meu amigo, cancela pra mim a passagem";
+  assertEquals(cancela(vocativo), []); // sem a resposta do modelo, vale a trava das palavras
+  assertEquals(cancela(vocativo, { quem: "outra_pessoa" }), []);
+  assertEquals(cancela(vocativo, { quem: "cliente" }), ["r1"]);
+  assertEquals(cancela("Minha mãe não vai mais", { quem: "outra_pessoa" }), []);
+  assertEquals(cancela("Eu não vou mais"), ["r1"]);
+  assertEquals(cancela("Eu não vou mais", { quem: "outra_pessoa" }), []);
+  assertEquals(cancelamentosValidos([{ reserva_id: "r1", evidencia: "x", quem_desiste: "ninguém" }])[0].quem_desiste, undefined);
+  // 2b) o áudio inteiro cita dias que se contradizem: vale o trecho, se aponta uma só de várias
+  const duas = [r("r1", "2026-12-04", "ida"), r("r2", "2026-12-05", "volta")];
+  const audio = "Meu amigo, cancela pra mim a volta do sábado, porque eu vou amanhã, mas vou ter que voltar amanhã mesmo. Eu vou só na ida mesmo.";
+  const trecho = "cancela pra mim a volta do sábado";
+  assertEquals(cancela(audio, { quem: "cliente", evidencia: trecho, reservas: duas, alvo: "r2" }), ["r2"]);
+  assertEquals(cancela(audio, { quem: "cliente", evidencia: trecho, reservas: duas, alvo: "r1" }), []); // o modelo apontou a outra
+  assertEquals(cancela(audio, { quem: "cliente", evidencia: "cancela pra mim", reservas: duas, alvo: "r2" }), []); // trecho sem dizer qual
+  // uma reserva só: o trecho não substitui o áudio que cita outro dia
+  assertEquals(cancela("Não vou mais amanhã, cancela a de sábado", { evidencia: "cancela a de sábado", reservas: [r("r1", "2026-12-05", "volta")] }), []);
+  // 3) "despachar" uma encomenda nunca cancela sozinho
+  assertEquals(cancela("Vou despachar a encomenda, pode cancelar", { tipo: "encomenda" }), []);
+});
+
+Deno.test("instruções do revisor: despachar o agendamento é desistir; na dúvida, certeza baixa", async () => {
+  const { instrucoesDoRevisor, FERRAMENTA_DA_REVISAO } = await import("./revisaoPura.ts");
+  const t = instrucoesDoRevisor({ pontos: "", hoje: "2026-12-14" });
+  assert(t.includes('"Despachar o agendamento"'));
+  assert(t.includes("ENCOMENDA é enviar"));
+  assert(t.includes('certeza "baixa" (vira pendência'));
+  const itens = FERRAMENTA_DA_REVISAO.input_schema.properties.cancelamentos.items;
+  assert(itens.required.includes("quem_desiste"));
+});
