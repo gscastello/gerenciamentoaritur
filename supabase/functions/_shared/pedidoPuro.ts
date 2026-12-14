@@ -3,6 +3,7 @@
 // Andamento do PEDIDO do atendente (issue #655; linha de bot_pedidos, database/150) — PURO, sem rede.
 // Diz o que falta, qual é o próximo passo e monta o resumo sem IA. Não interpreta o cliente.
 import { bloco } from "./confirmacaoAoCliente.ts";
+import { normalizarTexto } from "./grafia.ts";
 import { ehMensagemIlegivel } from "./rascunhoPuro.ts";
 
 /** Texto aprovado pelo dono em 08/12 (spec do atendente, §3). */
@@ -67,7 +68,11 @@ const assinatura = (itens: ItemDoPedido[]) =>
   JSON.stringify(itens.map((i) => [
     i.acao,
     i.reservation_id ?? "",
-    Object.entries(i.campos).filter(([, v]) => v != null && v !== "").sort(([a], [b]) => a.localeCompare(b)),
+    Object.entries(i.campos)
+      .filter(([, v]) => v != null && v !== "")
+      // "Rua X, 10" e "rua x 10" são o mesmo endereço: não pede o sim de novo
+      .map(([k, v]) => [k, typeof v === "string" ? normalizarTexto(v) : v] as const)
+      .sort(([a], [b]) => a.localeCompare(b)),
   ]));
 
 /** "gravar" só com o resumo enviado, o "sim" do cliente e nada mudado depois. Pedido fechado nunca grava. */
@@ -79,6 +84,29 @@ export function proximoPasso(pedido: Pedido, conferencia: ConferenciaDoPedido, m
   const sim = pedido.status === "esperando_sim" && pedido.sim_message_id != null && !!pedido.resumo_enviado &&
     assinatura(pedido.itens) === assinatura(pedido.resumo_enviado);
   return sim ? "gravar" : "resumir";
+}
+
+/**
+ * O cliente já disse sim a ESTE item: o resumo dele foi enviado num turno anterior, nada mudou e a mensagem de agora
+ * é posterior. Se o "sim" é mesmo um sim quem diz é a IA (cliente_confirmou); aqui só se confere o resto (issue #674).
+ */
+export function temSim(
+  salvo: { resumo_enviado?: ItemDoPedido[] | null; ultima_mensagem_id?: number | null } | null,
+  item: ItemDoPedido,
+  mensagemId: number,
+  mensagens: MensagemDoPedido[],
+): boolean {
+  const resumo = (salvo?.resumo_enviado ?? []).find((r) => assinatura([r]) === assinatura([item]));
+  if (!resumo || !(mensagemId > (salvo!.ultima_mensagem_id ?? 0))) return false;
+  const pedido: Pedido = {
+    status: "esperando_sim",
+    itens: [item],
+    resumo_enviado: [resumo],
+    sim_message_id: mensagemId,
+    ultima_mensagem_id: salvo!.ultima_mensagem_id,
+  };
+  // o essencial já foi conferido por quem grava; aqui só barra mensagem ilegível depois do resumo
+  return !ilegivelNoPedido(mensagens, pedido);
 }
 
 const reais = (v: number) => `R$ ${v.toFixed(2).replace(".", ",")}`;

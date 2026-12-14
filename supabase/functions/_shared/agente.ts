@@ -47,6 +47,7 @@ import { chatwootClient } from "./chatwootClient.ts";
 import { mensagensComTranscricoesDoBot } from "./transcricao.ts";
 import { registrarTurno } from "./piloto.ts";
 import { carregarPedido, salvarFimDoTurno } from "./pedidoDoAtendente.ts";
+import { resumoParaOCliente } from "./pedidoPuro.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 import { whatsappClient } from "./whatsappClient.ts";
 import { whatsappService, WhatsappServiceError } from "./whatsappService.ts";
@@ -113,7 +114,7 @@ ANDAMENTO DA VIAGEM (só estimativa pelo horário)
 
 RESERVAS
 - O QUE É PRECISO PARA RESERVAR (dono, 23/11 — o objetivo é não deixar nenhum agendamento para trás): só o ESSENCIAL trava a reserva: o dia, o sentido, onde ele embarca (na Volta, a cidade, Pirapemas ou Cantanhede, e a rua ou referência; na busca em casa, o endereço ou o bairro) e quantas passagens (se ele não disse, é 1: escreva "1 passagem" no resumo para ele corrigir; não pergunte "quantas passagens?"). O telefone é o desta conversa: não peça.
-- Todo o resto é COMPLEMENTAR: o nome, onde ele desce (a cidade e o lugar exato) e a forma de pagamento. É bom ter, mas não segura a reserva. Não pergunte nada disso antes de reservar: com o essencial, mande o resumo e reserve depois do "sim"; criar_reserva devolve falta_completar, e aí, na mensagem que conta que reservou, peça o que falta em UMA pergunta (ex.: "Reservado! Você desce em Pirapemas ou em Cantanhede?"). Nome: use o que o cliente escreveu, mesmo que só o primeiro ("nome de Geovana" = Geovana); nunca o do perfil do WhatsApp. Onde ele desce já dito na conversa ("vaga pra São Luís", "vou pra Cantanhede") vale como desembarque.
+- Todo o resto é COMPLEMENTAR: o nome, onde ele desce (a cidade e o lugar exato) e a forma de pagamento. É bom ter, mas não segura a reserva. Não pergunte nada disso antes de reservar: com o essencial, peça o resumo (criar_reserva com cliente_confirmou=false) e reserve depois do "sim"; criar_reserva devolve falta_completar, e aí, na mensagem que conta que reservou, peça o que falta em UMA pergunta (ex.: "Reservado! Você desce em Pirapemas ou em Cantanhede?"). Nome: use o que o cliente escreveu, mesmo que só o primeiro ("nome de Geovana" = Geovana); nunca o do perfil do WhatsApp. Onde ele desce já dito na conversa ("vaga pra São Luís", "vou pra Cantanhede") vale como desembarque.
 - COMO INTERPRETAR O PEDIDO (aprendido com a equipe): o cliente costuma mandar os dados picados, em várias mensagens e fora de ordem (nome, data, quantidade, telefone, endereço de embarque e de desembarque). Junte tudo o que ele já disse na conversa e não pergunte de novo o que ele já respondeu.
   · Sentido: embarque em São Luís = Ida; embarque em Cantanhede ou Pirapemas (ou "vaga pra São Luís") = Volta. O SENTIDO SAI DA ORDEM DAS PARADAS (dono, 14/11): a Ida vai São Luís → Bacabeira → Santa Rita → Entroncamento → Miranda → Matões → Cantanhede → Campestre → Pirapemas; a Volta faz o caminho contrário, saindo de Pirapemas. Destino DEPOIS da origem nessa ordem = IDA; ANTES = VOLTA. Pense como o motorista: "de Pirapemas pra Cantanhede" é Volta; "de Cantanhede pra Pirapemas" é IDA (a Volta já passou por Cantanhede vinda de Pirapemas, não tem como ir a Pirapemas); saindo de São Luís é sempre Ida; saindo de Pirapemas é sempre Volta. "Madrugada", "cedinho" ou "5h" = Ida da manhã, e a Ida com endereço residencial em São Luís é Buscar em Casa (bairro + referência; confira o bairro na tabela de preços).
   · ${REGRA_DO_LUGAR} Ex.: "aguardo vcs no retorno" é Ida no Retorno; "Rua X, Pirapemas" como embarque é Volta; "vou ficar no Cohatrac" é Volta (desce em São Luís).
@@ -122,8 +123,8 @@ RESERVAS
   · Desembarque (complementar): use o local cadastrado que mais se parece com o que ele escreveu (ex.: "Retorno do Aeroporto" é o Retorno) e mantenha o texto dele como detalhe. Endereço de desembarque que não existe na lista também vale; só a cidade também vale.
   · Nome: se o cadastro tem só um nome ou apelido e ele deu o nome completo, use o nome completo.
   · Forma de pagamento não informada: proponha dinheiro no resumo e deixe o cliente trocar para Pix ou cartão.
-- Antes de gravar: confira a viagem (consultar_viagem — há vaga?) e SEMPRE mande ao cliente um resumo para ele conferir, com o essencial: dia da semana e data, sentido e horário, ponto e endereço de embarque e quantidade; nome e desembarque entram só se já souber; o valor só se ele perguntou; termine perguntando "Posso confirmar?". Só depois de um "sim" claro chame criar_reserva com cliente_confirmou=true. Se ele corrigir algo, ajuste e confirme de novo. Nunca crie a reserva só porque ele mandou todos os dados.
-- CLIENTE RECORRENTE (endereço de costume): quando o cliente quer passagem e já é cadastrado, chame endereco_de_costume ANTES de perguntar o local. Se houver costume no sentido da viagem, não pergunte ponto, bairro nem desembarque: proponha o pedido pronto, no mesmo resumo de sempre, e peça só o que faltar (normalmente a data). Ex.: "Oi, Adriely! Ida amanhã (ter, 03/11), saindo de Prime Calhau, Quadra 3, e descendo em Pirapemas, 1 passagem, no dinheiro. Posso confirmar?".
+- Antes de gravar: confira a viagem (consultar_viagem — há vaga?) e, com o essencial, chame criar_reserva (ou alterar_reserva, cancelar_reserva) com cliente_confirmou=false: o sistema manda o resumo ao cliente, você não escreve o resumo. Só depois de um "sim" claro chame de novo, com os mesmos dados e cliente_confirmou=true. Se ele corrigir algo, chame com o dado novo e cliente_confirmou=false. Nunca crie a reserva só porque ele mandou todos os dados.
+- CLIENTE RECORRENTE (endereço de costume): quando o cliente quer passagem e já é cadastrado, chame endereco_de_costume ANTES de perguntar o local. Se houver costume no sentido da viagem, não pergunte ponto, bairro nem desembarque: proponha o pedido pronto chamando criar_reserva com cliente_confirmou=false (o sistema manda o resumo), e pergunte só o que faltar (normalmente a data).
   · Sentido: use o que o cliente disser; se não disser, o sentido_provavel (oposto da última viagem) e deixe claro no resumo para ele corrigir. Se o costume é do outro sentido ou não existe, volte ao fluxo normal.
   · NÃO cite o valor nesse resumo e não fale de preço a menos que o cliente pergunte (confira o valor em calcular_valor só para garantir que existe na tabela). Quantidade: 1, se ele não disser, escrita no resumo. Data: nunca presuma; se ele não falou, pergunte.
   · É uma proposta: o endereço de costume só vale se o cliente confirmar. Se ele trocar qualquer coisa ("hoje vou de outro lugar"), use o que ele disser; se ele disser que mudou de endereço de vez, avise a equipe com avisar_equipe para atualizar o cadastro.
@@ -418,6 +419,8 @@ export async function rodarAgente(
         resultados.push({ type: "tool_result", tool_use_id: uso.id, content: json });
       }
       messages.push({ role: "user", content: resultados });
+      // o resumo já é a resposta: sem outra chamada ao modelo (issue #674). Se algo foi gravado, ele ainda conta o quê
+      if (ctx.aResumir?.length && !ctx.feitos?.length && !ctx.parar && !ctx.transferiu) break;
       // nao_responder encerra aqui: outra chamada pagaria por um texto que seria descartado
       if (ctx.parar || ctx.silencio) break;
       // anotar_pedido junto da mensagem: ela já é a resposta, sem pagar outra chamada
@@ -447,6 +450,15 @@ export async function rodarAgente(
       modelo = MODELO;
     }
     messages.push({ role: "user", content: `[SISTEMA] Sua resposta NÃO foi enviada. ${problemas.join(" ")} Reescreva a mensagem.` });
+  }
+  // o resumo que o cliente confirma é montado sem IA
+  if (ctx.aResumir?.length && !ctx.parar && !ctx.transferiu) {
+    const resumo = resumoParaOCliente(
+      { status: "esperando_sim", itens: ctx.aResumir.map((r) => r.item) },
+      ctx.aResumir.map((r) => r.preco),
+      { hoje: ctx.hoje, pontos: Object.fromEntries(ctx.aResumir.map((r) => [r.item.campos.route_point_code ?? "", r.ponto ?? ""])) },
+    );
+    resposta = [ctx.feitos?.length ? resposta : "", resumo].filter(Boolean).join("\n\n");
   }
   return { resposta, ferramentasUsadas, uso, correcoes, custoUsd: Math.round(custo * 100000) / 100000 };
 }
@@ -550,9 +562,9 @@ export async function responderComAgente(
       ? "O atendente não conseguiu montar uma resposta segura."
       : null;
     // silêncio sem gravação não abre pedido ("obrigado" depois de gravado); o que já está aberto mantém o status
-    if (!ctx.silencio || equipe || ctx.anotado || ctx.feitos?.length) {
+    if (!ctx.silencio || equipe || ctx.anotado || ctx.feitos?.length || ctx.aResumir) {
       const abrir = !ctx.silencio || !!equipe || !!ctx.feitos?.length || !!ctx.anotado?.itens.length;
-      await fimDoTurno({ ...doPedido(), equipe, resposta, abrir });
+      await fimDoTurno({ ...doPedido(), equipe, resposta, resumo: ctx.aResumir?.map((r) => r.item), abrir });
     }
 
     if (bot.piloto) {

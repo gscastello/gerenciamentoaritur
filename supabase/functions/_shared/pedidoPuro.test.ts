@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { fecharTurno, ilegivelNoPedido, type ItemDoPedido, itensAnotados, oQueFalta, type Pedido, proximoPasso, resumoParaOCliente } from "./pedidoPuro.ts";
+import { fecharTurno, ilegivelNoPedido, type ItemDoPedido, itensAnotados, oQueFalta, type Pedido, proximoPasso, resumoParaOCliente, temSim } from "./pedidoPuro.ts";
 import { MENSAGEM_ILEGIVEL } from "./rascunhoPuro.ts";
 
 const item: ItemDoPedido = {
@@ -88,4 +88,14 @@ Deno.test("o que o modelo anota é conferido", () => {
     itensAnotados([{ acao: "criar", trip_date: "amanhã", direction: "volta", quantity: 0, route_point_code: "pirapemas", outro: 1 }]),
     [{ acao: "criar", reservation_id: null, campos: { direction: "volta", route_point_code: "pirapemas" }, prova: {} }],
   );
+});
+
+Deno.test("#674 só há sim com resumo enviado antes, igual, e mensagem nova legível", () => {
+  const i: ItemDoPedido = { acao: "criar", campos: { trip_date: "2026-12-15", direction: "ida", quantity: 1, pickup_detail: "Rua X, 10" }, prova: {} };
+  const salvo = { resumo_enviado: [i], ultima_mensagem_id: 5 };
+  const msg = (id: number, texto: string) => [{ id, quem: "cliente", texto }];
+  assert(temSim(salvo, { ...i, campos: { ...i.campos, pickup_detail: "rua x 10" } }, 6, msg(6, "sim")));
+  assert(!temSim(null, i, 6, msg(6, "sim")));
+  assert(!temSim(salvo, i, 5, msg(5, "sim")));
+  assert(!temSim(salvo, { ...i, campos: { ...i.campos, quantity: 2 } }, 6, msg(6, "sim")));
 });
