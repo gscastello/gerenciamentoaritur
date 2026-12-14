@@ -43,6 +43,12 @@ por pseudônimos estáveis ao carregar (`pseudonimo.ts`). Testes e exemplos usam
 
    e rodar o passo 2 de novo.
 
+4. **Atendente conversacional sem a marca** (`--atendente`, issue #648): a mesma leitura (guardada ou ideal) vai, pedido
+   a pedido, para a ferramenta `criar_reserva` do atendente em modo prova, com a conversa só até antes do "Agendado ☑️"
+   (a marca não existe) e `cliente_confirmou=true` (pior caso: o cliente diz "sim" ao resumo sem ler). Recusa com
+   código = o atendente pergunta ao cliente; reserva "pendente" ou encomenda = pendência da equipe. Vaga sempre sobra
+   (o espelho não tem as vagas por dia): mede a leitura, não a lotação. Junta com `--projetar` para as variantes.
+
 ## Como ler
 
 - `por fonte da leitura`: `memo` = leitura da produção (fiel); `leitura ideal` = sem leitura guardada.
@@ -50,6 +56,8 @@ por pseudônimos estáveis ao carregar (`pseudonimo.ts`). Testes e exemplos usam
   quantidade e pendência que a produção. Diferença em caso avaliado por código mais antigo é a mudança do código.
 - Projeção: `grava_errado` (crítica) e `cala` (alta) violam a regra; `pergunta` e `certo` não.
   `precisa de leitor` = a conversa mudou e só uma leitura nova da IA diria o resultado.
+- `--atendente`: `sozinho` (gravou sem perguntar), `pergunta` (recusou com código e perguntaria ao cliente), `equipe`
+  (pendência), `nada` (nem gravou nem perguntou).
 
 ## Próximo passo (não feito): leitor barato para as variantes de texto
 
