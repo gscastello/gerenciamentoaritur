@@ -522,13 +522,17 @@ export type BlocoDoSistema = { type: "text"; text: string; cache_control?: { typ
 
 /**
  * Instruções do modelo com cache de prompt. O cache só reaproveita um início idêntico,
- * byte a byte (ferramentas + bloco estável). O que muda a cada minuto ou por cliente vai
- * no bloco variável, depois do ponto de cache; antes dele, nada seria reaproveitado.
+ * byte a byte (ferramentas + bloco estável). O que muda por cliente vai depois do ponto de cache; `doCliente`
+ * (igual durante a conversa) ganha o seu, e o que muda a cada mensagem (`variavel`) fica depois dos dois.
  */
-export function blocosDoSistema(estavel: string[], variavel: string[]): BlocoDoSistema[] {
+export function blocosDoSistema(estavel: string[], variavel: string[], doCliente: string[] = []): BlocoDoSistema[] {
   const juntar = (partes: string[]) => partes.filter(Boolean).join("\n\n");
   // 1 h (issue #504): entre uma conversa e outra passam de 5 a 60 min; com 5 min o cache era regravado a cada conversa
   const blocos: BlocoDoSistema[] = [{ type: "text", text: juntar(estavel), cache_control: { type: "ephemeral", ttl: "1h" } }];
+  // 5 min (issue #670): na maioria das vezes a mensagem seguinte vem em menos de 5 min ou depois de 1 h; e o
+  // ponto de 1 h tem de vir antes dos de 5 min
+  const cliente = juntar(doCliente);
+  if (cliente) blocos.push({ type: "text", text: cliente, cache_control: { type: "ephemeral" } });
   const resto = juntar(variavel);
   if (resto) blocos.push({ type: "text", text: resto });
   return blocos;
