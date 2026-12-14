@@ -46,6 +46,7 @@ import { getBotContext } from "./botContext.ts";
 import { ehPostoCarone, horaCivil, type LugarNasCidades, lugarDeOutraCidade, PONTO_POSTO_CARONE, telefoneDoPassageiro } from "./rascunhoPuro.ts";
 import { cidadeDeCostumeDaVolta, conferirComProva, conferirPedidoDoAtendente, diasAindaSemReserva, type PedidoAConferir } from "./conferenciaDoAtendente.ts";
 import { variantesTelefone } from "./telefone.ts";
+import { type Feito, type ItemDoPedido, itensAnotados, oQueFalta } from "./pedidoPuro.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 import { cabeEmPe, lugaresContraOSentido, trechoCurto } from "./ladoDaRota.ts";
 import { whatsappService, WhatsappServiceError } from "./whatsappService.ts";
@@ -70,6 +71,9 @@ export type ContextoDoAgente = {
   hoje: string;
   /** o que já foi gravado/alterado neste turno */
   escrita: { criou: boolean; alterou: boolean; cancelou: boolean; esperou: boolean };
+  /** quais reservas foram gravadas, e o que o modelo anotou do pedido (issue #672) */
+  feitos?: Feito[];
+  anotado?: { itens: ItemDoPedido[]; desistiu: boolean };
   consultouReservas: boolean;
   transferiu: boolean;
   /** a dúvida que o bot não soube responder (vai para a lista do painel), se foi falta de conhecimento */
@@ -307,6 +311,37 @@ export const FERRAMENTAS: Ferramenta[] = [
         },
       },
       required: ["motivo", "resumo_para_equipe"],
+    },
+  },
+  {
+    name: "anotar_pedido",
+    description:
+      "Guarda o que este cliente está pedindo, para não se perder nem perguntar de novo. Sempre que ele pedir, completar, corrigir ou desistir de uma reserva, alteração, cancelamento ou encomenda e ainda não estiver gravado, chame na MESMA resposta em que escreve a mensagem para ele. Mande a lista completa dos pedidos ainda não gravados (copie o que já está em PEDIDO EM ANDAMENTO e aplique o que ele disse de novo, que sempre vale sobre o anotado). Só o que o cliente disse; não invente. Não grava reserva.",
+    input_schema: {
+      type: "object",
+      properties: {
+        itens: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              acao: { type: "string", enum: ["criar", "alterar", "cancelar"] },
+              reservation_id: { type: "string", description: "A reserva que se altera ou cancela." },
+              trip_date: DATA,
+              direction: DIRECAO,
+              quantity: { type: "integer" },
+              route_point_code: { type: "string", description: "Ponto de embarque." },
+              pickup_neighborhood: { type: "string" },
+              pickup_detail: { type: "string" },
+              dropoff_location: { type: "string" },
+              type: { type: "string", enum: ["passagem", "encomenda"] },
+            },
+            required: ["acao"],
+          },
+        },
+        desistiu: { type: "boolean", description: "true se o cliente desistiu do que estava pedindo antes de gravar." },
+      },
+      required: ["itens"],
     },
   },
   {
@@ -1089,6 +1124,7 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
       turno: ctx.prova.turno,
     });
     ctx.escrita.criou = true;
+    (ctx.feitos ??= []).push({ acao: "criar", trip_date: pedido.data, direction: pedido.direcao });
     ctx.reservasCache = undefined;
     const pix = pedido.formaPagamento === "pix" ? await whatsappService.getPix() : null;
     return {
@@ -1129,6 +1165,7 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
       waMessageId: `cw-${ctx.mensagemId}-agente`,
     });
     ctx.escrita.criou = true;
+    (ctx.feitos ??= []).push({ acao: "criar", reservation_id: r.reservation_id, trip_date: pedido.data, direction: pedido.direcao });
     ctx.reservasCache = undefined;
     // nome completo dado pelo cliente completa o cadastro que tinha só um nome/apelido
     if (!outro && cliente && nomeDeveSerCompletado(cliente.name, pedido.nomeCliente)) {
@@ -1324,6 +1361,7 @@ async function alterarReserva(args: Linha, ctx: ContextoDoAgente) {
     }
     anotarNaProva(ctx, { tipo: "remarcar", reserva_id: reserva.id, da_prova: !!daProva, detalhe: { mudancas, ...comoFicou }, turno: ctx.prova.turno });
     ctx.escrita.alterou = true;
+    (ctx.feitos ??= []).push({ acao: "alterar", reservation_id: reserva.id, trip_date: a.data, direction: a.direcao });
     ctx.reservasCache = undefined;
     return { ok: true, alterada: true, mudou: mudancas, como_ficou: comoFicou };
   }
@@ -1341,6 +1379,7 @@ async function alterarReserva(args: Linha, ctx: ContextoDoAgente) {
       resumo: mudancas,
     });
     ctx.escrita.alterou = true;
+    (ctx.feitos ??= []).push({ acao: "alterar", reservation_id: reserva.id, trip_date: a.data, direction: a.direcao });
     ctx.reservasCache = undefined;
     if (a.mudou.nome && a.nome) {
       const cliente = await clienteDaConversa(ctx);
@@ -1380,16 +1419,19 @@ async function cancelarReserva(args: Linha, ctx: ContextoDoAgente) {
   if (!reserva) return { ok: false, codigo: "RESERVA_NAO_E_DESTE_CLIENTE", erro: "Reserva não encontrada entre as reservas ativas deste cliente." };
   const passou = viagemJaPassou(reserva, ctx);
   if (passou) return passou;
+  const feito: Feito = { acao: "cancelar", reservation_id: reserva.id, trip_date: reserva.trip?.trip_date, direction: reserva.trip?.direction };
   if (ctx.prova) {
     const daProva = ctx.prova.acoes.find((a) => a.tipo === "criar" && a.id === reserva.id);
     if (daProva && daProva.tipo === "criar") daProva.cancelada = true;
     anotarNaProva(ctx, { tipo: "cancelar", reserva_id: reserva.id, da_prova: !!daProva, turno: ctx.prova.turno });
     ctx.escrita.cancelou = true;
+    (ctx.feitos ??= []).push(feito);
     ctx.reservasCache = undefined;
     return { ok: true, cancelada: true };
   }
   await whatsappService.cancelReservation(ctx.conversationId, reserva.id);
   ctx.escrita.cancelou = true;
+  (ctx.feitos ??= []).push(feito);
   ctx.reservasCache = undefined;
   return { ok: true, cancelada: true, simulado: getBotContext()?.shadow === true };
 }
@@ -1407,6 +1449,7 @@ async function entrarNaListaDeEspera(args: Linha, ctx: ContextoDoAgente) {
   if (ctx.prova) {
     anotarNaProva(ctx, { tipo: "espera", trip_date: data, direction: direcao, quantity: quantidade, turno: ctx.prova.turno });
     ctx.escrita.esperou = true;
+    (ctx.feitos ??= []).push({ acao: "criar", trip_date: data, direction: direcao });
     return { ok: true, na_lista_de_espera: true };
   }
   await whatsappService.createReservation(ctx.conversationId, {
@@ -1421,6 +1464,7 @@ async function entrarNaListaDeEspera(args: Linha, ctx: ContextoDoAgente) {
     waMessageId: `cw-${ctx.mensagemId}-espera`,
   });
   ctx.escrita.esperou = true;
+  (ctx.feitos ??= []).push({ acao: "criar", trip_date: data, direction: direcao });
   ctx.reservasCache = undefined;
   return { ok: true, na_lista_de_espera: true, simulado: getBotContext()?.shadow === true };
 }
@@ -1471,6 +1515,12 @@ export async function executarFerramenta(nome: string, args: Linha, ctx: Context
         ctx.transferiu = true;
         ctx.perguntaSemResposta = perguntaSemResposta(args.pergunta_sem_resposta);
         return { ok: true, transferido: true, proximo_passo: "Avise o cliente, em uma frase, que a equipe vai assumir." };
+      case "anotar_pedido": {
+        const itens = itensAnotados(args.itens);
+        // guardado só no fim do turno (salvarFimDoTurno); nada é gravado aqui
+        ctx.anotado = { itens, desistiu: args.desistiu === true };
+        return { ok: true, falta_em_cada_item: itens.map(oQueFalta) };
+      }
       case "nao_responder":
         ctx.silencio = true;
         return { ok: true };

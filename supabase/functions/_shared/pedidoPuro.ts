@@ -115,3 +115,50 @@ export function resumoParaOCliente(
   });
   return ["Confere pra mim:", ...blocos, "Posso confirmar?"].join("\n\n");
 }
+
+// ---- memória do pedido no turno do atendente (issue #672) ----
+
+const CAMPOS = ["trip_date", "direction", "quantity", "route_point_code", "pickup_neighborhood", "pickup_detail", "dropoff_location", "type"] as const;
+
+/** Confere o que o modelo anotou: só ações e campos conhecidos, data e sentido no formato. */
+export function itensAnotados(bruto: unknown): ItemDoPedido[] {
+  if (!Array.isArray(bruto)) return [];
+  return bruto.slice(0, 10).flatMap((i) => {
+    if (!["criar", "alterar", "cancelar"].includes(i?.acao)) return [];
+    const campos = Object.fromEntries(
+      CAMPOS.flatMap((k): [string, unknown][] => {
+        const v = i[k];
+        if (v == null || v === "") return [];
+        if (k === "quantity") return Number.isInteger(v) && v > 0 ? [[k, v]] : [];
+        const t = String(v).slice(0, 200);
+        if (k === "trip_date" && !/^\d{4}-\d{2}-\d{2}$/.test(t)) return [];
+        if (k === "direction" && t !== "ida" && t !== "volta") return [];
+        if (k === "type" && t !== "passagem" && t !== "encomenda") return [];
+        return [[k, t]];
+      }),
+    ) as ItemDoPedido["campos"];
+    return [{ acao: i.acao, reservation_id: i.reservation_id ? String(i.reservation_id) : null, campos, prova: {} }];
+  });
+}
+
+/** Uma gravação que deu certo no turno. */
+export type Feito = { acao: ItemDoPedido["acao"]; reservation_id?: string | null; trip_date?: string | null; direction?: string | null };
+
+const jaFeito = (i: ItemDoPedido, f: Feito) =>
+  i.acao === f.acao && (i.reservation_id && f.reservation_id
+    ? i.reservation_id === f.reservation_id
+    : (i.campos.trip_date ?? f.trip_date) === f.trip_date && (i.campos.direction ?? f.direction) === f.direction);
+
+export type StatusDoTurno = "gravado" | "esperando_cliente" | "com_equipe" | "desistiu";
+
+/** Como o turno deixa o pedido. A equipe vale sobre o resto; o que foi gravado sai da lista do que falta. */
+export function fecharTurno(
+  itens: ItemDoPedido[],
+  fim: { equipe?: string | null; desistiu?: boolean; feitos?: Feito[] },
+): { status: StatusDoTurno; itens: ItemDoPedido[] } {
+  const feitos = fim.feitos ?? [];
+  const resta = itens.filter((i) => !feitos.some((f) => jaFeito(i, f)));
+  if (fim.equipe) return { status: "com_equipe", itens };
+  if (feitos.length) return resta.length ? { status: "esperando_cliente", itens: resta } : { status: "gravado", itens };
+  return { status: fim.desistiu ? "desistiu" : "esperando_cliente", itens };
+}

@@ -46,6 +46,7 @@ import { blocoDasLicoes, blocoDoClienteAtual } from "./botLicoes.ts";
 import { chatwootClient } from "./chatwootClient.ts";
 import { mensagensComTranscricoesDoBot } from "./transcricao.ts";
 import { registrarTurno } from "./piloto.ts";
+import { carregarPedido, salvarFimDoTurno } from "./pedidoDoAtendente.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 import { whatsappClient } from "./whatsappClient.ts";
 import { whatsappService, WhatsappServiceError } from "./whatsappService.ts";
@@ -220,11 +221,13 @@ async function contextoDoCliente(
 
     // na prova, ficha e pedido de hoje podem ter nascido da própria conversa: ficam de fora
     if (!ctx.prova && ctx.conversationId) {
-      const { data: p } = await supabaseAdmin.rpc("rpc_pedido_da_conversa", { p_conversation_id: ctx.conversationId });
-      const pedido = p?.pedido;
-      if (pedido) {
+      const pedido = await carregarPedido(ctx.conversationId);
+      if (pedido && (pedido.itens.length || pedido.perguntas.length)) {
         const { status, itens, faltando, perguntas } = pedido;
-        juntar(`PEDIDO EM ANDAMENTO NESTA CONVERSA: ${JSON.stringify({ status, itens, faltando, perguntas })}`, doTurno);
+        juntar(
+          `PEDIDO EM ANDAMENTO NESTA CONVERSA (sua memória; não pergunte de novo o que já está aqui. Se uma mensagem mais nova do cliente disser outra coisa, vale a mensagem; para gravar, a prova continua sendo a conversa): ${JSON.stringify({ status, itens, faltando, perguntas_ja_feitas: perguntas })}`,
+          doTurno,
+        );
       }
     }
     if (!ctx.prova && clienteId) {
@@ -352,6 +355,8 @@ async function carregarConversa(
   }
 }
 
+const textoDe = (content: Bloco[]) => content.filter((c) => c.type === "text").map((c) => String(c.text)).join("\n").trim();
+
 /**
  * O laço do atendente: lê a conversa, chama ferramentas e escreve a resposta, que só sai se a trava
  * de números (problemasDaResposta) deixar. Usado pela conversa real e pela prova (issue #501).
@@ -415,14 +420,11 @@ export async function rodarAgente(
       messages.push({ role: "user", content: resultados });
       // nao_responder encerra aqui: outra chamada pagaria por um texto que seria descartado
       if (ctx.parar || ctx.silencio) break;
-      continue;
+      // anotar_pedido junto da mensagem: ela já é a resposta, sem pagar outra chamada
+      if (!textoDe(res.content) || usos.some((u) => u.name !== "anotar_pedido")) continue;
     }
 
-    const texto = res.content
-      .filter((c) => c.type === "text")
-      .map((c) => String(c.text))
-      .join("\n")
-      .trim();
+    const texto = textoDe(res.content);
     if (!texto) {
       messages.push({ role: "user", content: "[SISTEMA] Sua resposta veio vazia. Escreva a mensagem para o cliente ou use nao_responder." });
       continue;
@@ -471,13 +473,22 @@ export async function responderComAgente(
   // teste do dono (#testar): a pergunta entra como a próxima mensagem do cliente (issue #278)
   if (teste?.pergunta) historico.push({ quem: "cliente", texto: teste.pergunta, em: agora.toISOString() });
 
+  // todo turno deixa o pedido com um status (issue #672); teste e sombra não gravam nada
+  const grava = !teste && !bot.shadow;
+  const fimDoTurno = async (fim: Parameters<typeof salvarFimDoTurno>[2]) => {
+    if (grava) await salvarFimDoTurno(entrada.conversationId, mensagemId, fim);
+  };
+
   // 2) a equipe está na conversa? silêncio de 10 min; e só fala quando a última palavra foi do cliente
   if (!teste && equipeRespondeuRecentemente(historico, agora)) {
     evento("bot_agente_silencio", { conversa: bot.chatwootConversationId, motivo: "equipe respondeu há pouco" });
+    await fimDoTurno({ equipe: "A equipe respondeu na conversa.", abrir: false });
     return;
   }
   if (!teste && !ultimaFoiDoCliente(historico)) {
     evento("bot_agente_silencio", { conversa: bot.chatwootConversationId, motivo: "a última mensagem não é do cliente" });
+    // se a última é do próprio bot, o pedido já está esperando o cliente
+    if (historico.at(-1)?.quem === "equipe") await fimDoTurno({ equipe: "A equipe respondeu na conversa.", abrir: false });
     return;
   }
 
@@ -500,12 +511,15 @@ export async function responderComAgente(
       content: { text: texto, agente: true },
     });
 
+  const doPedido = () => ({ itens: ctx.anotado?.itens, desistiu: ctx.anotado?.desistiu, feitos: ctx.feitos });
+
   try {
     const { system, fontes: fontesBase } = await montarSistema(agora, entrada.telefone, { ctx, historico });
     const { resposta, ferramentasUsadas, uso, correcoes, custoUsd: custo } = await rodarAgente(system, fontesBase, historico, ctx, bot.chatwootConversationId);
 
     if (ctx.parar) {
       evento("bot_agente_silencio", { conversa: bot.chatwootConversationId, motivo: "conversa passou para a equipe" });
+      await fimDoTurno({ ...doPedido(), equipe: "A conversa passou para a equipe.", abrir: true });
       return;
     }
 
@@ -528,6 +542,17 @@ export async function responderComAgente(
       // não saiu uma resposta segura: uma pessoa assume em vez de responder errado
       await whatsappService.transferToHuman(entrada.conversationId, "O atendente de IA não conseguiu montar uma resposta segura (números ou confirmação sem base).");
       await enviar("Vou chamar alguém da equipe para te ajudar com isso. 🙋");
+    }
+
+    const equipe = ctx.transferiu
+      ? "O atendente chamou a equipe."
+      : !ctx.silencio && !resposta
+      ? "O atendente não conseguiu montar uma resposta segura."
+      : null;
+    // silêncio sem gravação não abre pedido ("obrigado" depois de gravado); o que já está aberto mantém o status
+    if (!ctx.silencio || equipe || ctx.anotado || ctx.feitos?.length) {
+      const abrir = !ctx.silencio || !!equipe || !!ctx.feitos?.length || !!ctx.anotado?.itens.length;
+      await fimDoTurno({ ...doPedido(), equipe, resposta, abrir });
     }
 
     if (bot.piloto) {
@@ -553,7 +578,9 @@ export async function responderComAgente(
       ms: Date.now() - inicio,
     });
   } catch (err) {
-    if (err instanceof WhatsappServiceError && err.code === "HUMAN_MODE_ACTIVE") return;
+    const humano = err instanceof WhatsappServiceError && err.code === "HUMAN_MODE_ACTIVE";
+    await fimDoTurno({ ...doPedido(), equipe: humano ? "A conversa está com a equipe." : `Erro no atendente: ${String(err).slice(0, 200)}`, abrir: true });
+    if (humano) return;
     evento("bot_erro", { etapa: "agente", erro: String(err).slice(0, 400) });
     if (bot.piloto) {
       await registrarTurno({

@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { ilegivelNoPedido, type ItemDoPedido, oQueFalta, type Pedido, proximoPasso, resumoParaOCliente } from "./pedidoPuro.ts";
+import { fecharTurno, ilegivelNoPedido, type ItemDoPedido, itensAnotados, oQueFalta, type Pedido, proximoPasso, resumoParaOCliente } from "./pedidoPuro.ts";
 import { MENSAGEM_ILEGIVEL } from "./rascunhoPuro.ts";
 
 const item: ItemDoPedido = {
@@ -64,4 +64,28 @@ Deno.test("resumo: preço vazio é a combinar, encomenda sem valor", () => {
   assert(!enc.includes("Valor") && !enc.includes("R$"));
   const canc = resumoParaOCliente(pedido({ itens: [{ ...item, acao: "cancelar" }] }), [70], ctx);
   assert(canc.includes("*Cancelar:* *Volta*") && !canc.includes("R$"));
+});
+
+Deno.test("fim do turno: equipe, gravado, o que resta, desistiu e pergunta pendente", () => {
+  const ida = item; // volta 19/12
+  const outra: ItemDoPedido = { ...item, campos: { ...item.campos, trip_date: "2026-12-20" } };
+  const feito = { acao: "criar" as const, reservation_id: "r1", trip_date: "2026-12-19", direction: "volta" };
+  assertEquals(fecharTurno([ida], {}), { status: "esperando_cliente", itens: [ida] });
+  assertEquals(fecharTurno([ida], { feitos: [feito] }), { status: "gravado", itens: [ida] });
+  assertEquals(fecharTurno([ida, outra], { feitos: [feito] }), { status: "esperando_cliente", itens: [outra] });
+  assertEquals(fecharTurno([ida], { equipe: "erro", feitos: [feito] }).status, "com_equipe");
+  assertEquals(fecharTurno([ida], { desistiu: true }).status, "desistiu");
+  assertEquals(fecharTurno([], { feitos: [feito] }).status, "gravado");
+  // cancelamento casa pela reserva
+  const canc: ItemDoPedido = { acao: "cancelar", reservation_id: "r9", campos: {}, prova: {} };
+  assertEquals(fecharTurno([canc], { feitos: [{ acao: "cancelar", reservation_id: "r9" }] }).status, "gravado");
+});
+
+Deno.test("o que o modelo anota é conferido", () => {
+  assertEquals(itensAnotados("x"), []);
+  assertEquals(itensAnotados([{ acao: "apagar" }]), []);
+  assertEquals(
+    itensAnotados([{ acao: "criar", trip_date: "amanhã", direction: "volta", quantity: 0, route_point_code: "pirapemas", outro: 1 }]),
+    [{ acao: "criar", reservation_id: null, campos: { direction: "volta", route_point_code: "pirapemas" }, prova: {} }],
+  );
 });
