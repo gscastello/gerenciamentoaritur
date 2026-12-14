@@ -27,3 +27,9 @@ supabase/.env
 
 # lefthook cria um exemplo na raiz ao rodar `lefthook install` — o real fica em frontend/
 /lefthook.yml
+
+# simulador (scripts/simulador): espelho e relatórios com dados de cliente — nunca no repositório
+.simulador/
+scripts/simulador/espelho/
+scripts/simulador/relatorios/
+**/espelho*.json

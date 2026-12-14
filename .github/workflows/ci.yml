@@ -69,6 +69,7 @@ jobs:
       - run: deno test supabase/functions/_shared
       # cadeia async do Agendado ponta a ponta, com banco simulado e sem rede (issue #640)
       - run: deno test --allow-env supabase/functions/_e2e
+      - run: deno test scripts/simulador
 
   test:
     name: Unit · Integração (Vitest + Codecov)
