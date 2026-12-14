@@ -45,13 +45,15 @@ const FAKE_USER = {
   app_metadata: { provider: "email" },
 };
 
+// vence em 2100: o relógio da página é fixado (`hora`) e pode estar horas à frente do da máquina
+const SESSAO_VENCE_EM = 4102444800;
+
 function fakeSession() {
-  const now = Math.floor(Date.now() / 1000);
   return {
     access_token: "e2e-access-token",
     token_type: "bearer",
     expires_in: 3600,
-    expires_at: now + 3600,
+    expires_at: SESSAO_VENCE_EM,
     refresh_token: "e2e-refresh-token",
     user: FAKE_USER,
   };
