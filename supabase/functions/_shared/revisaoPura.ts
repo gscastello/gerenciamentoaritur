@@ -483,7 +483,7 @@ O que conferir em cada reserva:
 - Busca em casa com o BAIRRO e sem rua está completa (o taxista só precisa do bairro): não aponte nem peça o endereço.
 - Volta SEM desembarque não é erro nem dúvida: é em São Luís. Não aponte, não ponha em observacoes e não peça ação da equipe só por isso. Aponte só se o cliente ESCREVEU onde desce e a reserva não tem esse lugar (ou tem outro).
 - apartamento/bloco/casa mandados depois são complemento: o endereço tem de manter a rua e o condomínio.
-- DESISTÊNCIA: o CLIENTE deu a entender, depois da reserva, com QUALQUER palavra, que não vai (julgue a intenção, não a frase: "não irei amanhã", "arrumei carona", "fica pra lá") → ponha em cancelamentos (reserva_id + trecho LITERAL do cliente + intencao + certeza; "alta" quando está claro que ele não vai, seja qual for a frase). Se só PARTE das passagens não vai ("vou ficar com uma"), não é cancelamento: achado "quantidade" com o número que FICA, não em achados nem em observacoes. Remarcar ("passa pra quarta") é mudança de dia, não desistência. Se ele voltou atrás depois, se só perguntou ("posso cancelar?") ou se não dá para saber de qual reserva fala, certeza "baixa".
+- DESISTÊNCIA: o CLIENTE deu a entender, depois da reserva, com QUALQUER palavra, que não vai (julgue a intenção, não a frase: "não irei amanhã", "arrumei carona", "fica pra lá") → ponha em cancelamentos (reserva_id + trecho LITERAL do cliente + intencao + certeza; "alta" quando está claro que ele não vai, seja qual for a frase). Se só PARTE das passagens não vai ("vou ficar com uma"), não é cancelamento: achado "quantidade" com o número que FICA, não em achados nem em observacoes. Remarcar ("passa pra quarta") é mudança de dia, não desistência. Se ele voltou atrás depois, se só perguntou ("posso cancelar?") ou se não dá para saber de qual reserva fala, certeza "baixa". "Despachar o agendamento" (a reserva, a passagem) é desistir: cancelamento; "despachar" uma ENCOMENDA é enviar, não desistir. Na dúvida se ele está largando uma reserva que existe, ponha em cancelamentos com certeza "baixa" (vira pendência, nunca cancela sozinho). Em quem_desiste: "cliente" quando quem escreve pede para cancelar esta reserva (a dele ou a que marcou para outra pessoa); "outra_pessoa" quando só diz que alguém (acompanhante, parente) não vai, sem pedir para cancelar esta reserva.
 - reserva repetida; pedido da conversa que ficou sem reserva (não aponte como achado: só explique em observacoes).
 - CUIDADO com pedidos antigos: a conversa traz pedidos de viagens JÁ FEITAS (listadas em VIAGENS PASSADAS). Mensagem que pediu uma viagem passada não vale para as futuras. Cada reserva futura corresponde ao pedido mais recente antes dela.
 - A resposta do cliente vale para o que a equipe perguntou ("Te buscamos aonde?" → embarque). Sugestão da equipe que o cliente negou não vale. "Parada das vans" = ponto retorno. Campestre na Volta = ponto pirapemas; outras cidades do caminho na Volta, e os povoados Palmeiral e Sozinho (entre Cantanhede e Matões do Norte), = ponto cantanhede.
@@ -536,8 +536,13 @@ export const FERRAMENTA_DA_REVISAO = {
             evidencia: { type: "string", description: "trecho LITERAL em que o cliente desiste" },
             certeza: { type: "string", enum: ["alta", "media", "baixa"] },
             intencao: { type: "string", enum: ["cancelar_tudo", "mudar", "outro"], description: "cancelar_tudo = não vai em nenhuma passagem desta reserva" },
+            quem_desiste: {
+              type: "string",
+              enum: ["cliente", "outra_pessoa"],
+              description: "cliente = quem escreve pede para cancelar esta reserva; outra_pessoa = só diz que alguém não vai",
+            },
           },
-          required: ["reserva_id", "evidencia", "intencao", "certeza"],
+          required: ["reserva_id", "evidencia", "intencao", "quem_desiste", "certeza"],
         },
       },
       observacoes: { type: "string", description: "pedido sem reserva ou dúvida que a equipe deve ver" },
@@ -578,7 +583,14 @@ export function pendenciaDeDiaOuSentido(
 // ---------------------------------------------------------------------------
 
 /** O que o modelo apontou como desistência do cliente numa reserva. */
-export type PedidoDeCancelamento = { reserva_id: string; evidencia: string; certeza: "alta" | "media" | "baixa"; intencao?: string };
+export type PedidoDeCancelamento = {
+  reserva_id: string;
+  evidencia: string;
+  certeza: "alta" | "media" | "baixa";
+  intencao?: string;
+  /** o modelo diz quem não vai; sem isso, vale a trava das palavras (RE_TERCEIRO) */
+  quem_desiste?: "cliente" | "outra_pessoa";
+};
 
 export function cancelamentosValidos(bruto: unknown): PedidoDeCancelamento[] {
   const lista = Array.isArray(bruto) ? bruto : [];
@@ -587,7 +599,13 @@ export function cancelamentosValidos(bruto: unknown): PedidoDeCancelamento[] {
     const reserva = txt(c?.reserva_id, 60);
     const evidencia = txt(c?.evidencia, 400);
     if (!reserva || !evidencia) continue;
-    out.push({ reserva_id: reserva, evidencia, certeza: c.certeza === "alta" || c.certeza === "media" ? c.certeza : "baixa", intencao: txt(c.intencao, 20) ?? undefined });
+    out.push({
+      reserva_id: reserva,
+      evidencia,
+      certeza: c.certeza === "alta" || c.certeza === "media" ? c.certeza : "baixa",
+      intencao: txt(c.intencao, 20) ?? undefined,
+      quem_desiste: c.quem_desiste === "cliente" || c.quem_desiste === "outra_pessoa" ? c.quem_desiste : undefined,
+    });
   }
   return out;
 }
@@ -603,6 +621,15 @@ const RE_MUDANCA =
 const RE_PEDIDO_ANTIGO = / (tinha|havia) (\w+ )?pedido (\w+ ){0,4}?(reservar|marcar|agendar) /g;
 /** "…, tá bom?" no fim é confirmação, não pergunta (#611). */
 const TAG_DE_CONFIRMACAO = /(^|[\s,.!])(t[aá] bom|t[aá]|viu|n[eé]|certo|ok|beleza|blz)\s*\?+/gi;
+/**
+ * "…, entendeu?", "…, sabe?" no fim de uma frase é confirmação, não pergunta: até duas palavras depois
+ * da vírgula. Se o pedaço for o próprio pedido ("Seu Ari, cancela?"), continua pergunta.
+ */
+function semConfirmacoes(texto: string): string {
+  return texto
+    .replace(TAG_DE_CONFIRMACAO, "$1.")
+    .replace(/,\s*([^\s,.!?]+(?:\s+[^\s,.!?]+)?)\s*\?+/g, (m, tag: string) => (RE_DESISTENCIA.test(` ${normalizarTexto(tag)} `) ? m : "."));
+}
 /** Pergunta sem interrogação: "tem como desmarcar", "posso cancelar". */
 const RE_PERGUNTA = / (tem como|teria como|posso|podemos|da pra|da para|daria|sera que|consigo|queria saber|e se) /;
 /** Quem não vai é outra pessoa: "a menina que ia comigo não vai mais". */
@@ -692,7 +719,7 @@ export function decidirCancelamentos(
       pendencia("a frase não diz que ele desiste");
       continue;
     }
-    if (falaDele.texto.replace(TAG_DE_CONFIRMACAO, "$1.").includes("?") || RE_PERGUNTA.test(` ${normalizarTexto(falaDele.texto)} `)) {
+    if (semConfirmacoes(falaDele.texto).includes("?") || RE_PERGUNTA.test(` ${normalizarTexto(falaDele.texto)} `)) {
       pendencia("é uma pergunta");
       continue;
     }
@@ -700,7 +727,8 @@ export function decidirCancelamentos(
       pendencia("parece mudança de dia, não desistência");
       continue;
     }
-    if (RE_TERCEIRO.test(` ${normalizarTexto(falaDele.texto)} `)) {
+    // o modelo diz quem não vai; sem a resposta dele, valem as palavras
+    if (p.quem_desiste === "outra_pessoa" || (p.quem_desiste !== "cliente" && RE_TERCEIRO.test(` ${normalizarTexto(falaDele.texto)} `))) {
       pendencia("parece que quem não vai é outra pessoa");
       continue;
     }
@@ -734,7 +762,9 @@ export function decidirCancelamentos(
       pendencia("a reserva está paga (ver reembolso)");
       continue;
     }
-    const citadas = reservasCitadas(falaDele.texto, ctx.reservas, falaDele.em);
+    let citadas = reservasCitadas(falaDele.texto, ctx.reservas, falaDele.em);
+    // o áudio inteiro cita coisas que se contradizem: vale o trecho, se ele aponta uma só de várias
+    if (!citadas.length && ctx.reservas.length > 1) citadas = reservasCitadas(p.evidencia, ctx.reservas, falaDele.em);
     if (!ctx.confirmadoPelaEquipe && (citadas.length !== 1 || citadas[0].id !== r.id)) {
       pendencia("a frase não aponta só para esta reserva");
       continue;
