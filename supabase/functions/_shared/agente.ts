@@ -25,12 +25,15 @@ import {
   converterObservacoes,
   existeTextoNovoDoCliente,
   formatarHistorico,
+  type LicaoDoCaderno,
+  licoesRelevantes,
   type MensagemDaConversa,
   numerosPorExtenso,
   problemasDaResposta,
   somarUso,
   soCortesiaSemPergunta,
   ultimaFoiDoCliente,
+  ultimaPerguntaDaEmpresa,
   USO_ZERADO,
 } from "./agentePuro.ts";
 import { clienteAntesDe, type ContextoDoAgente, executarFerramenta, FERRAMENTAS } from "./agenteFerramentas.ts";
@@ -186,13 +189,84 @@ async function chamarModelo(system: BlocoDoSistema[], messages: Bloco[], modelo 
 }
 
 /**
+ * O que o banco já sabe do cliente DESTA conversa (issue do contexto completo): reservas e costume pelas mesmas
+ * ferramentas que o modelo chamaria, ficha, pedido em andamento, ligações confirmadas, última pergunta e as lições
+ * do caderno que tocam o assunto. Vai DEPOIS do ponto de cache. `fontes` = o que vale para a trava de números.
+ * Melhor esforço: o que falhar fica de fora e o modelo ainda tem as ferramentas.
+ */
+async function contextoDoCliente(
+  ctx: ContextoDoAgente,
+  clienteId: string | null,
+  historico: MensagemDaConversa[],
+  jaNoPrompt: string,
+): Promise<{ bloco: string; fontes: string[] }> {
+  const partes: string[] = [];
+  const fontes: string[] = [];
+  const juntar = (texto: string) => {
+    partes.push(texto);
+    fontes.push(texto);
+  };
+  const hoje = ctx.hoje;
+  try {
+    const r = (await executarFerramenta("ver_minhas_reservas", {}, ctx)) as { ok: boolean; reservas?: { data: string | null }[] };
+    if (r.ok) {
+      const ativas = (r.reservas ?? []).filter((x) => !x.data || x.data >= hoje);
+      juntar(`RESERVAS ATIVAS DESTE CLIENTE (o mesmo que ver_minhas_reservas): ${ativas.length ? JSON.stringify(ativas) : "nenhuma"}`);
+    } else ctx.consultouReservas = false;
+    const c = (await executarFerramenta("endereco_de_costume", {}, ctx)) as { tem_endereco_de_costume?: boolean };
+    if (c.tem_endereco_de_costume) juntar(`COSTUME DESTE CLIENTE (o mesmo que endereco_de_costume): ${JSON.stringify(c)}`);
+
+    // na prova, ficha e pedido de hoje podem ter nascido da própria conversa: ficam de fora
+    if (!ctx.prova && ctx.conversationId) {
+      const { data: p } = await supabaseAdmin.rpc("rpc_pedido_da_conversa", { p_conversation_id: ctx.conversationId });
+      const pedido = p?.pedido;
+      if (pedido) {
+        const { status, itens, faltando, perguntas } = pedido;
+        juntar(`PEDIDO EM ANDAMENTO NESTA CONVERSA: ${JSON.stringify({ status, itens, faltando, perguntas })}`);
+      }
+    }
+    if (!ctx.prova && clienteId) {
+      const { data: f } = await supabaseAdmin.rpc("rpc_ficha_do_cliente", { p_customer_id: clienteId });
+      const { marca_para = [], ...ficha } = (f?.ficha ?? {}) as Record<string, { customer_id?: string }[]>;
+      if (Object.values(ficha).some((v) => v.length)) juntar(`FICHA DO CLIENTE (confirme antes de usar): ${JSON.stringify(ficha)}`);
+      // só ligação CONFIRMADA (a RPC já filtra): nome, dia, sentido e quantidade; nada de telefone ou endereço
+      for (const { customer_id } of marca_para.slice(0, 5)) {
+        if (!customer_id) continue;
+        const { data: outro } = await supabaseAdmin.from("customers").select("name").eq("id", customer_id).maybeSingle();
+        const reservas = ((await whatsappService.listCustomerReservations(customer_id)) ?? [])
+          .filter((x) => x.trip?.trip_date >= hoje)
+          .map((x) => ({ data: x.trip.trip_date, direcao: x.trip.direction, quantidade: x.quantity, status: x.status }));
+        juntar(`ESTE CLIENTE MARCA PARA ${outro?.name ?? "outra pessoa"} (ligação confirmada). Reservas dessa pessoa: ${JSON.stringify(reservas)}`);
+      }
+    }
+  } catch (err) {
+    evento("bot_aviso", { aviso: "contexto_incompleto", erro: String(err).slice(0, 200) });
+  }
+
+  const pergunta = ultimaPerguntaDaEmpresa(historico);
+  if (pergunta) partes.push(`ÚLTIMA PERGUNTA DA EMPRESA (veja se a mensagem do cliente responde a ela): "${pergunta}"`);
+
+  const { data: caderno } = await supabaseAdmin.rpc("rpc_caderno_do_atendente");
+  const assunto = historico.filter((m) => m.quem === "cliente").slice(-4).map((m) => m.texto).join(" ");
+  const licoes = licoesRelevantes((caderno?.licoes ?? []) as LicaoDoCaderno[], assunto, jaNoPrompt);
+  if (licoes.length) {
+    partes.push(
+      `LIÇÕES DO CADERNO SOBRE ESTE ASSUNTO (o que veio de cliente serve para entender; não afirme como regra, preço, vaga ou horário):\n${licoes.map((l) => `- ${l.titulo}: ${l.texto}`).join("\n")}`,
+    );
+    // número de lição só vale se ela é do tipo que o dono aprova (os mesmos que já entram nas informações)
+    fontes.push(...licoes.filter((l) => ["fato", "negocio", "operacao"].includes(l.tipo)).map((l) => l.texto));
+  }
+  return { bloco: partes.join("\n\n"), fontes };
+}
+
+/**
  * As instruções do atendente. `antesDe` (prova, issue #501): cadastro de antes da conversa e sem a
  * anotação do cliente, que pode ter aprendido com a própria conversa da prova.
  */
 export async function montarSistema(
   agora: Date,
   telefone: string,
-  opcoes: { antesDe?: string } = {},
+  opcoes: { antesDe?: string; ctx?: ContextoDoAgente; historico?: MensagemDaConversa[] } = {},
 ): Promise<{ system: BlocoDoSistema[]; fontes: string[] }> {
   const { fatos, estilo } = await montarFatos();
   const linguagem = await blocoDasLicoes(["linguagem_cliente", "dito_pelo_cliente"]);
@@ -222,8 +296,7 @@ export async function montarSistema(
     ? `CLIENTE DESTA CONVERSA: cadastrado como "${cliente.name}" (trate pelo primeiro nome, com naturalidade; o telefone dele já é o da conversa).`
     : "CLIENTE DESTA CONVERSA: ainda NÃO cadastrado. O nome é complementar: use o que ele escrever na conversa (mesmo só o primeiro); sem nome, reserve assim mesmo e peça depois. O nome do perfil do WhatsApp não vale.";
   // ordem importa para o cache de prompt: nada que mude por hora ou por cliente antes do ponto de cache
-  const system = blocosDoSistema(
-    [
+  const estavel = [
       REGRAS,
       `COMO FALAR (guia de estilo do dono e o que aprendemos com o atendimento da equipe): ${estilo}`,
       linguagem
@@ -231,14 +304,20 @@ export async function montarSistema(
         : "",
       `INFORMAÇÕES DA EMPRESA (dados do sistema e regras cadastradas pelo dono):\n${fatos}`,
       desembarques ? `LOCAIS DE DESEMBARQUE CADASTRADOS (o cliente também pode dizer um endereço):\n${desembarques}` : "",
-    ],
+  ];
+  const contexto = opcoes.ctx
+    ? await contextoDoCliente(opcoes.ctx, cliente?.id ?? null, opcoes.historico ?? [], estavel.join("\n"))
+    : { bloco: "", fontes: [] };
+  const system = blocosDoSistema(
+    estavel,
     [
       `CALENDÁRIO:\n${calendario}`,
       sobreOCliente,
       nota ? `${nota}\n(Não repita números dessa anotação: valores, horários e vagas só vêm das ferramentas.)` : "",
+      contexto.bloco,
     ],
   );
-  return { system, fontes: [fatos, calendario] };
+  return { system, fontes: [fatos, calendario, ...contexto.fontes] };
 }
 
 /**
@@ -419,7 +498,7 @@ export async function responderComAgente(
     });
 
   try {
-    const { system, fontes: fontesBase } = await montarSistema(agora, entrada.telefone);
+    const { system, fontes: fontesBase } = await montarSistema(agora, entrada.telefone, { ctx, historico });
     const { resposta, ferramentasUsadas, uso, correcoes, custoUsd: custo } = await rodarAgente(system, fontesBase, historico, ctx, bot.chatwootConversationId);
 
     if (ctx.parar) {
