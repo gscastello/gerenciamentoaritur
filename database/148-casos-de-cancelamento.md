@@ -19,6 +19,6 @@ select rpc_caso_da_correcao(
 - Prova clara: o caso fica `verificado = true` (a RPC já grava assim).
 - Sem certeza do dia/sentido ou se o cliente desistiu mesmo: em vez de `cancelar`, use
   `'[{"acao":"perguntar","motivo":"<por que não dá para cancelar sem perguntar>"}]'` e avise o dono.
-- Se a RPC responder "Só correção de leitura do Agendado vira caso", a correção tem outra `area`: avise o dono, não
+- Se a RPC responder "Correção desta área não vira caso" (áreas aceitas na 151), a correção tem outra `area`: avise o dono, não
   force.
 - Confira depois: `select id, esperado, verificado from bot_casos where observacao like '%correção <id>%';`
