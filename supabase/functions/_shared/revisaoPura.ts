@@ -234,6 +234,8 @@ export function decidirRevisao(
      * com certeza média ou alta, inclusive dia e sentido, sem esperar prova escrita depois da reserva.
      */
     confirmadoPelaEquipe?: boolean;
+    /** vagas livres lidas do app por "AAAA-MM-DD|sentido"; viagem sem linha = vazia */
+    vagas?: Record<string, number>;
     /** para conferir se embarque/desembarque combinam com o sentido (issue #426) */
     bairros?: { neighborhood: string }[];
     locaisDeOutros?: string[];
@@ -279,8 +281,11 @@ export function decidirRevisao(
     }
     // o cliente (ou a equipe) corrigiu DEPOIS de a reserva ser criada: é a confirmação (issue #343)
     const mudaAViagem = a.campo === "data" || a.campo === "sentido";
+    // remarcar o dia pedido depois da reserva, com vaga na viagem nova (o bot consulta o app): certeza média basta
+    const remarcaComVaga = a.campo === "data" && a.certeza === "media" && posterior && !!valor && DATA.test(valor) &&
+      !!ctx.vagas && (ctx.vagas[`${valor}|${r.direcao}`] ?? Infinity) >= r.quantidade;
     let ok = CORRIGE_SOZINHO.includes(a.campo) &&
-      (a.certeza === "alta" || (a.certeza === "media" && (ctx.confirmadoPelaEquipe || (posterior && !mudaAViagem))));
+      (a.certeza === "alta" || remarcaComVaga || (a.certeza === "media" && (ctx.confirmadoPelaEquipe || (posterior && !mudaAViagem))));
     // dia e sentido mudam a viagem inteira: só sozinho se o cliente/equipe disse DEPOIS da reserva
     // ("na verdade é dia 15"). Prova anterior pode ser de outro pedido — a equipe confere.
     // Com o "Atualizado ☑️" a equipe já conferiu (issue #410).
@@ -704,7 +709,15 @@ export function decidirCancelamentos(
       pendencia("parece que quem não vai é outra pessoa");
       continue;
     }
-    if (r.quantidade > 1 && !julgada && !RE_TODAS.test(` ${normalizarTexto(falaDele.texto)} `)) {
+    // a equipe perguntou "Todas?" e o cliente confirmou depois (ou na mesma fala): vale para todas as reservas
+    const confirmouTodas = ctx.falas.some((e) =>
+      e.quem === "equipe" && e.texto.includes("?") && RE_TODAS.test(` ${normalizarTexto(e.texto)} `) &&
+      ctx.falas.some((c) =>
+        c.quem === "cliente" && Date.parse(c.em) > Date.parse(e.em) && Date.parse(c.em) >= Date.parse(falaDele.em) &&
+        RE_TODAS.test(` ${normalizarTexto(c.texto)} `)
+      )
+    );
+    if (r.quantidade > 1 && !julgada && !confirmouTodas && !RE_TODAS.test(` ${normalizarTexto(falaDele.texto)} `)) {
       pendencia(`a reserva tem ${r.quantidade} passagens e a frase não diz que são todas`);
       continue;
     }
@@ -735,7 +748,7 @@ export function decidirCancelamentos(
       continue;
     }
     const citadas = reservasCitadas(falaDele.texto, ctx.reservas, falaDele.em);
-    if (!ctx.confirmadoPelaEquipe && (citadas.length !== 1 || citadas[0].id !== r.id)) {
+    if (!ctx.confirmadoPelaEquipe && !confirmouTodas && (citadas.length !== 1 || citadas[0].id !== r.id)) {
       pendencia("a frase não aponta só para esta reserva");
       continue;
     }

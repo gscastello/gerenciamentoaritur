@@ -511,3 +511,37 @@ Deno.test("#611: áudio que cita o pedido antigo e termina em \"tá bom?\" cance
     if (decidir(t, t) !== 0) throw new Error(t);
   }
 });
+
+Deno.test("remarcar o dia (certeza média, depois da reserva) aplica se a viagem nova tem vaga; lotada vira pendência", () => {
+  const res = { ...base, id: "r7", data: "2026-12-18", quantidade: 2, criada_em: "2026-12-04T21:00:00Z" };
+  const falas = [{ em: "2026-12-10T14:55:00Z", texto: "Quero remarcar para sábado Pode ser?", quem: "cliente" as const }];
+  const achados = achadosValidos([
+    { reserva_id: "r7", campo: "data", valor_correto: "2026-12-12", evidencia: "Quero remarcar para sábado", certeza: "media" },
+  ]);
+  const c = { reservas: [res], conversa: falas[0].texto, hoje: "2026-12-10", pontos, falas, horaAgora: "12:00" };
+  assertEquals(decidirRevisao(achados, { ...c, vagas: { "2026-12-12|ida": 23 } }).correcoes[0]?.data, "2026-12-12");
+  assertEquals(decidirRevisao(achados, { ...c, vagas: { "2026-12-12|ida": 1 } }).correcoes.length, 0);
+  assertEquals(decidirRevisao(achados, { ...c, vagas: { "2026-12-12|ida": 1 } }).pendencias.length, 1);
+  assertEquals(decidirRevisao(achados, { ...c, vagas: {} }).correcoes[0]?.data, "2026-12-12"); // viagem sem linha = vazia
+  assertEquals(decidirRevisao(achados, c).correcoes.length, 0); // vagas não consultadas: pendência
+});
+
+Deno.test("cancelamento: a equipe pergunta 'Todas?' e o cliente confirma — cancela as duas reservas", async () => {
+  const { decidirCancelamentos, cancelamentosValidos } = await import("./revisaoPura.ts");
+  const falas = [
+    { quem: "cliente", texto: "Vou ter que cancelar. Não vou poder viajar", em: "2026-12-10T00:04:00Z" },
+    { quem: "equipe", texto: "Todas?", em: "2026-12-10T00:06:00Z" },
+    { quem: "cliente", texto: "É todas, porque eu ia amanhã e vou voltar sábado", em: "2026-12-10T00:07:00Z" },
+  ];
+  const reservas = [
+    { id: "a", criada_em: "2026-12-09T15:05:00Z", data: "2026-12-10", direcao: "ida", quantidade: 1, tipo: "passagem" },
+    { id: "b", criada_em: "2026-12-09T15:05:00Z", data: "2026-12-12", direcao: "volta", quantidade: 2, tipo: "passagem" },
+  ];
+  const decidir = (falasDoCaso: typeof falas) =>
+    decidirCancelamentos(
+      cancelamentosValidos(["a", "b"].map((id) => ({ reserva_id: id, evidencia: "Vou ter que cancelar", certeza: "alta" }))),
+      { reservas, falas: falasDoCaso, conversa: falasDoCaso.map((f) => f.texto).join("\n") } as never,
+    );
+  assertEquals(decidir(falas).cancelar.length, 2);
+  assertEquals(decidir(falas.slice(0, 1)).cancelar.length, 0); // sem a confirmação, segue pendência
+});
