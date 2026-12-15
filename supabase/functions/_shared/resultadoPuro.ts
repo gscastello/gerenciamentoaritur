@@ -4,3 +4,9 @@ export function recusaDaRpc(data: unknown, padrao: string): string | null {
   if (d?.success === true) return null;
   return typeof d?.message === "string" && d.message ? d.message : padrao;
 }
+
+// Código da recusa ({code}) de um wrapper do banco, ou null se não houver.
+export function codigoDaRecusa(data: unknown): string | null {
+  const c = (data as { code?: unknown } | null | undefined)?.code;
+  return typeof c === "string" && c ? c : null;
+}
