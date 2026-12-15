@@ -123,3 +123,25 @@ export function mensagemDoAprendizado(r) {
   const lido = `Li ${r.observacoes} mensagem(ns).`;
   return partes.length ? `${lido} ${partes.join(", ")}.` : `${lido} Nada de novo para registrar.`;
 }
+
+/** Estado explícito da lição (ciclo do Arion 2.0). Só o status "ativa" chega ao prompt do atendente. */
+export function estadoDaLicao(l) {
+  switch (l?.status) {
+    case "ativa":
+      return "ativo";
+    case "recusada":
+      return "rejeitado";
+    case "arquivada":
+      return "desativado";
+    case "desatualizada":
+      return "desatualizada";
+    case "proposta":
+      if (l.reviewed_by) return "aprovado";
+      if (l.teste?.aprovado) return "testado";
+      if (!l.origem || l.origem === "aprendizado_ia")
+        return (l.evidence_count ?? 1) >= 2 ? "hipotese" : "observacao";
+      return "proposto";
+    default:
+      return "desconhecido";
+  }
+}
