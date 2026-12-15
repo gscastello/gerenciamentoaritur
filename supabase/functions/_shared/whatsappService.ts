@@ -415,8 +415,8 @@ export const whatsappService = {
   },
 
   /**
-   * Altera uma reserva inteira (issue #538): lugares, viagem, quantidade e valor. Numa chamada só o banco desfaz tudo se
-   * não couber; quando muda a viagem E a quantidade, a viagem vai primeiro (a vaga é conferida na viagem nova).
+   * Altera uma reserva inteira (issue #538): lugares, viagem, quantidade e valor. Numa chamada só (rpc_bot_alterar_reserva): o banco desfaz tudo se
+   * não couber; a vaga é conferida na viagem nova com a quantidade final.
    */
   async alterarReserva(
     conversationId: string,
@@ -435,35 +435,22 @@ export const whatsappService = {
       return;
     }
     const botId = await getBotUserId();
-    const editar = async (quantidade: number | null, resto: boolean) => {
-      const { data, error } = await supabaseAdmin.rpc("rpc_edit_reservation", {
-        p_reservation_id: reservationId,
-        p_details: resto && Object.keys(m.detalhes).length ? m.detalhes : null,
-        p_quantity: quantidade,
-        p_contact: null,
-        p_move: resto ? m.mover : null,
-        p_paid: null,
-        p_proof: null,
-        p_extra_data: resto ? m.extra : null,
-        p_status: null,
-        p_actor: botId,
-      });
-      if (error) throw new WhatsappServiceError(`Falha ao alterar: ${error.message}`);
-      if (!data?.success) {
-        const recusa = String(data?.message ?? "Não foi possível alterar.");
-        throw new WhatsappServiceError(/CAPACIDADE/.test(recusa) ? "Não há vagas para essa mudança." : recusa, "MOVE_REJECTED");
-      }
-    };
-    if (m.mover && m.quantidade != null) {
-      await editar(null, true);
-      await editar(m.quantidade, false).catch((e) => {
-        // a viagem já mudou: quem chamou precisa contar isso, não que nada mudou
-        throw new WhatsappServiceError(String(e?.message ?? e), "QUANTITY_REJECTED");
-      });
-    } else {
-      await editar(m.quantidade, true);
+    // Uma chamada só, atômica no banco (modo, vagas e vendas fechadas no destino, edição e auditoria juntas).
+    const { data, error } = await supabaseAdmin.rpc("rpc_bot_alterar_reserva", {
+      p_conversation_id: conversationId,
+      p_reservation_id: reservationId,
+      p_details: Object.keys(m.detalhes).length ? m.detalhes : null,
+      p_move: m.mover,
+      p_quantity: m.quantidade,
+      p_extra: m.extra,
+      p_resumo: m.resumo,
+      p_actor: botId,
+    });
+    if (error) throw new WhatsappServiceError(`Falha ao alterar: ${error.message}`);
+    if (!data?.success) {
+      const recusa = String(data?.message ?? "Não foi possível alterar.");
+      throw new WhatsappServiceError(/CAPACIDADE/.test(recusa) ? "Não há vagas para essa mudança." : recusa, "MOVE_REJECTED");
     }
-    await logAiAction("reservations", reservationId, "update", { acao: "alterada", origem: "whatsapp", mudou: m.resumo });
   },
 
   /**
