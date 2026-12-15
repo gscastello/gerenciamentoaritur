@@ -17,6 +17,7 @@
 //      atendimento efetivo da conversa. Se estiver em HUMANO, a função
 //      lança WhatsappServiceError e a ação não acontece.
 
+import { replayConfere } from "./chaveDaReserva.ts";
 import { getBotContext } from "./botContext.ts";
 import { semLogradouros } from "./grafia.ts";
 import { chatwootClient } from "./chatwootClient.ts";
@@ -278,6 +279,17 @@ export const whatsappService = {
     });
     if (error) throw new WhatsappServiceError(`Falha ao criar reserva: ${error.message}`);
     if (!data?.success) throw new WhatsappServiceError(data?.message ?? "Reserva recusada.", "RESERVATION_REJECTED");
+    // replay da chave: a reserva devolvida tem de ser da MESMA viagem pedida, senão nunca diga que deu certo
+    if (data.message === "idempotent_replay") {
+      const { data: devolvida } = await supabaseAdmin
+        .from("reservations")
+        .select("id, trip:trips(trip_date, direction)")
+        .eq("id", data.reservation_id)
+        .maybeSingle();
+      if (!replayConfere(devolvida as never, String(payload.tripDate), String(payload.direction))) {
+        throw new WhatsappServiceError("A chave da reserva já foi usada por outra viagem; a reserva pedida não foi criada.", "RESERVATION_REJECTED");
+      }
+    }
 
     await logAiAction("reservations", data.reservation_id, "create", { origem: "whatsapp", ...payload });
     return data;
