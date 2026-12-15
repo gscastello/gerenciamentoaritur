@@ -22,6 +22,8 @@ import { getBotContext } from "./botContext.ts";
 import { semLogradouros } from "./grafia.ts";
 import { chatwootClient } from "./chatwootClient.ts";
 import { acharOuCriar, type Resultado } from "./conversaPura.ts";
+import { reivindicar, type Reivindicacao } from "./idempotenciaPura.ts";
+import { recusaDaRpc } from "./resultadoPuro.ts";
 import { variantesTelefone } from "./telefone.ts";
 import { supabaseAdmin, getBotUserId } from "./supabaseAdmin.ts";
 
@@ -64,13 +66,19 @@ async function notaSombra(texto: string) {
 
 async function logAiAction(entityTable: string, entityId: string | null, action: string, afterData: unknown) {
   const botId = await getBotUserId();
-  await supabaseAdmin.from("audit_logs").insert({
-    entity_table: entityTable,
-    entity_id: entityId,
-    action,
-    after_data: afterData,
-    performed_by: botId,
-  });
+  // A operação já está gravada: falha de auditoria é evento nomeado, nunca derruba o fluxo.
+  try {
+    const { error } = await supabaseAdmin.from("audit_logs").insert({
+      entity_table: entityTable,
+      entity_id: entityId,
+      action,
+      after_data: afterData,
+      performed_by: botId,
+    });
+    if (error) console.error(JSON.stringify({ evento: "bot_erro", etapa: "auditoria", erro: String(error.message ?? error).slice(0, 300) }));
+  } catch (err) {
+    console.error(JSON.stringify({ evento: "bot_erro", etapa: "auditoria", erro: String(err).slice(0, 300) }));
+  }
 }
 
 /** Lança erro se a conversa estiver em modo HUMANO — chamar isso no início de toda ação que muda dado. */
@@ -153,11 +161,11 @@ export const whatsappService = {
     await supabaseAdmin.from("whatsapp_conversations").update({ state }).eq("id", conversationId);
   },
 
-  /** Checa se um wa_message_id já foi processado — evita reprocessar reenvio do mesmo webhook (idempotência). */
-  async wasAlreadyProcessed(waMessageId: string) {
-    if (!waMessageId) return false;
-    const { data } = await supabaseAdmin.from("whatsapp_messages").select("id").eq("wa_message_id", waMessageId).maybeSingle();
-    return !!data;
+  /** Reivindica a mensagem de entrada no banco (insert atômico): 'novo' | 'processado' | 'desconhecido'. */
+  reivindicarMensagem(conversationId: string, waMessageId: string, type: string, content: unknown): Promise<Reivindicacao> {
+    return reivindicar(() => supabaseAdmin.rpc("fn_reivindicar_mensagem", {
+      p_conversation_id: conversationId, p_wa_message_id: waMessageId ?? "", p_type: type, p_content: content,
+    }));
   },
 
   // =====================================================================
@@ -350,6 +358,8 @@ export const whatsappService = {
     const botId = await getBotUserId();
     const { data, error } = await supabaseAdmin.rpc("rpc_cancel_reservation", { p_reservation_id: reservationId, p_actor: botId });
     if (error) throw new WhatsappServiceError(`Falha ao cancelar: ${error.message}`);
+    const recusa = recusaDaRpc(data, "Não foi possível cancelar.");
+    if (recusa) throw new WhatsappServiceError(recusa, "CANCEL_REJECTED");
     await logAiAction("reservations", reservationId, "status_change", { status: "cancelada", origem: "whatsapp" });
     return data;
   },
