@@ -143,3 +143,8 @@ export function respostaDePresenca(texto: string | null | undefined): "sim" | "n
   if (nao && sim) return null;
   return nao ? "nao" : sim ? "sim" : null;
 }
+
+/** O insert do aviso bateu no índice único (164): o lembrete já foi registrado/enviado por outra rodada. */
+export function jaRegistrado(erro: { code?: string } | null | undefined): boolean {
+  return erro?.code === "23505";
+}

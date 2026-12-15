@@ -2,6 +2,7 @@ import { assertEquals } from "jsr:@std/assert";
 import {
   comoEnviar,
   itensValidos,
+  jaRegistrado,
   modelosDosAvisos,
   modeloValido,
   primeiroNome,
@@ -100,4 +101,11 @@ Deno.test("#434 resposta ao 'você confirma a viagem?': só sim/não claros", ()
     respostaDePresenca("Sim mas queria saber se posso levar uma mala grande e se tem lugar na frente pra minha mãe"),
     null,
   );
+});
+
+Deno.test("jaRegistrado: só o conflito de unicidade (23505) conta como já avisado", () => {
+  assertEquals(jaRegistrado({ code: "23505" }), true);
+  assertEquals(jaRegistrado({ code: "42501" }), false);
+  assertEquals(jaRegistrado(null), false);
+  assertEquals(jaRegistrado(undefined), false);
 });
