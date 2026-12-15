@@ -89,6 +89,8 @@ async function espelhar(a: NonNullable<ReturnType<typeof extrairAtividade>>) {
     patch.last_message_by = a.autor;
     patch.last_message_preview = a.previa ?? null;
     patch.last_message_at = new Date().toISOString();
+    // a equipe escreveu: o Arion não grava por 10 minutos (fn_bot_pode_agir, database/156)
+    if (a.autor === "equipe") patch.equipe_escreveu_em = new Date().toISOString();
   }
   const { error } = await supabaseAdmin.from("whatsapp_conversations").update(patch).eq("id", conversation.id);
   if (error) console.error("Falha ao espelhar a conversa do Chatwoot:", error.message);
