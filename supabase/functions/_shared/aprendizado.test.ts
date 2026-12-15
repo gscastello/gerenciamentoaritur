@@ -8,6 +8,8 @@ import {
   montarTranscricoes,
   normalizarTitulo,
   pontuacaoDaLicao,
+  licoesQueValem,
+  modoDaTrava,
   statusInicial,
   validarSugestoesDePreco,
   validarLicoesNovas,
@@ -314,4 +316,53 @@ Deno.test("lição com endereço ou dado pessoal é recusada", () => {
   ]);
   assertEquals(r.map((x) => x.title), ["Van para na avenida"]);
   assertEquals(conteudoAtualizadoValido("Cliente mora na Rua das Flores, 123 em Cohatrac"), null);
+});
+
+// --- trava das lições (bot_licoes_trava) ---
+const L = (id: string, extra: Record<string, unknown> = {}) => ({ id, kind: "operacao" as const, title: id, content: "x", ...extra });
+const CASOS = [
+  L("sem_teste"),
+  L("reprovada", { teste: { aprovado: false }, risco: "baixo" }),
+  L("critica_sem_rev", { teste: { aprovado: true }, risco: "critico", reviewed_by: null }),
+  L("critica_revisada", { teste: { aprovado: true }, risco: "critico", reviewed_by: "u1" }),
+  L("baixa_aprovada", { teste: { aprovado: true }, risco: "baixo" }),
+];
+
+Deno.test("modoDaTrava: ausente ou inválido = off", () => {
+  assertEquals(modoDaTrava(undefined), "off");
+  assertEquals(modoDaTrava("liga"), "off");
+  assertEquals(modoDaTrava("sombra"), "sombra");
+  assertEquals(modoDaTrava({ modo: "on" }), "on");
+});
+
+Deno.test("licoesQueValem: off devolve a mesma lista, sem bloqueios", () => {
+  const r = licoesQueValem(CASOS, "off");
+  assertEquals(r.validas === CASOS, true);
+  assertEquals(r.bloqueariam, []);
+});
+
+Deno.test("licoesQueValem: sombra devolve todas e aponta as que on bloquearia", () => {
+  const r = licoesQueValem(CASOS, "sombra");
+  assertEquals(r.validas, CASOS);
+  assertEquals(r.bloqueariam, [
+    { id: "sem_teste", motivo: "sem_teste" },
+    { id: "reprovada", motivo: "teste_reprovado" },
+    { id: "critica_sem_rev", motivo: "critica_sem_aprovacao" },
+  ]);
+});
+
+Deno.test("licoesQueValem: on deixa só crítica revisada e baixa aprovada", () => {
+  const r = licoesQueValem(CASOS, "on");
+  assertEquals(r.validas.map((l) => l.id), ["critica_revisada", "baixa_aprovada"]);
+  assertEquals(r.bloqueariam.length, 3);
+});
+
+Deno.test("statusInicial: trava on manda operação/situação para proposta; off e sombra não mudam", () => {
+  for (const modo of ["off", "sombra"] as const) {
+    assertEquals(statusInicial("operacao", "A van fica na plataforma.", modo), "ativa");
+    assertEquals(statusInicial("situacao", "Se pedem desconto, diz que não há.", modo), "ativa");
+  }
+  assertEquals(statusInicial("operacao", "A van fica na plataforma.", "on"), "proposta");
+  assertEquals(statusInicial("situacao", "Se pedem desconto, diz que não há.", "on"), "proposta");
+  assertEquals(statusInicial("linguagem_cliente", "", "on"), "ativa");
 });

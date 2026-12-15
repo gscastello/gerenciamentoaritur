@@ -22,7 +22,7 @@ import {
   validarSugestoesDePreco,
 } from "./aprendizado.ts";
 import { CONHECIMENTO_DA_OPERACAO } from "./assistentePuro.ts";
-import { esquecerCacheDeLicoes } from "./botLicoes.ts";
+import { esquecerCacheDeLicoes, modoDaTravaDeLicoes } from "./botLicoes.ts";
 import { type ContextoDeRegressao, type LicaoParaTestar, regressaoDaLicao, VERSAO_REGRESSAO } from "./regressaoDaLicaoPura.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 import { variantesTelefone } from "./telefone.ts";
@@ -287,13 +287,14 @@ export async function executarAprendizado({ forcar = false } = {}): Promise<Resu
       retiradas: retiradas ?? [],
       ativas: existentes,
     };
+    const modoTrava = await modoDaTravaDeLicoes();
     let nNovas = 0;
     for (const n of novas) {
       const { error } = await supabaseAdmin.from("bot_learnings").insert({
         kind: n.kind,
         title: n.title,
         content: n.content,
-        status: statusInicial(n.kind, n.content),
+        status: statusInicial(n.kind, n.content, modoTrava),
         needs_review: true,
         ...camposDoTeste(n, ctxRegressao),
       });
