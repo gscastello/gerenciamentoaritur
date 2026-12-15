@@ -26,3 +26,11 @@ Deno.test("duas entregas do mesmo id: só uma é 'novo'", async () => {
   assertEquals(await reivindicar(fake("wamid.1")), "processado");
   assertEquals(await reivindicar(fake("wamid.2")), "novo");
 });
+
+import { estadoDaMensagem } from "./idempotenciaPura.ts";
+Deno.test("estadoDaMensagem: concluida, ignorada e falhou sem texto do erro", () => {
+  assertEquals(estadoDaMensagem({}), { estado: "concluida", erro: null });
+  assertEquals(estadoDaMensagem({ ignorada: true }), { estado: "ignorada", erro: null });
+  assertEquals(estadoDaMensagem({ erro: new TypeError("fone 5598 999") }), { estado: "falhou", erro: "TypeError" });
+  assertEquals(estadoDaMensagem({ erro: { code: "HUMAN_MODE_ACTIVE" } }), { estado: "falhou", erro: "HUMAN_MODE_ACTIVE" });
+});
