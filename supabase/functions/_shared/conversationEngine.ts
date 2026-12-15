@@ -50,13 +50,18 @@ const RESERVATION_STEPS = ["awaiting_date", "awaiting_route_point", "awaiting_de
 
 export async function handleIncomingMessage(recebida: IncomingMessage) {
   const conversation = await whatsappService.resolveConversation(recebida.from);
-  if (await whatsappService.wasAlreadyProcessed(recebida.waMessageId)) return;
-
-  await whatsappService.logMessage(conversation.id, "inbound", {
-    waMessageId: recebida.waMessageId,
-    type: recebida.media ? recebida.media.kind : recebida.interactiveId ? "interactive" : "text",
-    content: recebida.raw,
-  });
+  // Idempotência em 3 estados: insert atômico da mensagem. Na dúvida não grava nem responde.
+  const estado = await whatsappService.reivindicarMensagem(
+    conversation.id,
+    recebida.waMessageId,
+    recebida.media ? recebida.media.kind : recebida.interactiveId ? "interactive" : "text",
+    recebida.raw,
+  );
+  if (estado === "processado") return;
+  if (estado === "desconhecido") {
+    console.error(JSON.stringify({ evento: "bot_erro", etapa: "idempotencia", conversa: conversation.id }));
+    return;
+  }
 
   // Figurinha: não é pedido nem comprovante — só fica no histórico, sem resposta.
   if (recebida.media?.kind === "sticker") return;
