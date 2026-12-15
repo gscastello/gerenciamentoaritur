@@ -38,6 +38,7 @@ import {
 } from "./agentePuro.ts";
 import { clienteAntesDe, type ContextoDoAgente, executarFerramenta, FERRAMENTAS } from "./agenteFerramentas.ts";
 import { custoUsd } from "./assistentePuro.ts";
+import { categoriaDaFerramenta, conferirSaida, type FonteComCategoria } from "./provaPorCampoPura.ts";
 import { nomeParaChamar } from "./nomeParaChamar.ts";
 import { montarFatos } from "./botAnswer.ts";
 import { REGRA_DO_LUGAR } from "./ladoDaRota.ts";
@@ -376,6 +377,11 @@ export async function rodarAgente(
   }
   const textoDoHistorico = formatarHistorico(historico);
   const fontes = [...fontesBase, ...historico.map((m) => m.texto), numerosPorExtenso(historico.map((m) => m.texto).join(" "))];
+  // as mesmas fontes, com categoria (proveniência por campo, só em sombra: não muda nada da resposta)
+  const fontesCat: FonteComCategoria[] = [
+    ...fontesBase.map((texto) => ({ categoria: "empresa" as const, texto })),
+    ...historico.map((m) => ({ categoria: m.quem === "cliente" ? "cliente" as const : "historico" as const, texto: m.texto })),
+  ];
   const ferramentasUsadas: string[] = [];
   let uso = USO_ZERADO;
   let correcoes = 0;
@@ -416,6 +422,7 @@ export async function rodarAgente(
         const resultado = await executarFerramenta(uso.name, uso.input ?? {}, ctx);
         const json = JSON.stringify(resultado);
         fontes.push(json);
+        fontesCat.push({ categoria: categoriaDaFerramenta(uso.name), texto: json });
         resultados.push({ type: "tool_result", tool_use_id: uso.id, content: json });
       }
       messages.push({ role: "user", content: resultados });
@@ -438,6 +445,10 @@ export async function rodarAgente(
       avisouEquipe: ctx.transferiu || ferramentasUsadas.includes("avisar_equipe") || ferramentasUsadas.includes("chamar_atendente"),
       consultouHorario: ferramentasUsadas.includes("consultar_viagem") || ferramentasUsadas.includes("andamento_da_viagem"),
     });
+    try {
+      const reprovaria = conferirSaida(texto, fontesCat, { pendente: ctx.escrita.esperou && !ctx.escrita.criou });
+      if (reprovaria.length) evento("bot_proveniencia_reprovaria", { conversa, motivos: reprovaria.map((m) => ({ tipo: m.tipo, categoria: m.categoria ?? null })) });
+    } catch (_) { /* sombra: nunca atrapalha a resposta */ }
     if (problemas.length === 0) {
       resposta = texto;
       break;
