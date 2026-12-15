@@ -540,3 +540,8 @@ sem frases fixas; cada leva de mensagens pode ser triada, até 6 em 2 h por conv
 - **Deploy**: o que está no ar NÃO é a main. A função é um `index.ts` de uma linha que importa o do GitHub por SHA. Publique de
   um ramo `deploy/*` = o que já está no ar + cherry-pick só dos fixes mesclados (hoje `deploy/684-chatwoot` e seguintes).
   Antes: `deno check` e `deno test supabase/functions/_shared`; depois: GET 405 e POST sem assinatura 401.
+
+**Base de erros conhecidos** (`database/161`): `bot_correcoes` guarda também `modulo`, `causa`, `teste`, `resultado`, `caso_id`, `licao_id`,
+`conversation_id` e `origem_chave` (única). A área `ferramenta` é preenchida todo dia 06:30 por `fn_erros_das_operacoes()` com as operações
+`falhou`/`parcialmente_concluida`/verificação divergente, só com ação, estado e nomes de campos (nunca telefone, nome ou endereço). Cada mudança de
+status grava transição `correcao` em `bot_transicoes`. Ao corrigir (skill `corrigir-bot`), preencha esses campos.
