@@ -57,7 +57,7 @@ const RE_RUA = new RegExp(
 const RE_LOTE = /\b(?:quadra|qd\.?|casa|lote|bloco|bl\.?|apto\.?|apartamento)\s*(?:n[ºo°.]?\s*)?\d+[a-z]?\b(?:[\s,]+(?:quadra|qd\.?|casa|lote|bloco|bl\.?|apto\.?|apartamento)\s*(?:n[ºo°.]?\s*)?\d+[a-z]?\b)*/gi;
 
 /** Marcadores que mascararDados escreve: lição com qualquer um deles é recusada. */
-const RE_MARCADORES = /\[(telefone|email|link|cpf|rg|cep|conta|chave|cartao|endereco|data)\]/;
+export const RE_MARCADORES = /\[(telefone|email|link|cpf|rg|cep|conta|chave|cartao|endereco|data)\]/;
 
 /**
  * Esconde dado pessoal (documento, cartão, conta, Pix, endereço, nascimento, telefone,

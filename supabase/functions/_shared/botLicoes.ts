@@ -23,6 +23,11 @@ export async function licoesAtivas(): Promise<LicaoGuardada[]> {
       .limit(300);
     if (error) throw error;
     cache = { em: Date.now(), licoes: (data ?? []) as LicaoGuardada[] };
+    // qual conjunto de lições estava no ar: hash curto dos ids ordenados
+    const ids = cache.licoes.map((l) => l.id).sort().join(",");
+    let h = 0;
+    for (const ch of ids) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0;
+    console.log(JSON.stringify({ evento: "bot_licoes_carregadas", n: cache.licoes.length, hash: h.toString(16) }));
     return cache.licoes;
   } catch (err) {
     console.error("Falha ao ler as lições do bot:", String(err).slice(0, 200));
