@@ -21,6 +21,8 @@ export function useBotLearnings() {
   const atualizarNota = useAsyncAction(botLearningService.updateNote);
   const aprender = useAsyncAction(botLearningService.learnNow);
 
+  const testar = useAsyncAction(botLearningService.testarTodas);
+
   const grupos = useMemo(() => separarLicoes(lista.data ?? []), [lista.data]);
 
   const revisar = useCallback(
@@ -59,8 +61,29 @@ export function useBotLearnings() {
     return resumo;
   }, [aprender, lista, numeros, notas]);
 
+  const testarTodas = useCallback(async () => {
+    const resumo = await testar.run();
+    await lista.refetch();
+    return resumo;
+  }, [testar, lista]);
+
+  const historico = useCallback((licao) => botLearningService.listTransicoes(licao.id), []);
+
+  const reverter = useCallback(
+    async (licao, transicao) => {
+      await botLearningService.reverter(licao.id, transicao.id);
+      await lista.refetch();
+    },
+    [lista],
+  );
+
   return {
     ...grupos,
+    todas: lista.data ?? [],
+    testando: testar.loading,
+    testarTodas,
+    historico,
+    reverter,
     numeros: numeros.data ?? null,
     notasDeClientes: notas.data ?? [],
     loading: lista.loading,

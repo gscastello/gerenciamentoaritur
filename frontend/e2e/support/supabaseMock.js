@@ -170,6 +170,8 @@ export async function mockSupabase(page, opts = {}) {
     backupsDia: backupsIniciais = [],
     botLearnings: botLearningsIniciais = [],
     botCustomerNotes: botCustomerNotesIniciais = [],
+    botTransicoes = [], // histórico das lições (bot_transicoes, entidade 'licao')
+    botTesteResumo = { testadas: 0, aprovadas: 0, reprovadas: 0, criticas: 0 },
     botStats = {
       success: true,
       observacoes: 0,
@@ -238,9 +240,15 @@ export async function mockSupabase(page, opts = {}) {
   );
 
   // "Aprender agora" (Edge Function bot-aprender, só admin)
-  await page.route("**/functions/v1/bot-aprender", (route) =>
-    route.fulfill(json({ success: true, resumo: botAprendizadoResumo })),
-  );
+  await page.route("**/functions/v1/bot-aprender", (route) => {
+    const corpo = route.request().postDataJSON?.() ?? {};
+    return route.fulfill(
+      json({
+        success: true,
+        resumo: corpo.acao === "testar" ? botTesteResumo : botAprendizadoResumo,
+      }),
+    );
+  });
 
   // "Avisar passageiros" (issue #432): a Edge Function avisar-passageiros e o registro dos avisos.
   // opts.avisoForaDaJanela = ids de reserva que não recebem (fora das 24 h); o resto "enviado".
@@ -748,6 +756,16 @@ export async function mockSupabase(page, opts = {}) {
         return route.fulfill(json(t ?? null));
       }
       if (fn === "rpc_bot_learning_stats") return route.fulfill(json(botStats));
+      if (fn === "rpc_licao_reverter") {
+        const b = req.postDataJSON?.() ?? {};
+        const t = botTransicoes.find((x) => x.id === b.p_transicao);
+        if (!t)
+          return route.fulfill(json({ success: false, message: "Transição não encontrada." }));
+        botLearnings = botLearnings.map((l) =>
+          l.id === b.p_licao ? { ...l, content: t.dados.content_antes, status: t.de } : l,
+        );
+        return route.fulfill(json({ success: true, status: t.de }));
+      }
       if (fn === "rpc_bot_acerto") return route.fulfill(json(botAcerto));
       if (fn === "rpc_custo_da_ia") {
         return route.fulfill(
@@ -1004,7 +1022,10 @@ export async function mockSupabase(page, opts = {}) {
       botLearnings = botLearnings.map((l) => (l.id === id ? { ...l, ...body } : l));
       return route.fulfill(json([]));
     } else if (table === "bot_learnings") rows = botLearnings;
-    else if (table === "bot_customer_notes" && req.method() === "PATCH") {
+    else if (table === "bot_transicoes") {
+      const id = url.searchParams.get("entidade_id")?.replace("eq.", "");
+      rows = botTransicoes.filter((t) => t.entidade_id === id);
+    } else if (table === "bot_customer_notes" && req.method() === "PATCH") {
       const id = url.searchParams.get("id")?.replace("eq.", "");
       const body = req.postDataJSON?.() ?? {};
       botCustomerNotes = botCustomerNotes.map((n) => (n.id === id ? { ...n, ...body } : n));
