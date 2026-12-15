@@ -21,7 +21,9 @@ import {
   validarNotasDeClientes,
   validarSugestoesDePreco,
 } from "./aprendizado.ts";
+import { CONHECIMENTO_DA_OPERACAO } from "./assistentePuro.ts";
 import { esquecerCacheDeLicoes } from "./botLicoes.ts";
+import { type ContextoDeRegressao, type LicaoParaTestar, regressaoDaLicao, VERSAO_REGRESSAO } from "./regressaoDaLicaoPura.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 import { variantesTelefone } from "./telefone.ts";
 
@@ -32,6 +34,26 @@ const LOTE_MAX = 900;
 const JANELA_HORAS = 24;
 /** Cliente com pelo menos tantas viagens conta como recorrente. */
 const VIAGENS_PARA_RECORRENTE = 2;
+
+/** Fontes oficiais da regressão: bot_knowledge ativo + conhecimento fixo da operação. Só lê. */
+export async function fontesDeRegressao(): Promise<Pick<ContextoDeRegressao, "fontes" | "titulosDeConhecimento">> {
+  const { data } = await supabaseAdmin.from("bot_knowledge").select("title, content").eq("active", true);
+  const k = data ?? [];
+  return {
+    fontes: [CONHECIMENTO_DA_OPERACAO, ...k.map((r) => `${r.title}\n${r.content}`)],
+    titulosDeConhecimento: k.map((r) => String(r.title)),
+  };
+}
+
+/** Campos de teste gravados junto da lição; nunca mudam o status. */
+export function camposDoTeste(licao: LicaoParaTestar, ctx: ContextoDeRegressao) {
+  const r = regressaoDaLicao(licao, ctx);
+  return {
+    teste: { aprovado: r.aprovado, motivos: r.motivos, replay: r.replay, versao: VERSAO_REGRESSAO },
+    testado_em: new Date().toISOString(),
+    risco: r.risco,
+  };
+}
 
 const TOOL = {
   name: "registrar_aprendizados",
@@ -198,7 +220,7 @@ export async function executarAprendizado({ forcar = false } = {}): Promise<Resu
     // o que o dono retirou não volta sozinho
     const { data: retiradas } = await supabaseAdmin
       .from("bot_learnings")
-      .select("kind, title")
+      .select("kind, title, content")
       .in("status", ["arquivada", "recusada"])
       .order("updated_at", { ascending: false })
       .limit(200);
@@ -260,6 +282,11 @@ export async function executarAprendizado({ forcar = false } = {}): Promise<Resu
       .filter((a: { id: string; content: string | null }) => idsConhecidos.has(a.id) && a.content);
 
     const agora = new Date().toISOString();
+    const ctxRegressao: ContextoDeRegressao = {
+      ...(await fontesDeRegressao()),
+      retiradas: retiradas ?? [],
+      ativas: existentes,
+    };
     let nNovas = 0;
     for (const n of novas) {
       const { error } = await supabaseAdmin.from("bot_learnings").insert({
@@ -268,6 +295,7 @@ export async function executarAprendizado({ forcar = false } = {}): Promise<Resu
         content: n.content,
         status: statusInicial(n.kind, n.content),
         needs_review: true,
+        ...camposDoTeste(n, ctxRegressao),
       });
       if (error) console.error("Falha ao gravar lição nova:", error.message);
       else nNovas++;
@@ -290,7 +318,12 @@ export async function executarAprendizado({ forcar = false } = {}): Promise<Resu
       // mostram de diferente vira uma sugestão para ele aceitar ou manter
       const campos = atual.reviewed_at
         ? { proposed_content: a.content, proposed_at: agora, last_seen_at: agora }
-        : { content: a.content, last_seen_at: agora, needs_review: true };
+        : {
+            content: a.content,
+            last_seen_at: agora,
+            needs_review: true,
+            ...camposDoTeste({ id: a.id, kind: atual.kind, title: atual.title, content: a.content }, ctxRegressao),
+          };
       const { error } = await supabaseAdmin.from("bot_learnings").update(campos).eq("id", a.id);
       if (error) continue;
       if (atual.reviewed_at) nSugestoes++;
