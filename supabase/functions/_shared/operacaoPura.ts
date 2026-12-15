@@ -47,7 +47,7 @@ export type PedidoEsperado = {
   direction?: string | null;
   quantity?: number | null;
   ponto?: string | null;
-  status: "cancelada" | "confirmada" | "pendente";
+  status?: "cancelada" | "confirmada" | "pendente" | null;
   passageiro?: string | null;
 };
 export type LinhaRelida = {
@@ -75,4 +75,24 @@ export function conferirResultado(pedido: PedidoEsperado, linha: LinhaRelida | n
     if (esperado != null && esperado !== lido) divergencias.push(`${nome}: esperado ${esperado}, lido ${lido ?? "vazio"}`);
   }
   return { ok: divergencias.length === 0, divergencias };
+}
+
+/** Só o NOME dos campos que divergiram (sem valores): é o que vai para o log. */
+export function camposDivergentes(divergencias: string[]): string[] {
+  return divergencias.map((d) => d.split(":")[0]);
+}
+
+/** Desfecho da operação depois da releitura: sem linha = não provado nem refutado (parcial); divergiu = parcial. */
+export function estadoPelaVerificacao(linha: LinhaRelida | null | undefined, conf: { ok: boolean }): "concluida" | "parcialmente_concluida" {
+  return linha && conf.ok ? "concluida" : "parcialmente_concluida";
+}
+
+/** Operação 'em_execucao' há mais de `minutos` (padrão 2): a execução provavelmente morreu no meio. */
+export function operacaoParada(estado: string, atualizadoEm: string | Date, agora: Date, minutos = 2): boolean {
+  return estado === "em_execucao" && agora.getTime() - new Date(atualizadoEm).getTime() > minutos * 60_000;
+}
+
+/** Varredura de interrompida: a releitura prova (concluida) ou não (interrompida). NUNCA manda executar de novo. */
+export function desfechoDaVarredura(linha: LinhaRelida | null | undefined, conf: { ok: boolean }): "concluida" | "interrompida" {
+  return linha && conf.ok ? "concluida" : "interrompida";
 }

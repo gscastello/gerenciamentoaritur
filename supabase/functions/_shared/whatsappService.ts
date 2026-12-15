@@ -21,6 +21,8 @@ import { replayConfere } from "./chaveDaReserva.ts";
 import { getBotContext } from "./botContext.ts";
 import { semLogradouros } from "./grafia.ts";
 import { chatwootClient } from "./chatwootClient.ts";
+import { comRegistro } from "./operacoes.ts";
+import { chaveDaOperacao } from "./operacaoPura.ts";
 import { acharOuCriar, type Resultado } from "./conversaPura.ts";
 import { reivindicar, type Reivindicacao } from "./idempotenciaPura.ts";
 import { codigoDaRecusa, recusaDaRpc } from "./resultadoPuro.ts";
@@ -289,6 +291,7 @@ export const whatsappService = {
     };
     // Arion (origem 'agente'): a trava do banco (conversa com ele, equipe calada) e a criação na mesma transação
     const doAgente = (payload.extraData as { origem?: string } | undefined)?.origem === "agente";
+    const gravar = async () => {
     const { data, error } = doAgente
       ? await supabaseAdmin.rpc("rpc_bot_criar_reserva", { p_conversation_id: conversationId, p_args: args })
       : await supabaseAdmin.rpc("rpc_create_reservation", args);
@@ -307,6 +310,27 @@ export const whatsappService = {
         throw new WhatsappServiceError("A chave da reserva já foi usada por outra viagem; a reserva pedida não foi criada.", "RESERVATION_REJECTED");
       }
     }
+    return data;
+    };
+    // Só o Arion registra/verifica a operação (a chave é a da reserva); o resto segue como era.
+    const data = doAgente && typeof payload.waMessageId === "string"
+      ? await comRegistro(
+        {
+          chave: payload.waMessageId,
+          conversationId,
+          acao: "criar",
+          pedido: {
+            trip_date: String(payload.tripDate),
+            direction: String(payload.direction),
+            quantity: Number(payload.quantity ?? 1),
+            ponto: payload.routePointCode ? String(payload.routePointCode) : null,
+            status: payload.status === "pendente" || payload.status === "confirmada" ? payload.status : null,
+          },
+        },
+        gravar,
+        (d) => d?.reservation_id,
+      )
+      : await gravar();
 
     await logAiAction("reservations", data.reservation_id, "create", { origem: "whatsapp", ...payload });
     return data;
@@ -366,7 +390,7 @@ export const whatsappService = {
   // =====================================================================
   // 6) cancelamento
   // =====================================================================
-  async cancelReservation(conversationId: string, reservationId: string, opcoes?: { doAgente?: boolean }) {
+  async cancelReservation(conversationId: string, reservationId: string, opcoes?: { doAgente?: boolean; mensagemId?: number }) {
     await assertAiIsAllowedToAct(conversationId);
     if (emSombra()) {
       await notaSombra(`Cancelaria a reserva ${reservationId}.`);
@@ -374,6 +398,7 @@ export const whatsappService = {
     }
     const botId = await getBotUserId();
     // Arion: a trava do banco (conversa com ele, equipe calada) e o cancelamento na mesma transação
+    const gravar = async () => {
     const { data, error } = opcoes?.doAgente
       ? await supabaseAdmin.rpc("rpc_bot_cancelar_reserva", { p_conversation_id: conversationId, p_reservation_id: reservationId, p_actor: botId })
       : await supabaseAdmin.rpc("rpc_cancel_reservation", { p_reservation_id: reservationId, p_actor: botId });
@@ -381,6 +406,15 @@ export const whatsappService = {
     if (codigoDaRecusa(data) === "BOT_NAO_PODE_AGIR") throw new WhatsappServiceError(String((data as { message?: unknown }).message ?? "O bot não pode agir nesta conversa."), "BOT_BLOQUEADO");
     const recusa = recusaDaRpc(data, "Não foi possível cancelar.");
     if (recusa) throw new WhatsappServiceError(recusa, "CANCEL_REJECTED");
+    return data;
+    };
+    const data = opcoes?.doAgente && opcoes.mensagemId != null
+      ? await comRegistro(
+        { chave: chaveDaOperacao(opcoes.mensagemId, "cancelar", reservationId), conversationId, acao: "cancelar", reservationId, mensagemId: opcoes.mensagemId, pedido: { status: "cancelada" } },
+        gravar,
+        () => reservationId,
+      )
+      : await gravar();
     await logAiAction("reservations", reservationId, "status_change", { status: "cancelada", origem: "whatsapp" });
     return data;
   },
@@ -449,6 +483,7 @@ export const whatsappService = {
       extra: Record<string, unknown> | null;
       resumo: string[];
     },
+    opcoes?: { mensagemId?: number },
   ) {
     await assertAiIsAllowedToAct(conversationId);
     if (emSombra()) {
@@ -457,6 +492,7 @@ export const whatsappService = {
     }
     const botId = await getBotUserId();
     // Uma chamada só, atômica no banco (modo, vagas e vendas fechadas no destino, edição e auditoria juntas).
+    const gravar = async () => {
     const { data, error } = await supabaseAdmin.rpc("rpc_bot_alterar_reserva", {
       p_conversation_id: conversationId,
       p_reservation_id: reservationId,
@@ -473,6 +509,23 @@ export const whatsappService = {
       const recusa = String(data?.message ?? "Não foi possível alterar.");
       throw new WhatsappServiceError(/CAPACIDADE/.test(recusa) ? "Não há vagas para essa mudança." : recusa, "MOVE_REJECTED");
     }
+    };
+    if (opcoes?.mensagemId == null) return await gravar();
+    await comRegistro(
+      {
+        chave: chaveDaOperacao(opcoes.mensagemId, "alterar", reservationId),
+        conversationId,
+        acao: "alterar",
+        reservationId,
+        mensagemId: opcoes.mensagemId,
+        pedido: {
+          ...(m.mover ? { trip_date: m.mover.trip_date, direction: m.mover.direction, ponto: m.mover.route_point_code } : {}),
+          ...(m.quantidade != null ? { quantity: m.quantidade } : {}),
+        },
+      },
+      gravar,
+      () => reservationId,
+    );
   },
 
   /**
