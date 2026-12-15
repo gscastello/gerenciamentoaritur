@@ -48,7 +48,7 @@ export const assistenteService = {
     const { data, error } = await supabase
       .from("bot_correcoes")
       .select(
-        "id, o_que_errou, o_certo, area, telefone, status, nota_do_claude, created_at, resolvida_em",
+        "id, o_que_errou, o_certo, area, telefone, status, nota_do_claude, created_at, resolvida_em, modulo, causa, teste, resultado",
       )
       .neq("status", "descartada")
       .order("status")

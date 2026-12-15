@@ -48,6 +48,11 @@ Leia a conversa de cada um (`bot_observations`) e separe: **erro do bot**, mudan
   Item sem `acao` = `criar`. Outros (database/148, `casoAcaoPura.ts`): `{"acao":"cancelar","trip_date","direction"[,"quantity"]}`,
   `{"acao":"alterar","trip_date","direction","muda":{...}}`, `{"acao":"perguntar","motivo"}` (o certo é perguntar, não gravar). E teste no módulo puro. Uma Issue e um PR por lote (`Closes #N`).
 
+Ao corrigir, preencha em `bot_correcoes` a base de erros: `modulo` (arquivo/função), `causa`, `teste` (o teste que
+reproduz), `resultado` (como foi validada), `licao_id` (se virou lição) e `caso_id` (se virou caso). Nada disso leva
+telefone, nome ou endereço de passageiro, e nada vai para o GitHub (repo público). Linhas `area = 'ferramenta'` vêm
+sozinhas de `fn_erros_das_operacoes()` (operação falha ou divergente); trate como as demais.
+
 ## 3. Avaliar e publicar
 
 Siga `docs/regras/bot.md` e a memória `avaliacao-pesa-no-banco`: **uma** rodada completa por lote, só à noite (22h–5h) e
