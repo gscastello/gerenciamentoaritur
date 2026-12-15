@@ -58,3 +58,12 @@ export function chaveDaRodada(tipo: TipoDeTarefa, agora: Date): string {
   const minuto = String(Math.floor(Number(p.minute) / 5) * 5).padStart(2, "0");
   return `${tipo}:${p.year}-${p.month}-${p.day}T${p.hour}:${minuto}`;
 }
+
+/** Erro curto para o livro-razão: sem e-mail, sem sequência de 8+ dígitos (telefone, id), no máximo 200 caracteres. */
+export function erroCurto(erro: unknown): string {
+  const texto = String(erro instanceof Error ? erro.message : typeof erro === "object" && erro !== null && "message" in erro ? (erro as { message: unknown }).message : erro ?? "");
+  return texto
+    .replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, "[email]")
+    .replace(/\+?\d[\d\s().-]{6,}\d/g, (m) => (m.replace(/\D/g, "").length >= 8 ? "[número]" : m))
+    .slice(0, 200);
+}
