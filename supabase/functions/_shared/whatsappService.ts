@@ -278,6 +278,7 @@ export const whatsappService = {
       p_created_by: botId,
     });
     if (error) throw new WhatsappServiceError(`Falha ao criar reserva: ${error.message}`);
+    if (data?.code === "RESERVA_DUPLICADA") throw new WhatsappServiceError("Já existe reserva ativa dessa pessoa nessa viagem.", "RESERVA_DUPLICADA");
     if (!data?.success) throw new WhatsappServiceError(data?.message ?? "Reserva recusada.", "RESERVATION_REJECTED");
     // replay da chave: a reserva devolvida tem de ser da MESMA viagem pedida, senão nunca diga que deu certo
     if (data.message === "idempotent_replay") {
