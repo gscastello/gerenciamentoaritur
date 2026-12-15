@@ -189,6 +189,9 @@ export async function mockSupabase(page, opts = {}) {
       acerto: null,
       correcoes: [],
     },
+    // tarefas do Arion (database/162): linhas de bot_tarefas; rpc_tarefa_resolver muda o estado
+    botTarefas: botTarefasIniciais = [],
+    onResolverTarefa,
     botAprendizadoResumo = {
       observacoes: 0,
       novas: 0,
@@ -210,6 +213,7 @@ export async function mockSupabase(page, opts = {}) {
     );
     await page.clock.setFixedTime(new Date(`${hoje}T${hora}:00-03:00`));
   }
+  const botTarefas = botTarefasIniciais.map((t) => ({ ...t }));
   // mutável: rpc_edit_reservation aplica mudanças simples no array
   let reservations = (opts.reservations ?? []).map((r) => ({ ...r }));
 
@@ -729,6 +733,19 @@ export async function mockSupabase(page, opts = {}) {
         const b = req.postDataJSON?.() ?? {};
         if (costumes[b.p_customer_id]) costumes[b.p_customer_id][b.p_direction] = null;
         return route.fulfill(json({ success: true }));
+      }
+      if (fn === "rpc_tarefas_painel") {
+        const b = req.postDataJSON?.() ?? {};
+        return route.fulfill(
+          json(botTarefas.filter((t) => !b.p_estado || t.estado === b.p_estado)),
+        );
+      }
+      if (fn === "rpc_tarefa_resolver") {
+        const b = req.postDataJSON?.() ?? {};
+        onResolverTarefa?.(b);
+        const t = botTarefas.find((x) => x.id === b.p_id);
+        if (t) t.estado = b.p_estado;
+        return route.fulfill(json(t ?? null));
       }
       if (fn === "rpc_bot_learning_stats") return route.fulfill(json(botStats));
       if (fn === "rpc_bot_acerto") return route.fulfill(json(botAcerto));
