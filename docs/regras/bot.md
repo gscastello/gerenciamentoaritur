@@ -557,3 +557,4 @@ status grava transição `correcao` em `bot_transicoes`. Ao corrigir (skill `cor
 (`lembrete_rodada`, `sentinela_rodada`, `revisor_rodada`; chave = tipo + hora de São Luís em blocos de 5 min) SÓ quando a rodada lança ou termina com
 `falhas > 0`; rodada normal não grava nada. Melhor esforço: se a RPC falhar, só loga `bot_tarefa_erro`; o erro original é relançado e a resposta
 HTTP não muda. O erro gravado é curto e sem telefone/e-mail (`erroCurto`); gravidade alta ou tentativas esgotadas chegam à equipe pela própria `rpc_tarefa_terminar`.
+**Alerta da tarefa escalada**: uma notificação só, a da pendência (`fn_notify_pendencia`); `fn_tarefa_escalar` não insere mais `app_notifications` kind `tarefa` (mig. 165).
