@@ -174,6 +174,7 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   Retorno, mas a busca em casa também os atende: dito só o bairro, é **ambíguo** e o bot pergunta ("Retorno ou busca em casa?"), nunca decide.
   Sem dúvida é o Retorno: "terminal das vans", "ponto das vans", "em frente ao aeroporto", "retorno do Tirirical", "retorno do São Cristóvão", "Retorno".
   Os termos são dado editável (`equivalencias_de_lugar`); sem a tabela vale o mesmo mapa embutido. As conferências em sombra (`bot_conferencia_reprovaria`) só logam.
+- **Proveniência por campo na saída** (sombra, issue #691): `conferirSaida` (`provaPorCampoPura.ts`) exige que número com unidade (R$, h, vaga, passagem) venha de fonte da mesma categoria; só loga `bot_proveniencia_reprovaria`. Flag de bloqueio ainda inexistente.
 - **Cidade da Volta e lugares das cidades** (issues #272 e #274): ruas e referências se repetem em Pirapemas e
   Cantanhede, então a cidade de embarque da Volta só vale se o cliente disse (ou é o endereço de costume); nunca sai do
   nome da rua. A base `cidade_lugares` (ruas, pontos de referência, "casa de fulano", povoados; OpenStreetMap + toda

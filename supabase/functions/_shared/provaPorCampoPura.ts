@@ -5,6 +5,7 @@
 // Pura: sem rede e sem Deno.env.
 
 import { normalizarTexto } from "./grafia.ts";
+import { extrairNumeros } from "./botGuard.ts";
 import { datasEscritas } from "./pedidoDoCliente.ts";
 
 export type FalaDaConversa = { id: number | string; quem: "cliente" | "equipe" | "bot"; texto: string; em: string };
@@ -108,4 +109,80 @@ export function conferirProvas(
     }
   }
   return erros;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Proveniência por campo na SAÍDA (Fase 3, passo 5). Só calcula; o chamador loga em modo sombra.
+// O botGuard aceita um número se ele aparece em QUALQUER fonte; aqui o número com unidade ao lado
+// ("R$", "h", "vaga", "passagem") só vale se vier de fonte da MESMA categoria.
+// ---------------------------------------------------------------------------------------------------------
+
+export type CategoriaDeNumero = "preco" | "horario" | "vaga" | "quantidade";
+/** "empresa"/"historico" valem para tudo; "cliente" só para quantidade; o resto é a categoria da ferramenta. */
+export type CategoriaDaFonte = CategoriaDeNumero | "reserva" | "pagamento" | "empresa" | "historico" | "cliente";
+export type FonteComCategoria = { categoria: CategoriaDaFonte | CategoriaDaFonte[]; texto: string };
+export type MotivoDaSaida = { tipo: "numero_de_outra_categoria" | "confirmada_com_pendente"; categoria?: CategoriaDeNumero };
+
+/** Categorias que o resultado de uma ferramenta pode fundamentar (nomes reais em agenteFerramentas.ts). */
+export function categoriaDaFerramenta(nome: string): CategoriaDaFonte[] {
+  if (nome === "calcular_valor" || nome === "listar_pontos_e_precos") return ["preco"];
+  if (nome === "consultar_viagem" || nome === "andamento_da_viagem") return ["horario", "vaga"];
+  if (/reserva/.test(nome)) return ["reserva"];
+  if (/pagamento/.test(nome)) return ["pagamento"];
+  return [];
+}
+
+const PODE_FUNDAMENTAR: Record<CategoriaDeNumero, CategoriaDaFonte[]> = {
+  preco: ["preco", "reserva", "empresa", "historico"],
+  horario: ["horario", "reserva", "empresa", "historico"],
+  vaga: ["vaga", "empresa", "historico"],
+  quantidade: ["reserva", "cliente", "empresa", "historico"],
+};
+
+// Só número com unidade colada é classificado; CEP, rua, ano, telefone e data ficam sem categoria.
+const RE_ITEM = /(R\$\s*)?(?<![\d:.,/-])(\d{1,2}\s*[h:]\s*\d{2}|\d{1,2}h\b|\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?|\d+(?:,\d{1,2})?)(?![\d:/-]|\.\d)(\s*(?:reais|real|vagas?|lugares?|lugar|passagens?|passageiros?|pessoas?))?/gi;
+
+function categoriaDoNumero(m: RegExpMatchArray): CategoriaDeNumero | null {
+  const [, rs, num, unidade] = m;
+  if (/[h:]/i.test(num)) return "horario";
+  if (rs || /^real/i.test((unidade ?? "").trim())) return "preco";
+  const u = (unidade ?? "").trim().toLowerCase();
+  if (/^(vaga|lugar)/.test(u)) return "vaga";
+  if (/^(passagem|passageiro|pessoa)/.test(u)) return "quantidade";
+  return null;
+}
+
+const canon = (s: string) => extrairNumeros(s)[0];
+
+/** Motivos pelos quais a saída seria reprovada (lista vazia = ok). `situacao.pendente`: o resultado foi "esperando o sim". */
+export function conferirSaida(
+  texto: string,
+  fontes: FonteComCategoria[],
+  situacao: { pendente?: boolean } = {},
+): MotivoDaSaida[] {
+  const motivos: MotivoDaSaida[] = [];
+  const dosCampos = new Map<CategoriaDaFonte, Set<string>>();
+  for (const f of fontes) {
+    for (const c of [f.categoria].flat()) {
+      const set = dosCampos.get(c) ?? new Set<string>();
+      for (const n of extrairNumeros(f.texto)) set.add(n);
+      dosCampos.set(c, set);
+    }
+  }
+  const vistos = new Set<string>();
+  for (const m of texto.matchAll(RE_ITEM)) {
+    const cat = categoriaDoNumero(m);
+    if (!cat) continue;
+    const n = canon(m[2]);
+    if (!n || vistos.has(`${cat}:${n}`)) continue;
+    vistos.add(`${cat}:${n}`);
+    // número fundamentado só em OUTRA categoria (ou só no que o cliente escreveu, se não for quantidade)
+    if (!PODE_FUNDAMENTAR[cat].some((c) => dosCampos.get(c)?.has(n))) {
+      motivos.push({ tipo: "numero_de_outra_categoria", categoria: cat });
+    }
+  }
+  if (situacao.pendente && /\b(?:confirmad[ao]s?|confirmei)\b/i.test(texto) && !/\b(?:n[ãa]o|ainda)\b[^.!?\n]{0,30}\bconfirmad/i.test(texto)) {
+    motivos.push({ tipo: "confirmada_com_pendente" });
+  }
+  return motivos;
 }
