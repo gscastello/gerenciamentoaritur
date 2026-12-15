@@ -18,3 +18,14 @@ export async function reivindicar(chamar: () => PromiseLike<Retorno>): Promise<R
     return "desconhecido";
   }
 }
+
+export type EstadoDaMensagem = "concluida" | "falhou" | "ignorada";
+
+/** Desfecho do turno -> estado gravado na mensagem. Erro curto: só tipo/código, nunca texto (pode ter dado de cliente). */
+export function estadoDaMensagem(d: { ignorada?: boolean; erro?: unknown }): { estado: EstadoDaMensagem; erro: string | null } {
+  if (d.erro !== undefined && d.erro !== null) {
+    const e = d.erro as { code?: unknown; name?: unknown };
+    return { estado: "falhou", erro: String(e?.code ?? e?.name ?? "erro").slice(0, 80) };
+  }
+  return { estado: d.ignorada ? "ignorada" : "concluida", erro: null };
+}

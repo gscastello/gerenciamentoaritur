@@ -168,6 +168,16 @@ export const whatsappService = {
     }));
   },
 
+  /** Marca o desfecho da mensagem. Melhor esforço: NUNCA lança; falha vira evento bot_erro 'processamento'. */
+  async concluirMensagem(waMessageId: string, estado: string, erro: string | null): Promise<void> {
+    try {
+      const { error } = await supabaseAdmin.rpc("fn_mensagem_concluir", { p_wa_message_id: waMessageId ?? "", p_estado: estado, p_erro: erro });
+      if (error) console.error(JSON.stringify({ evento: "bot_erro", etapa: "processamento", erro: String(error.message ?? error).slice(0, 200) }));
+    } catch (err) {
+      console.error(JSON.stringify({ evento: "bot_erro", etapa: "processamento", erro: String(err).slice(0, 200) }));
+    }
+  },
+
   // =====================================================================
   // 2) identificação do cliente pelo telefone
   // =====================================================================
