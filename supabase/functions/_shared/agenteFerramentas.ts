@@ -1031,6 +1031,11 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
       ...faltaCompletar,
     };
   } catch (err) {
+    if (err instanceof WhatsappServiceError && err.code === "RESERVA_DUPLICADA") {
+      // o banco barrou a corrida (duas criações da mesma pessoa/viagem); de terceiro, sem dados
+      if (outro) return retornoJaTemReserva(true, { id: "", quantity: 0, status: "" }, "");
+      return { ok: false, codigo: "JA_TEM_RESERVA", erro: "O cliente já tem reserva ativa nessa viagem. Consulte as reservas dele, mostre a que existe e pergunte se quer remarcar, aumentar ou manter." };
+    }
     if (err instanceof WhatsappServiceError && err.code === "RESERVATION_REJECTED") {
       return { ok: false, codigo: "RECUSADA_PELO_SISTEMA", erro: err.message };
     }
