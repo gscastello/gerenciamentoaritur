@@ -23,7 +23,7 @@ import { semLogradouros } from "./grafia.ts";
 import { chatwootClient } from "./chatwootClient.ts";
 import { acharOuCriar, type Resultado } from "./conversaPura.ts";
 import { reivindicar, type Reivindicacao } from "./idempotenciaPura.ts";
-import { recusaDaRpc } from "./resultadoPuro.ts";
+import { codigoDaRecusa, recusaDaRpc } from "./resultadoPuro.ts";
 import { variantesTelefone } from "./telefone.ts";
 import { supabaseAdmin, getBotUserId } from "./supabaseAdmin.ts";
 
@@ -166,6 +166,16 @@ export const whatsappService = {
     return reivindicar(() => supabaseAdmin.rpc("fn_reivindicar_mensagem", {
       p_conversation_id: conversationId, p_wa_message_id: waMessageId ?? "", p_type: type, p_content: content,
     }));
+  },
+
+  /** Marca o desfecho da mensagem. Melhor esforço: NUNCA lança; falha vira evento bot_erro 'processamento'. */
+  async concluirMensagem(waMessageId: string, estado: string, erro: string | null): Promise<void> {
+    try {
+      const { error } = await supabaseAdmin.rpc("fn_mensagem_concluir", { p_wa_message_id: waMessageId ?? "", p_estado: estado, p_erro: erro });
+      if (error) console.error(JSON.stringify({ evento: "bot_erro", etapa: "processamento", erro: String(error.message ?? error).slice(0, 200) }));
+    } catch (err) {
+      console.error(JSON.stringify({ evento: "bot_erro", etapa: "processamento", erro: String(err).slice(0, 200) }));
+    }
   },
 
   // =====================================================================
@@ -356,15 +366,19 @@ export const whatsappService = {
   // =====================================================================
   // 6) cancelamento
   // =====================================================================
-  async cancelReservation(conversationId: string, reservationId: string) {
+  async cancelReservation(conversationId: string, reservationId: string, opcoes?: { doAgente?: boolean }) {
     await assertAiIsAllowedToAct(conversationId);
     if (emSombra()) {
       await notaSombra(`Cancelaria a reserva ${reservationId}.`);
       return { success: true };
     }
     const botId = await getBotUserId();
-    const { data, error } = await supabaseAdmin.rpc("rpc_cancel_reservation", { p_reservation_id: reservationId, p_actor: botId });
+    // Arion: a trava do banco (conversa com ele, equipe calada) e o cancelamento na mesma transação
+    const { data, error } = opcoes?.doAgente
+      ? await supabaseAdmin.rpc("rpc_bot_cancelar_reserva", { p_conversation_id: conversationId, p_reservation_id: reservationId, p_actor: botId })
+      : await supabaseAdmin.rpc("rpc_cancel_reservation", { p_reservation_id: reservationId, p_actor: botId });
     if (error) throw new WhatsappServiceError(`Falha ao cancelar: ${error.message}`);
+    if (codigoDaRecusa(data) === "BOT_NAO_PODE_AGIR") throw new WhatsappServiceError(String((data as { message?: unknown }).message ?? "O bot não pode agir nesta conversa."), "BOT_BLOQUEADO");
     const recusa = recusaDaRpc(data, "Não foi possível cancelar.");
     if (recusa) throw new WhatsappServiceError(recusa, "CANCEL_REJECTED");
     await logAiAction("reservations", reservationId, "status_change", { status: "cancelada", origem: "whatsapp" });
