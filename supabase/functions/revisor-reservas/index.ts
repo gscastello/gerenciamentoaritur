@@ -8,6 +8,7 @@
 import { tentarDeNovoAgendadosQueFalharam } from "../_shared/rascunhoReserva.ts";
 import { revisarCliente, rodadaDoRevisor, tratarReservaDeOutro } from "../_shared/revisor.ts";
 import { supabaseAdmin } from "../_shared/supabaseAdmin.ts";
+import { comTarefa } from "../_shared/tarefas.ts";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -46,7 +47,12 @@ Deno.serve(async (req: Request) => {
   }
 
   const trabalho = Promise.all([
-    rodadaDoRevisor().catch((err) =>
+    comTarefa("revisor_rodada", async (anotar) => {
+      const r = await rodadaDoRevisor();
+      const resultados = ("resultados" in r ? r.resultados : undefined) ?? [];
+      anotar({ revisados: r.revisados, falhas: resultados.filter((x) => x === "erro").length });
+      return r;
+    }).catch((err) =>
       console.log(JSON.stringify({ evento: "bot_erro", etapa: "revisor_rodada", erro: String(err).slice(0, 300) }))
     ),
     // Agendado que falhou por erro da IA: nova tentativa (issue #462)

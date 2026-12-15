@@ -552,3 +552,9 @@ sem frases fixas; cada leva de mensagens pode ser triada, até 6 em 2 h por conv
 `conversation_id` e `origem_chave` (única). A área `ferramenta` é preenchida todo dia 06:30 por `fn_erros_das_operacoes()` com as operações
 `falhou`/`parcialmente_concluida`/verificação divergente, só com ação, estado e nomes de campos (nunca telefone, nome ou endereço). Cada mudança de
 status grava transição `correcao` em `bot_transicoes`. Ao corrigir (skill `corrigir-bot`), preencha esses campos.
+
+**Falha de rodada vira tarefa** (`_shared/tarefas.ts`, `comTarefa`): `lembrete-viagem`, `sentinela-pedidos` e `revisor-reservas` registram em `bot_tarefas`
+(`lembrete_rodada`, `sentinela_rodada`, `revisor_rodada`; chave = tipo + hora de São Luís em blocos de 5 min) SÓ quando a rodada lança ou termina com
+`falhas > 0`; rodada normal não grava nada. Melhor esforço: se a RPC falhar, só loga `bot_tarefa_erro`; o erro original é relançado e a resposta
+HTTP não muda. O erro gravado é curto e sem telefone/e-mail (`erroCurto`); gravidade alta ou tentativas esgotadas chegam à equipe pela própria `rpc_tarefa_terminar`.
+**Alerta da tarefa escalada**: uma notificação só, a da pendência (`fn_notify_pendencia`); `fn_tarefa_escalar` não insere mais `app_notifications` kind `tarefa` (mig. 165).

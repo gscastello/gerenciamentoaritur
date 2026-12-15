@@ -26,6 +26,7 @@ import {
 } from "../_shared/sentinelaPura.ts";
 import { pedidoDeOutroDaConversa } from "../_shared/revisor.ts";
 import { supabaseAdmin } from "../_shared/supabaseAdmin.ts";
+import { comTarefa } from "../_shared/tarefas.ts";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const evento = (nome: string, dados: Record<string, unknown>) => console.log(JSON.stringify({ evento: nome, ...dados }));
@@ -211,12 +212,15 @@ Deno.serve(async (req: Request) => {
   const { data: candidatas, error } = await supabaseAdmin.rpc("fn_conversas_para_sentinela", { p_limite: limite });
   if (error) return json({ success: false, message: error.message }, 500);
 
-  const trabalho = (async () => {
+  const rodada = async (anotar: (c: Record<string, number>) => void) => {
     if (!simular) await reverPendencias().catch((err) => evento("bot_erro", { etapa: "sentinela_rever", erro: String(err).slice(0, 300) }));
     const out = [];
     for (const c of (candidatas ?? []) as Linha[]) out.push(await verificar(c, simular));
+    anotar({ verificadas: out.length, falhas: out.filter((x) => x.resultado === "erro").length });
     return out;
-  })();
+  };
+  // simulação nunca grava tarefa; rodada real que falha vira tarefa (o erro segue como antes)
+  const trabalho = simular ? rodada(() => {}) : comTarefa("sentinela_rodada", rodada);
   if (simular) return json({ success: true, simular, resultados: await trabalho });
   // deno-lint-ignore no-explicit-any
   const runtime = (globalThis as any).EdgeRuntime;

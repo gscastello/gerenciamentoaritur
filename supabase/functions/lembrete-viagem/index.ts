@@ -12,6 +12,7 @@ import { embarqueNoCaminhoDe } from "../_shared/embarqueNoCaminho.ts";
 import { diaCivil } from "../_shared/agentePuro.ts";
 import { configDoLembrete, lembretesDevidos, type ReservaDoLembrete, textoDoLembrete, variaveisDoModelo } from "../_shared/lembretePuro.ts";
 import { supabaseAdmin } from "../_shared/supabaseAdmin.ts";
+import { comTarefa } from "../_shared/tarefas.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -43,6 +44,8 @@ Deno.serve(async (req: Request) => {
   const simular = corpo?.simular === true;
 
   try {
+    // falha da rodada vira tarefa (melhor esforço, só registra; o erro segue para o catch abaixo)
+    return await comTarefa("lembrete_rodada", async (anotar) => {
     const { data: cfgs } = await supabaseAdmin.from("settings").select("key, value").in("key", ["lembrete_viagem", "monday_adjustment", "trip_schedule"]);
     const valor = (k: string) => ((cfgs ?? []) as Linha[]).find((c) => c.key === k)?.value ?? null;
     const cfg = configDoLembrete(valor("lembrete_viagem"));
@@ -132,7 +135,9 @@ Deno.serve(async (req: Request) => {
       }
     }
     evento("lembrete_viagem", { devidos: itens.length, enviados, fora_da_janela_ou_sem_conversa: fora, falhas: falhou });
+    anotar({ devidos: itens.length, enviados, falhas: falhou });
     return json({ success: true, devidos: itens.length, enviados, fora, falhou });
+    });
   } catch (err) {
     evento("bot_erro", { onde: "lembrete_viagem", erro: String(err).slice(0, 300) });
     return json({ success: false, message: "Falha no lembrete." }, 500);
