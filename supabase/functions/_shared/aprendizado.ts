@@ -41,6 +41,10 @@ export type LicaoGuardada = {
   content: string;
   evidence_count?: number;
   last_seen_at?: string;
+  /** só lidos quando a trava das lições está em 'sombra' ou 'on' */
+  teste?: { aprovado?: boolean } | null;
+  risco?: string | null;
+  reviewed_by?: string | null;
 };
 
 /** O bot aprende só com o atendente: o que o próprio bot escreveu não ensina nada (issue #232). */
@@ -116,6 +120,42 @@ export function montarTranscricoes(
   return saida;
 }
 
+export type ModoTravaLicoes = "off" | "sombra" | "on";
+
+/** settings.bot_licoes_trava: 'off' | 'sombra' | 'on' (texto, ou {modo}); ausente ou inválido = 'off'. */
+export function modoDaTrava(valor: unknown): ModoTravaLicoes {
+  const v = typeof valor === "object" && valor !== null ? (valor as { modo?: unknown }).modo : valor;
+  return v === "sombra" || v === "on" ? v : "off";
+}
+
+export type MotivoDeBloqueio = "sem_teste" | "teste_reprovado" | "critica_sem_aprovacao";
+
+/**
+ * Trava das lições ativas (item 4.2 do Arion 2.0). 'off' e 'sombra' devolvem TODAS (como antes);
+ * 'sombra' só informa quais 'on' bloquearia. 'on' deixa passar só a que tem teste aprovado e é de
+ * risco baixo ou foi aprovada por uma pessoa (reviewed_by).
+ */
+export function licoesQueValem<T extends LicaoGuardada>(
+  licoes: T[],
+  modo: ModoTravaLicoes,
+): { validas: T[]; bloqueariam: { id: string; motivo: MotivoDeBloqueio }[] } {
+  if (modo === "off") return { validas: licoes, bloqueariam: [] };
+  const validas: T[] = [];
+  const bloqueariam: { id: string; motivo: MotivoDeBloqueio }[] = [];
+  for (const l of licoes) {
+    const motivo: MotivoDeBloqueio | null = !l.teste
+      ? "sem_teste"
+      : l.teste.aprovado !== true
+        ? "teste_reprovado"
+        : l.risco !== "baixo" && l.reviewed_by == null
+          ? "critica_sem_aprovacao"
+          : null;
+    if (motivo) bloqueariam.push({ id: l.id, motivo });
+    else validas.push(l);
+  }
+  return { validas: modo === "on" ? validas : licoes, bloqueariam };
+}
+
 /**
  * Fato e negócio valem só aprovados; linguagem/estilo/fluxo entram valendo e
  * pedem revisão. Resposta por situação também, a menos que cite número
@@ -123,8 +163,10 @@ export function montarTranscricoes(
  * (parada, plataforma, chegada) vale na hora, com horário e tudo, a menos que
  * cite dinheiro: preço nunca entra sem o dono.
  */
-export function statusInicial(kind: TipoLicao, content = ""): "ativa" | "proposta" {
+export function statusInicial(kind: TipoLicao, content = "", modo: ModoTravaLicoes = "off"): "ativa" | "proposta" {
   if (kind === "fato" || kind === "negocio") return "proposta";
+  // trava 'on' (item 4.2): tipo crítico (mesmo critério de regressaoDaLicaoPura) nunca nasce valendo
+  if (modo === "on" && (kind === "operacao" || kind === "situacao")) return "proposta";
   if (kind === "operacao" && /r\$|\breais\b/i.test(content)) return "proposta";
   if (kind === "situacao" && /\d/.test(content)) return "proposta";
   return "ativa";

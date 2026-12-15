@@ -291,6 +291,13 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   aviso; fato e negócio (inclusive valor de trecho) só aprovados, e operação que cite dinheiro também. Lição já revisada nunca é
   reescrita sozinha: o bot deixa uma sugestão de atualização para o dono aceitar ou manter. Mudança no aprendizado não pode quebrar essas
   garantias (nem fazer o bot decidir preço, vaga, horário ou confirmação).
+  **Trava das lições** (Arion 2.0, item 4.2; `settings.bot_licoes_trava`, `licoesQueValem` em `aprendizado.ts`):
+  hoje toda lição `ativa` entra no prompt. Modos: `off` (**padrão e estado atual**: tudo como sempre, sem log), `sombra`
+  (tudo como sempre, mas registra no recarregamento do cache `bot_licao_bloquearia` com `n`, `ids_amostra` e
+  `motivos_contagem`, sem texto de lição) e `on` (só vale lição com `teste.aprovado` e risco `baixo` ou `reviewed_by`;
+  motivos: `sem_teste`, `teste_reprovado`, `critica_sem_aprovacao`; em `on`, operação/situação nascem `proposta`).
+  Ligar em `sombra` é seguro. Ligar em `on` muda o prompt do atendente: exige a rodada COMPLETA de avaliação e a decisão do
+  dono sobre as ~293 lições ativas nunca revisadas (todas cairiam em `sem_teste`).
 - **Acerto do bot** (issue #311, `database/93-acerto-do-bot.sql`, aba Sistema → Bot): `rpc_bot_acerto(p_dias)` lê o
   `audit_logs` das reservas lançadas pelo bot (usuário "Bot WhatsApp" ou `origem = agendado_equipe`) e separa o que
   outra pessoa **corrigiu** (mudou o que o bot gravou), **completou** (preencheu o que estava vazio/"a confirmar") e
