@@ -470,3 +470,27 @@ sem frases fixas; cada leva de mensagens pode ser triada, até 6 em 2 h por conv
 - O que outra pessoa pediu (`extra_data.de_outro`) vence a conversa anterior de quem marcou, como mudança à mão da equipe.
 - Aviso desligado (`agendado_confirmacao`) ou envio com falha: a pendência diz que NÃO foi enviado e o texto a mandar.
 - Testar sem gravar nem enviar (gasta IA): `revisor-reservas` com `{"simular": true, "outro": {"conversa": <id>}}`.
+
+## Gravação do Arion: idempotência, trava e deploy (15/12/2026)
+
+- **Chave de reserva por viagem**: `chaveDaReservaDoAgente` = mensagem + sufixo + data + sentido. Mesma mensagem e mesma
+  viagem = reenvio (`idempotent_replay`, conferido por `replayConfere`); outra viagem = outra chave. Nunca dizer que deu certo
+  se o replay devolveu reserva de outra viagem.
+- **Idempotência do webhook em 3 estados** (`fn_reivindicar_mensagem`, `idempotenciaPura.ts`): insert atômico da mensagem de
+  entrada. `novo` segue; `processado` encerra; `desconhecido` (erro na consulta) NÃO grava no negócio, NÃO responde e emite
+  `bot_erro` com etapa `idempotencia`. Tipo de mídia fora do enum do banco é guardado como `text`.
+- **Criar reserva** (`rpc_create_reservation`, migração 153): a viagem é criada e travada (`for update`) antes de achar o
+  cliente e checar duplicidade; `RESERVA_DUPLICADA` vale também para `origem='agente'`; `unique_violation` relê pela chave.
+  O TS mapeia para `JA_TEM_RESERVA` (de terceiro, sem dados). Reserva adicional legítima: `permitir_duplicada`.
+- **Alterar reserva** (`rpc_bot_alterar_reserva`, migrações 154/156): uma chamada só; confere vendas fechadas e vagas do bot
+  no destino, edita e audita na mesma transação. Qualquer recusa desfaz a edição inteira.
+- **Trava `fn_bot_pode_agir`** (migração 156): só para o Arion (`rpc_bot_criar_reserva`, `rpc_bot_alterar_reserva`). Recusa se
+  a conversa está em modo humano/manual, se a equipe escreveu há menos de 10 minutos (`equipe_escreveu_em`, gravado pelo
+  `chatwoot-bot` a cada mensagem pública da equipe) ou, com o piloto ligado, se o passageiro está fora dele. Tem `for share`
+  na conversa (serializa com `rpc_transfer_to_human`). Recusa = `BOT_BLOQUEADO`: nada gravado, nada de afirmar sucesso. Não
+  vale para o leitor do "Agendado ☑️", o painel nem o modo sombra (que corta antes, no TS).
+- **Auditoria e cancelamento**: falha em `audit_logs` vira `bot_erro` (etapa `auditoria`) sem derrubar a operação;
+  `cancelReservation` só diz "cancelada" se o banco devolveu `success`.
+- **Deploy**: o que está no ar NÃO é a main. A função é um `index.ts` de uma linha que importa o do GitHub por SHA. Publique de
+  um ramo `deploy/*` = o que já está no ar + cherry-pick só dos fixes mesclados (hoje `deploy/684-chatwoot` e seguintes).
+  Antes: `deno check` e `deno test supabase/functions/_shared`; depois: GET 405 e POST sem assinatura 401.

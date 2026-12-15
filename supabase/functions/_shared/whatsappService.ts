@@ -255,7 +255,7 @@ export const whatsappService = {
     // em vez de criar um segundo cadastro com a forma que o WhatsApp entregou.
     const existente = await this.identifyCustomer(String(payload.customerPhone ?? ""));
 
-    const { data, error } = await supabaseAdmin.rpc("rpc_create_reservation", {
+    const args = {
       p_trip_date: payload.tripDate,
       p_direction: payload.direction,
       p_customer_name: payload.customerName,
@@ -276,8 +276,14 @@ export const whatsappService = {
       p_extra_data: payload.extraData ?? {},
       p_whatsapp_source_message_id: payload.waMessageId ?? null,
       p_created_by: botId,
-    });
+    };
+    // Arion (origem 'agente'): a trava do banco (conversa com ele, equipe calada) e a criação na mesma transação
+    const doAgente = (payload.extraData as { origem?: string } | undefined)?.origem === "agente";
+    const { data, error } = doAgente
+      ? await supabaseAdmin.rpc("rpc_bot_criar_reserva", { p_conversation_id: conversationId, p_args: args })
+      : await supabaseAdmin.rpc("rpc_create_reservation", args);
     if (error) throw new WhatsappServiceError(`Falha ao criar reserva: ${error.message}`);
+    if (data?.code === "BOT_NAO_PODE_AGIR") throw new WhatsappServiceError(data.message ?? "O bot não pode agir nesta conversa.", "BOT_BLOQUEADO");
     if (data?.code === "RESERVA_DUPLICADA") throw new WhatsappServiceError("Já existe reserva ativa dessa pessoa nessa viagem.", "RESERVA_DUPLICADA");
     if (!data?.success) throw new WhatsappServiceError(data?.message ?? "Reserva recusada.", "RESERVATION_REJECTED");
     // replay da chave: a reserva devolvida tem de ser da MESMA viagem pedida, senão nunca diga que deu certo
@@ -448,6 +454,7 @@ export const whatsappService = {
       p_actor: botId,
     });
     if (error) throw new WhatsappServiceError(`Falha ao alterar: ${error.message}`);
+    if (data?.code === "BOT_NAO_PODE_AGIR") throw new WhatsappServiceError(String(data.message), "BOT_BLOQUEADO");
     if (!data?.success) {
       const recusa = String(data?.message ?? "Não foi possível alterar.");
       throw new WhatsappServiceError(/CAPACIDADE/.test(recusa) ? "Não há vagas para essa mudança." : recusa, "MOVE_REJECTED");
