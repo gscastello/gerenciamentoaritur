@@ -84,3 +84,51 @@ Deno.test("prova normalizada: caixa, acento e espaço não importam", () => {
   const falas = [cli(1, "QUERO   IR  AMANHÃ")];
   assertEquals(conferirProvas({ campos: { dia: { valor: "2026-12-10", prova: "quero ir amanha" } } }, [], falas), []);
 });
+
+// --- conferirSaida (sombra) ---
+import { categoriaDaFerramenta, conferirSaida, type FonteComCategoria } from "./provaPorCampoPura.ts";
+
+const F: FonteComCategoria[] = [
+  { categoria: categoriaDaFerramenta("calcular_valor"), texto: '{"valor":50,"cep":"65000"}' },
+  { categoria: categoriaDaFerramenta("consultar_viagem"), texto: '{"saida":"06:00","vagas":3}' },
+  { categoria: "cliente", texto: "quero 2 passagens, pago R$ 40 e saio 9h" },
+  { categoria: "empresa", texto: "" },
+];
+const tipos = (t: string, f = F, s = {}) => conferirSaida(t, f, s).map((m) => `${m.tipo}:${m.categoria ?? ""}`);
+
+Deno.test("categoriaDaFerramenta usa os nomes reais", () => {
+  assertEquals(categoriaDaFerramenta("calcular_valor"), ["preco"]);
+  assertEquals(categoriaDaFerramenta("andamento_da_viagem"), ["horario", "vaga"]);
+  assertEquals(categoriaDaFerramenta("cancelar_reserva"), ["reserva"]);
+  assertEquals(categoriaDaFerramenta("avisar_equipe"), []);
+});
+
+Deno.test("legítimos passam", () => {
+  assertEquals(tipos("A passagem custa R$ 50,00, saímos às 6h, restam 3 vagas."), []);
+  assertEquals(tipos("Anotei 2 passagens."), []);
+});
+
+Deno.test("preço dito como horário reprova", () => {
+  assertEquals(tipos("Saímos às 50:00."), ["numero_de_outra_categoria:horario"]);
+  assertEquals(tipos("Saímos às 6h e custa R$ 6."), ["numero_de_outra_categoria:preco"]);
+});
+
+Deno.test("R$ escrito pelo cliente não é fonte de preço; horário do cliente nem de vaga", () => {
+  assertEquals(tipos("Fica R$ 40."), ["numero_de_outra_categoria:preco"]);
+  assertEquals(tipos("Saímos às 9h."), ["numero_de_outra_categoria:horario"]);
+  assertEquals(tipos("Restam 2 vagas."), ["numero_de_outra_categoria:vaga"]);
+});
+
+Deno.test("horário vindo de fonte que não é o cronograma reprova", () => {
+  assertEquals(tipos("Saímos às 50h."), ["numero_de_outra_categoria:horario"]);
+});
+
+Deno.test("confirmada com resultado pendente reprova; sem pendência ou negando, não", () => {
+  assertEquals(tipos("Sua reserva está confirmada!", F, { pendente: true }), ["confirmada_com_pendente:"]);
+  assertEquals(tipos("Sua reserva está confirmada!", F, { pendente: false }), []);
+  assertEquals(tipos("Ainda não está confirmada, responda sim.", F, { pendente: true }), []);
+});
+
+Deno.test("falsos-positivos: CEP, rua, ano, telefone, data e quantidade sem unidade não reprovam", () => {
+  assertEquals(tipos("CEP 65123-456, Rua 7, número 1234, em 2027, ligue (98) 98877-6655, dia 14/12."), []);
+});
