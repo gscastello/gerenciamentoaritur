@@ -45,6 +45,7 @@ import { mensagensComTranscricoesDoBot } from "./transcricao.ts";
 import { registrarTurno } from "./piloto.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 import { whatsappClient } from "./whatsappClient.ts";
+import { varrerInterrompidas } from "./operacoes.ts";
 import { whatsappService, WhatsappServiceError } from "./whatsappService.ts";
 
 // Sonnet 5.5 (issue #504): mesmo preço do Sonnet 5, com a leitura do cache pela metade; esforço médio,
@@ -398,6 +399,9 @@ export async function responderComAgente(
     evento("bot_agente_silencio", { conversa: bot.chatwootConversationId, motivo: "a última mensagem não é do cliente" });
     return;
   }
+
+  // interrompidas da vez anterior: relê e fecha o estado (melhor esforço, nunca executa de novo)
+  if (grava) await varrerInterrompidas(entrada.conversationId);
 
   const ctx: ContextoDoAgente = {
     conversationId: entrada.conversationId,
