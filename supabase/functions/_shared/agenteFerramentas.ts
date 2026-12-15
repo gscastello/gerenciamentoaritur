@@ -1473,11 +1473,6 @@ async function alterarReserva(args: Linha, ctx: ContextoDoAgente) {
       simulado: getBotContext()?.shadow === true,
     };
   } catch (err) {
-    if (err instanceof WhatsappServiceError && err.code === "QUANTITY_REJECTED") {
-      ctx.escrita.alterou = true;
-      ctx.reservasCache = undefined;
-      return { ok: false, codigo: "QUANTIDADE_RECUSADA", erro: `A viagem foi mudada, mas a quantidade não: ${err.message} Conte as duas coisas ao cliente.`, como_ficou: { ...comoFicou, quantidade: atual.quantidade } };
-    }
     if (err instanceof WhatsappServiceError && err.code === "MOVE_REJECTED") {
       return { ok: false, codigo: "RECUSADA_PELO_SISTEMA", erro: `${err.message} A reserva continua como estava: diga isso ao cliente.` };
     }
