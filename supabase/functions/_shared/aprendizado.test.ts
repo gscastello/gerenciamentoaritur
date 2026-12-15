@@ -265,3 +265,53 @@ Deno.test("o que os clientes contam vira lição, mas nunca preço ou valor (iss
   ]);
   assertEquals(r.map((l) => l.title), ["Choperia do Riba", "Bagagem grande no início do mês"]);
 });
+
+Deno.test("mascara dado pessoal com o rótulo certo e sem vazar o original", () => {
+  const casos: [string, string, string][] = [
+    ["meu cpf 123.456.789-09 ok", "[cpf]", "123.456.789"],
+    ["cpf: 12345678909", "[cpf]", "12345678909"],
+    ["rg 0123456 SSP/MA", "[rg]", "0123456"],
+    ["cep 65000-123", "[cep]", "65000"],
+    ["mora no 65000-123", "[cep]", "65000"],
+    ["rua das Flores, 123, Cohatrac", "[endereco]", "Flores"],
+    ["Qd 12 casa 4", "[endereco]", "12"],
+    ["ag 1234 conta 56789-0", "[conta]", "56789"],
+    ["agência 0001 conta corrente 123456-7", "[conta]", "123456"],
+    ["pix 3f2504e0-4f89-41d3-9a0b-0305e82c3301", "[chave]", "3f2504e0"],
+    ["chave pix: joao.teste@exemplo.com", "[chave]", "joao"],
+    ["cartão 4111 1111 1111 1111", "[cartao]", "4111"],
+    ["4111111111111111", "[cartao]", "4111"],
+    ["nasc 12/03/1990", "[data]", "1990"],
+    ["(98) 98765-4321", "[telefone]", "("],
+  ];
+  for (const [entrada, rotulo, original] of casos) {
+    const r = mascararDados(entrada);
+    assertEquals(r.includes(rotulo), true, `${entrada} -> ${r}`);
+    assertEquals(r.includes(original), false, `${entrada} -> ${r}`);
+  }
+});
+
+Deno.test("não mascara hora, valor, quantidade, rodovia nem lugar público sem número", () => {
+  for (const t of [
+    "sai às 5h30",
+    "fica R$ 60",
+    "2 passagens",
+    "pela BR-135",
+    "a van para na Av. dos Holandeses",
+    "desce no Posto Carone",
+    "chega às 14:30 em Pirapemas",
+    "rua das Flores às 6h",
+    "Av. dos Holandeses 2 passagens",
+    "pix 60 reais",
+  ]) assertEquals(mascararDados(t), t);
+});
+
+Deno.test("lição com endereço ou dado pessoal é recusada", () => {
+  const r = validarLicoesNovas([
+    { kind: "situacao", title: "Cliente de rua", content: "Cliente da Rua das Flores 123 quadra 4 pede busca em casa." },
+    { kind: "situacao", title: "Cliente com cpf", content: "Cliente passou cpf 123.456.789-09 para a reserva." },
+    { kind: "situacao", title: "Van para na avenida", content: "A van para na Av. dos Holandeses às 5h30 para embarcar." },
+  ]);
+  assertEquals(r.map((x) => x.title), ["Van para na avenida"]);
+  assertEquals(conteudoAtualizadoValido("Cliente mora na Rua das Flores, 123 em Cohatrac"), null);
+});
