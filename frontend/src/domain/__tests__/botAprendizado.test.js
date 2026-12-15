@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  estadoDaLicao,
   haQuantoTempo,
   mensagemDoAprendizado,
   mudancaDaRevisao,
@@ -148,5 +149,24 @@ describe("mensagemDoAprendizado", () => {
   it("sem observações, avisa que não há o que aprender", () => {
     expect(mensagemDoAprendizado({ observacoes: 0 })).toContain("Nada novo");
     expect(mensagemDoAprendizado(null)).toContain("Nada novo");
+  });
+});
+
+describe("estadoDaLicao", () => {
+  it("mapeia cada estado do ciclo", () => {
+    const e = (o) => estadoDaLicao(L(o));
+    expect(e({ status: "ativa" })).toBe("ativo");
+    expect(e({ status: "recusada" })).toBe("rejeitado");
+    expect(e({ status: "arquivada" })).toBe("desativado");
+    expect(e({ status: "desatualizada" })).toBe("desatualizada");
+    expect(e({ status: "proposta", origem: "aprendizado_ia", evidence_count: 1 })).toBe(
+      "observacao",
+    );
+    expect(e({ status: "proposta", origem: "aprendizado_ia", evidence_count: 3 })).toBe("hipotese");
+    expect(e({ status: "proposta", origem: "equipe" })).toBe("proposto");
+    expect(e({ status: "proposta", origem: "dono" })).toBe("proposto");
+    expect(e({ status: "proposta", origem: "equipe", teste: { aprovado: true } })).toBe("testado");
+    expect(e({ status: "proposta", origem: "equipe", reviewed_by: "u1" })).toBe("aprovado");
+    expect(e({ status: "xis" })).toBe("desconhecido");
   });
 });
