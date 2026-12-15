@@ -1247,6 +1247,10 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
       ...outrosDias,
     };
   } catch (err) {
+    if (err instanceof WhatsappServiceError && err.code === "BOT_BLOQUEADO") {
+      // o banco recusou: a equipe está na conversa. Nada foi gravado e nada de dizer que deu certo.
+      return { ok: false, codigo: "BOT_BLOQUEADO", erro: "Nada foi gravado: a equipe está atendendo esta conversa. NÃO diga que a reserva foi feita ou alterada; diga que a equipe confirma em instantes." };
+    }
     if (err instanceof WhatsappServiceError && err.code === "RESERVA_DUPLICADA") {
       // o banco barrou a corrida (duas criações da mesma pessoa/viagem); de terceiro, sem dados
       if (outro) return retornoJaTemReserva(true, { id: "", quantity: 0, status: "" }, "");
@@ -1473,6 +1477,10 @@ async function alterarReserva(args: Linha, ctx: ContextoDoAgente) {
       simulado: getBotContext()?.shadow === true,
     };
   } catch (err) {
+    if (err instanceof WhatsappServiceError && err.code === "BOT_BLOQUEADO") {
+      // o banco recusou: a equipe está na conversa. Nada foi gravado e nada de dizer que deu certo.
+      return { ok: false, codigo: "BOT_BLOQUEADO", erro: "Nada foi gravado: a equipe está atendendo esta conversa. NÃO diga que a reserva foi feita ou alterada; diga que a equipe confirma em instantes." };
+    }
     if (err instanceof WhatsappServiceError && err.code === "MOVE_REJECTED") {
       return { ok: false, codigo: "RECUSADA_PELO_SISTEMA", erro: `${err.message} A reserva continua como estava: diga isso ao cliente.` };
     }
