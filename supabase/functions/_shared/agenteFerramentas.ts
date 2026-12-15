@@ -1453,7 +1453,7 @@ async function alterarReserva(args: Linha, ctx: ContextoDoAgente) {
       quantidade: a.mudou.quantidade ? a.quantidade : null,
       extra: valor.aConfirmar == null ? null : { a_confirmar: valor.aConfirmar ? [...pendentes, "valor"] : pendentes },
       resumo: mudancas,
-    });
+    }, { mensagemId: ctx.mensagemId });
     ctx.escrita.alterou = true;
     (ctx.feitos ??= []).push({ acao: "alterar", reservation_id: reserva.id, trip_date: a.data, direction: a.direcao });
     ctx.reservasCache = undefined;
@@ -1512,7 +1512,7 @@ async function cancelarReserva(args: Linha, ctx: ContextoDoAgente) {
     return { ok: true, cancelada: true };
   }
   try {
-    await whatsappService.cancelReservation(ctx.conversationId, reserva.id, { doAgente: true });
+    await whatsappService.cancelReservation(ctx.conversationId, reserva.id, { doAgente: true, mensagemId: ctx.mensagemId });
   } catch (err) {
     if (err instanceof WhatsappServiceError && err.code === "BOT_BLOQUEADO") {
       // o banco recusou: a equipe está na conversa. Nada foi cancelado e nada de dizer que deu certo.
