@@ -484,7 +484,8 @@ sem frases fixas; cada leva de mensagens pode ser triada, até 6 em 2 h por conv
   O TS mapeia para `JA_TEM_RESERVA` (de terceiro, sem dados). Reserva adicional legítima: `permitir_duplicada`.
 - **Alterar reserva** (`rpc_bot_alterar_reserva`, migrações 154/156): uma chamada só; confere vendas fechadas e vagas do bot
   no destino, edita e audita na mesma transação. Qualquer recusa desfaz a edição inteira.
-- **Trava `fn_bot_pode_agir`** (migração 156): só para o Arion (`rpc_bot_criar_reserva`, `rpc_bot_alterar_reserva`). Recusa se
+- **Trava `fn_bot_pode_agir`** (migração 156): só para o Arion (`rpc_bot_criar_reserva`, `rpc_bot_alterar_reserva`, `rpc_bot_cancelar_reserva` da 157; cancelar de painel/roteiro/revisor
+  segue em `rpc_cancel_reservation`). Recusa se
   a conversa está em modo humano/manual, se a equipe escreveu há menos de 10 minutos (`equipe_escreveu_em`, gravado pelo
   `chatwoot-bot` a cada mensagem pública da equipe) ou, com o piloto ligado, se o passageiro está fora dele. Tem `for share`
   na conversa (serializa com `rpc_transfer_to_human`). Recusa = `BOT_BLOQUEADO`: nada gravado, nada de afirmar sucesso. Não

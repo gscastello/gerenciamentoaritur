@@ -1253,7 +1253,15 @@ async function cancelarReserva(args: Linha, ctx: ContextoDoAgente) {
     ctx.reservasCache = undefined;
     return { ok: true, cancelada: true };
   }
-  await whatsappService.cancelReservation(ctx.conversationId, reserva.id);
+  try {
+    await whatsappService.cancelReservation(ctx.conversationId, reserva.id, { doAgente: true });
+  } catch (err) {
+    if (err instanceof WhatsappServiceError && err.code === "BOT_BLOQUEADO") {
+      // o banco recusou: a equipe está na conversa. Nada foi cancelado e nada de dizer que deu certo.
+      return { ok: false, codigo: "BOT_BLOQUEADO", erro: "Nada foi gravado: a equipe está atendendo esta conversa. NÃO diga que a reserva foi cancelada; diga que a equipe confirma em instantes." };
+    }
+    throw err;
+  }
   ctx.escrita.cancelou = true;
   ctx.reservasCache = undefined;
   return { ok: true, cancelada: true, simulado: getBotContext()?.shadow === true };
