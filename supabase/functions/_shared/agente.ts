@@ -51,6 +51,7 @@ import { carregarPedido, salvarFimDoTurno } from "./pedidoDoAtendente.ts";
 import { resumoParaOCliente } from "./pedidoPuro.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 import { whatsappClient } from "./whatsappClient.ts";
+import { varrerInterrompidas } from "./operacoes.ts";
 import { whatsappService, WhatsappServiceError } from "./whatsappService.ts";
 
 // Sonnet 5.5 (issue #504): mesmo preço do Sonnet 5, com a leitura do cache pela metade; esforço médio,
@@ -514,6 +515,9 @@ export async function responderComAgente(
     if (historico.at(-1)?.quem === "equipe") await fimDoTurno({ equipe: "A equipe respondeu na conversa.", abrir: false });
     return;
   }
+
+  // interrompidas da vez anterior: relê e fecha o estado (melhor esforço, nunca executa de novo)
+  if (grava) await varrerInterrompidas(entrada.conversationId);
 
   const ctx: ContextoDoAgente = {
     conversationId: entrada.conversationId,
