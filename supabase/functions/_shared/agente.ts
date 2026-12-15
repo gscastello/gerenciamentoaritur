@@ -401,7 +401,8 @@ export async function responderComAgente(
   }
 
   // interrompidas da vez anterior: relê e fecha o estado (melhor esforço, nunca executa de novo)
-  if (grava) await varrerInterrompidas(entrada.conversationId);
+  // (neste ramo `grava` não existe: fora de sombra e do teste do dono = a mesma condição do #700 na main)
+  if (!bot.shadow && !teste) await varrerInterrompidas(entrada.conversationId);
 
   const ctx: ContextoDoAgente = {
     conversationId: entrada.conversationId,
