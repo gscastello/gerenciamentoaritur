@@ -17,6 +17,7 @@
 // `ctx.prova.acoes`. Cadastro, reservas e costume do cliente ficam como estavam antes da conversa.
 
 import { povoadoDoCaminho } from "./grafia.ts";
+import { chaveDaReservaDoAgente, retornoJaTemReserva } from "./chaveDaReserva.ts";
 import {
   andamentoPeloHorario,
   areaDoDesembarque,
@@ -1099,12 +1100,7 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
     (r) => r.trip?.trip_date === pedido.data && r.trip?.direction === pedido.direcao && ["confirmada", "pendente"].includes(r.status),
   );
   if (duplicada) {
-    return {
-      ok: false,
-      codigo: "JA_TEM_RESERVA",
-      erro: "O cliente já tem reserva ativa nessa viagem. Mostre a que existe e pergunte se quer remarcar, aumentar ou manter.",
-      reserva_existente: { reserva_id: duplicada.id, quantidade: duplicada.quantity, status: duplicada.status, ponto: duplicada.route_point?.name ?? null },
-    };
+    return retornoJaTemReserva(outro, duplicada, "O cliente já tem reserva ativa nessa viagem. Mostre a que existe e pergunte se quer remarcar, aumentar ou manter.");
   }
 
   const cidadeFora = await whatsappService.mencionaCidadeIntermediaria([pedido.desembarque, pedido.enderecoEmbarque, pedido.bairro]);
@@ -1212,7 +1208,7 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
       status: fora ? "pendente" : "confirmada",
       pendingReason: motivoPendente,
       extraData: { origem: "agente", ...(complementar.length ? { complementar } : {}), ...(valorFalta ? { a_confirmar: ["valor"] } : {}), ...(vaiEmPe ? { fora_lotacao: true, em_pe: true } : {}) },
-      waMessageId: `cw-${ctx.mensagemId}-agente`,
+      waMessageId: chaveDaReservaDoAgente(ctx.mensagemId, "agente", pedido.data, pedido.direcao),
     });
     ctx.escrita.criou = true;
     (ctx.feitos ??= []).push({ acao: "criar", reservation_id: r.reservation_id, trip_date: pedido.data, direction: pedido.direcao });
@@ -1539,7 +1535,7 @@ async function entrarNaListaDeEspera(args: Linha, ctx: ContextoDoAgente) {
     quantity: quantidade,
     unitPrice: 0,
     status: "espera",
-    waMessageId: `cw-${ctx.mensagemId}-espera`,
+    waMessageId: chaveDaReservaDoAgente(ctx.mensagemId, "espera", data, direcao),
   });
   ctx.escrita.esperou = true;
   (ctx.feitos ??= []).push({ acao: "criar", trip_date: data, direction: direcao });
