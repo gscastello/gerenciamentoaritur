@@ -275,3 +275,123 @@ test("lição já aprovada com sugestão do bot: aceitar troca o texto, manter d
   await expect(page.getByText("Para você revisar (0)")).toBeVisible();
   await expect(page.getByText("Aceita Pix e dinheiro.")).toBeVisible();
 });
+
+// Arion 2.0, fase 4 (P4): estado, teste, histórico, reversão e "Testar todas".
+const LICOES_P4 = [
+  {
+    id: "p-1",
+    kind: "linguagem_cliente",
+    title: "Chamam a van de topique",
+    content: "Texto atual da lição de teste.",
+    status: "ativa",
+    needs_review: true,
+    evidence_count: 4,
+    origem: "dono",
+    risco: "baixo",
+    teste: { aprovado: true, motivos: [], replay: "nao_feito", versao: 1 },
+    last_seen_at: new Date().toISOString(),
+  },
+  {
+    id: "p-2",
+    kind: "situacao",
+    title: "Pede para trocar o dia",
+    content: "Explica como trocar o dia da viagem.",
+    status: "ativa",
+    needs_review: false,
+    evidence_count: 3,
+    origem: "aprendizado_ia",
+    risco: "critico",
+    teste: { aprovado: false, motivos: ["duplica outra lição"], replay: "nao_feito", versao: 1 },
+    last_seen_at: new Date().toISOString(),
+  },
+];
+
+const TRANSICOES_P4 = [
+  {
+    id: 11,
+    entidade_id: "p-1",
+    de: "proposta",
+    para: "ativa",
+    motivo: null,
+    por: "u-1",
+    em: new Date(Date.now() - 3600 * 1000).toISOString(),
+    dados: {
+      content_antes: "Texto antigo da lição.",
+      content_depois: "Texto atual da lição de teste.",
+    },
+  },
+  {
+    id: 10,
+    entidade_id: "p-1",
+    de: null,
+    para: "proposta",
+    motivo: null,
+    por: null,
+    em: new Date(Date.now() - 7200 * 1000).toISOString(),
+    dados: { content_antes: null, content_depois: "Texto antigo da lição." },
+  },
+];
+
+test("mostra estado, origem, risco e resultado do teste com motivos; filtra nunca revisadas", async ({
+  page,
+}) => {
+  await abrirAprendizado(page, { botLearnings: LICOES_P4, botTransicoes: TRANSICOES_P4 });
+  await expect(page.getByText("Ensinada pelo dono · Risco baixo")).toBeVisible();
+  await expect(page.getByText("Teste: aprovada")).toBeVisible();
+  await expect(page.getByText("Teste: reprovada")).toBeVisible();
+  await expect(page.getByText("duplica outra lição")).toBeVisible();
+  await expect(page.getByText("Aprendida pela IA · Risco crítico")).toBeVisible();
+
+  await page.getByRole("button", { name: "Ativas nunca revisadas (1)" }).click();
+  await expect(page.getByText("Chamam a van de topique")).toBeVisible();
+  await expect(page.getByText("Pede para trocar o dia")).toHaveCount(0);
+});
+
+test("marcar desatualizada grava o status e tira a lição de uso", async ({ page }) => {
+  const gravacoes = [];
+  page.on("request", (r) => {
+    if (r.method() === "PATCH" && r.url().includes("/rest/v1/bot_learnings")) {
+      gravacoes.push(r.postDataJSON?.());
+    }
+  });
+  await abrirAprendizado(page, { botLearnings: LICOES_P4, botTransicoes: TRANSICOES_P4 });
+  await page
+    .getByRole("button", { name: "Marcar Pede para trocar o dia como desatualizada" })
+    .click();
+  await expect.poll(() => gravacoes[0]?.status).toBe("desatualizada");
+  await expect(page.getByText("Valendo no bot (0)")).toBeVisible();
+});
+
+test("histórico abre e reverter pede confirmação mostrando antes e depois", async ({ page }) => {
+  let chamouRpc = false;
+  page.on("request", (r) => {
+    if (r.url().includes("/rpc/rpc_licao_reverter")) chamouRpc = true;
+  });
+  await abrirAprendizado(page, { botLearnings: LICOES_P4, botTransicoes: TRANSICOES_P4 });
+  await page.getByRole("button", { name: "Histórico de Chamam a van de topique" }).click();
+  await expect(page.getByText(/Proposta → Em uso/)).toBeVisible();
+
+  await page
+    .getByRole("button", { name: "Reverter Chamam a van de topique para esta versão" })
+    .click();
+  await expect(page.getByText("Reverter para esta versão?")).toBeVisible();
+  await expect(page.getByText("Texto antigo da lição.", { exact: true }).last()).toBeVisible();
+  expect(chamouRpc).toBe(false);
+
+  await page.getByRole("button", { name: "Sim, reverter" }).click();
+  await expect.poll(() => chamouRpc).toBe(true);
+  await expect(page.getByText("Reverter para esta versão?")).toHaveCount(0);
+  await expect(page.getByText("Texto antigo da lição.").first()).toBeVisible();
+});
+
+test("'Testar todas' roda o teste gratuito e mostra o resumo", async ({ page }) => {
+  await abrirAprendizado(page, {
+    botTesteResumo: { testadas: 5, aprovadas: 3, reprovadas: 2, criticas: 1 },
+  });
+  await page
+    .getByRole("button", { name: /Testar todas \(teste gratuito, offline, sem IA\)/ })
+    .click();
+  await expect(
+    page.getByText("5 lição(ões) testada(s): 3 aprovada(s), 2 reprovada(s), 1 de risco crítico."),
+  ).toBeVisible();
+});

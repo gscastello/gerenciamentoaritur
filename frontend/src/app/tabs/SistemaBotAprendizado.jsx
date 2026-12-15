@@ -1,14 +1,34 @@
-import { Check, Eye, Pencil, RotateCcw, Save, Sparkles, X } from "lucide-react";
+import {
+  Check,
+  Clock,
+  Eye,
+  FlaskConical,
+  Pencil,
+  RotateCcw,
+  Save,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { useState } from "react";
 import {
+  FILTROS_DE_LICAO,
   TIPOS_DE_LICAO,
   TIPOS_QUE_EXIGEM_APROVACAO,
+  contagensPorFiltro,
+  filtrarLicoes,
   haQuantoTempo,
   mensagemDoAprendizado,
+  mensagemDoTesteGeral,
+  resumoDoTeste,
+  rotuloDaOrigem,
+  rotuloDoEstado,
+  rotuloDoRisco,
 } from "../../domain/botAprendizado.js";
 import { useBotLearnings } from "../../hooks/useBotLearnings.js";
 import { mensagemAmigavel } from "../../lib/erros.js";
+import { FadeIn } from "../../ui/motion/index.js";
 import { C, Card, ErrorBanner, Field, Pill, TextArea, TextInput } from "../tabShared.jsx";
+import HistoricoDaLicao from "./SistemaBotLicaoHistorico.jsx";
 
 const botao = (cor) => ({
   background: cor ? `${cor}22` : C.panel2,
@@ -16,13 +36,14 @@ const botao = (cor) => ({
   border: `1px solid ${cor ? `${cor}66` : C.border}`,
 });
 
-function Licao({ licao, onRevisar, onEditar, desativada }) {
+function Licao({ licao, onRevisar, onEditar, onHistorico, onReverter, desativada }) {
   const [editando, setEditando] = useState(false);
   const [form, setForm] = useState({ title: licao.title, content: licao.content });
   const [salvando, setSalvando] = useState(false);
   const tipo = TIPOS_DE_LICAO[licao.kind];
   const exigeAprovacao = TIPOS_QUE_EXIGEM_APROVACAO.includes(licao.kind);
   const proposta = licao.status === "proposta";
+  const teste = resumoDoTeste(licao);
 
   const salvar = async () => {
     if (form.title.trim().length < 3 || form.content.trim().length < 10) return;
@@ -96,6 +117,27 @@ function Licao({ licao, onRevisar, onEditar, desativada }) {
       <div className="text-[12px] mt-0.5" style={{ color: C.inkSoft, overflowWrap: "anywhere" }}>
         {licao.content}
       </div>
+      <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+        <Pill color={C.brandText}>{rotuloDoEstado(licao)}</Pill>
+        <span className="text-[11px]" style={{ color: C.inkFaint }}>
+          {rotuloDaOrigem(licao.origem)} · {rotuloDoRisco(licao.risco)}
+        </span>
+      </div>
+      <div
+        className="text-[11px] mt-1"
+        style={{ color: teste.ok === false ? C.red : teste.ok ? C.green : C.inkFaint }}
+      >
+        {teste.texto}
+        {teste.motivos.length > 0 && (
+          <ul className="list-disc pl-4 mt-0.5" style={{ color: C.inkSoft }}>
+            {teste.motivos.map((m) => (
+              <li key={m} style={{ overflowWrap: "anywhere" }}>
+                {m}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
       {licao.proposed_content && !desativada && (
         <div
           className="rounded-md px-2.5 py-2 mt-2 text-[12px]"
@@ -168,6 +210,17 @@ function Licao({ licao, onRevisar, onEditar, desativada }) {
             >
               <Pencil size={12} /> Editar
             </button>
+            {licao.status === "ativa" && (
+              <button
+                type="button"
+                onClick={() => onRevisar(licao, "desatualizar")}
+                aria-label={`Marcar ${licao.title} como desatualizada`}
+                className="btn-press toque-at flex items-center gap-1 text-[11px] px-2 py-1 rounded-md"
+                style={botao()}
+              >
+                <Clock size={12} /> Marcar desatualizada
+              </button>
+            )}
             <button
               type="button"
               onClick={() =>
@@ -182,6 +235,7 @@ function Licao({ licao, onRevisar, onEditar, desativada }) {
           </>
         )}
       </div>
+      <HistoricoDaLicao licao={licao} carregar={onHistorico} onReverter={onReverter} />
     </div>
   );
 }
@@ -299,6 +353,8 @@ export default function SistemaBotAprendizado() {
   const [aviso, setAviso] = useState("");
   const [verDescartadas, setVerDescartadas] = useState(false);
   const [verClientes, setVerClientes] = useState(false);
+  const [filtro, setFiltro] = useState("todas");
+  const [avisoTeste, setAvisoTeste] = useState("");
 
   const tentar = async (fn, msg) => {
     setErro("");
@@ -325,7 +381,28 @@ export default function SistemaBotAprendizado() {
     }
   };
 
+  const testar = async () => {
+    setAvisoTeste("");
+    try {
+      const r = await tentar(() => ap.testarTodas(), "Não foi possível testar as lições.");
+      setAvisoTeste(mensagemDoTesteGeral(r));
+    } catch {
+      /* o erro já está na tela */
+    }
+  };
+  const reverter = (licao, transicao) => ap.reverter(licao, transicao);
+
   const n = ap.numeros;
+  const contagens = contagensPorFiltro(ap.todas);
+  const revisarLista = filtrarLicoes(ap.paraRevisar, filtro);
+  const emUsoLista = filtrarLicoes(ap.emUso, filtro);
+  const descartadasLista = filtrarLicoes(ap.descartadas, filtro);
+  const props = {
+    onRevisar: revisar,
+    onEditar: editar,
+    onHistorico: ap.historico,
+    onReverter: reverter,
+  };
 
   return (
     <Card>
@@ -372,6 +449,46 @@ export default function SistemaBotAprendizado() {
           <Sparkles size={13} /> {ap.aprendendo ? "Aprendendo…" : "Aprender agora"}
         </button>
       </div>
+      <div className="flex flex-wrap items-center gap-2 mb-2">
+        <button
+          type="button"
+          onClick={testar}
+          disabled={ap.testando}
+          className="btn-press toque-at flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md font-medium disabled:opacity-40"
+          style={botao()}
+        >
+          <FlaskConical size={13} />{" "}
+          {ap.testando ? "Testando…" : "Testar todas (teste gratuito, offline, sem IA)"}
+        </button>
+      </div>
+      {avisoTeste && (
+        <FadeIn>
+          <div
+            className="text-xs rounded-lg px-3 py-2 mb-3"
+            style={{ background: C.greenSoft, color: C.green }}
+          >
+            {avisoTeste}
+          </div>
+        </FadeIn>
+      )}
+      <div
+        className="flex flex-wrap items-center gap-1.5 mb-3"
+        role="group"
+        aria-label="Filtrar lições"
+      >
+        {FILTROS_DE_LICAO.map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            onClick={() => setFiltro(f.id)}
+            aria-pressed={filtro === f.id}
+            className="btn-press toque-at text-[11px] px-2 py-1 rounded-md"
+            style={filtro === f.id ? botao(C.amber) : botao()}
+          >
+            {f.rotulo} ({contagens[f.id]})
+          </button>
+        ))}
+      </div>
       {aviso && (
         <div
           className="text-xs rounded-lg px-3 py-2 mb-3"
@@ -382,31 +499,31 @@ export default function SistemaBotAprendizado() {
       )}
 
       <div className="text-xs font-semibold mb-2" style={{ color: C.ink }}>
-        Para você revisar ({ap.paraRevisar.length})
+        Para você revisar ({revisarLista.length})
       </div>
-      {ap.paraRevisar.length === 0 ? (
+      {revisarLista.length === 0 ? (
         <div className="text-xs mb-3" style={{ color: C.inkFaint }}>
           Nada esperando revisão.
         </div>
       ) : (
         <div className="space-y-2 mb-3">
-          {ap.paraRevisar.map((l) => (
-            <Licao key={l.id} licao={l} onRevisar={revisar} onEditar={editar} />
+          {revisarLista.map((l) => (
+            <Licao key={l.id} licao={l} {...props} />
           ))}
         </div>
       )}
 
       <div className="text-xs font-semibold mb-2" style={{ color: C.ink }}>
-        Valendo no bot ({ap.emUso.length})
+        Valendo no bot ({emUsoLista.length})
       </div>
-      {ap.emUso.length === 0 ? (
+      {emUsoLista.length === 0 ? (
         <div className="text-xs mb-3" style={{ color: C.inkFaint }}>
           Ainda não há lições revisadas em uso.
         </div>
       ) : (
         <div className="space-y-2 mb-3">
-          {ap.emUso.map((l) => (
-            <Licao key={l.id} licao={l} onRevisar={revisar} onEditar={editar} />
+          {emUsoLista.map((l) => (
+            <Licao key={l.id} licao={l} {...props} />
           ))}
         </div>
       )}
@@ -448,8 +565,8 @@ export default function SistemaBotAprendizado() {
           </button>
           {verDescartadas && (
             <div className="space-y-2 mt-2">
-              {ap.descartadas.map((l) => (
-                <Licao key={l.id} licao={l} onRevisar={revisar} onEditar={editar} desativada />
+              {descartadasLista.map((l) => (
+                <Licao key={l.id} licao={l} {...props} desativada />
               ))}
             </div>
           )}
