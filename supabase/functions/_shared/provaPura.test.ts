@@ -167,6 +167,7 @@ Deno.test("#759 prova: 'sim' não responde pergunta de escolha", () => {
   assert(pedeConfirmacao("Fica assim: Ida amanhã. Posso confirmar?"));
   assert(pedeConfirmacao("Posso confirmar ou quer mudar algo?"));
   assert(pedeConfirmacao("Confirma ou não?"));
+  assert(pedeConfirmacao("Para as 3 passagens, é isso mesmo?"));
 });
 
 Deno.test("#759 prova: reserva de antes do dia da marca não é erro; sem o filtro, é", () => {

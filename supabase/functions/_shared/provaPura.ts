@@ -182,7 +182,7 @@ export function pedeConfirmacao(texto: string | null | undefined): boolean {
   const deDado = /\b(qual|quais|quantas|quantos|onde|que horas)\b|\b(seu|sua|o|me diga o|manda o)\s+(nome|endere[cç]o|bairro)\b/i;
   if (perguntas.some((q) => deDado.test(q))) return false;
   const confirma =
-    /\b(posso|podemos)\s+(confirmar|reservar|agendar|fechar|marcar|lan[cç]ar|garantir)|\bquer que eu\s+(reserve|confirme|marque|agende|feche|garanta)|\bconfirm(a|o|ar|amos)\b|\bpode ser\b|\bfechado\b|\btudo certo\b|\bcerto\s*\?/i;
+    /\b(posso|podemos)\s+(confirmar|reservar|agendar|fechar|marcar|lan[cç]ar|garantir)|\bquer que eu\s+(reserve|confirme|marque|agende|feche|garanta)|\bconfirm(a|o|ar|amos)\b|\bpode ser\b|\bfechado\b|\btudo certo\b|\bcerto\s*\?|\bisso( mesmo)?\s*\?/i;
   // pergunta de escolha ("fica em São Luís ou em Pirapemas?") não se responde com "sim"; "confirmar ou quer mudar?" sim
   const escolha = /\bou\b(?!\s+(n[aã]o\b|((quer|prefere|gostaria de|precisa)\s+)?(mudar|alterar|corrigir|ajustar|trocar)\b))/i;
   return perguntas.some((q) => confirma.test(q) && !escolha.test(q));
