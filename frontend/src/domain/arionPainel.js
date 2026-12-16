@@ -67,3 +67,36 @@ export function textoDaLatencia(l) {
 }
 
 export const textoDoPorcento = (v) => (v == null ? "—" : `${String(v).replace(".", ",")}%`);
+
+/**
+ * Cartão "Qualidade do atendimento" (rpc_arion_qualidade, database/171). Taxa sem base fica `null`.
+ * `serie`: barras da taxa de pendência do revisor por dia, a altura relativa ao maior dia (mínimo 6%).
+ */
+export function resumoDeQualidade(q) {
+  const t = q?.total;
+  const dias = Array.isArray(q?.por_dia) ? q.por_dia : [];
+  const maior = Math.max(0, ...dias.map((d) => Number(d.revisor?.taxa_pendencia) || 0));
+  const revisadas = soma(t?.revisor, ["ok", "pendencia", "corrigida"]);
+  return {
+    revisadas,
+    pendencia: t?.revisor?.taxa_pendencia ?? null,
+    correcao: t?.revisor?.taxa_correcao ?? null,
+    correcoesRegistradas: Number(t?.correcoes_registradas) || 0,
+    opsCriadas: Number(t?.ops_criadas) || 0,
+    canceladas24h: Number(t?.canceladas_24h) || 0,
+    taxaCancelada24h: t?.taxa_cancelada_24h ?? null,
+    divergencias: Number(t?.divergencias) || 0,
+    reservasCriadas: Number(t?.reservas_criadas) || 0,
+    custoPorReserva: t?.custo_por_reserva ?? null,
+    resposta: textoDaLatencia(t?.resposta_s),
+    serie: dias.map((d) => {
+      const v = d.revisor?.taxa_pendencia ?? null;
+      return {
+        dia: d.dia,
+        rotulo: `${String(d.dia).slice(8, 10)}/${String(d.dia).slice(5, 7)}`,
+        taxa: v,
+        altura: v == null ? 0 : Math.max(6, Math.round((100 * v) / (maior || 1))),
+      };
+    }),
+  };
+}
