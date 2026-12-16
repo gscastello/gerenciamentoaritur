@@ -38,6 +38,7 @@ import {
   perguntaSemResposta,
   diaPorExtenso,
   pontosDoDia,
+  idaComDesembarqueEmSaoLuis,
 } from "./agentePuro.ts";
 import { detalhesDaAlteracao, lugaresAMais, montarAlteracao, mudaOValor, type ReservaAtual } from "./alteracaoPura.ts";
 import { resolverBairro } from "./bairroResolver.ts";
@@ -90,14 +91,18 @@ type Ferramenta = {
 };
 
 const DATA = { type: "string", description: "Data no formato AAAA-MM-DD (use o calendário do prompt)." };
-const DIRECAO = { type: "string", enum: ["ida", "volta"], description: "ida = São Luís → Pirapemas/Cantanhede; volta = o sentido contrário. Quem desce em São Luís está na volta, mesmo sem ter dito de que cidade sai." };
+const DIRECAO = { type: "string", enum: ["ida", "volta"], description: "ida = São Luís → Pirapemas/Cantanhede; volta = o sentido contrário." };
 
 export const FERRAMENTAS: Ferramenta[] = [
   {
     name: "consultar_viagem",
     description:
       "Consulta no app a viagem de uma data e direção: capacidade, passageiros e VAGAS DISPONÍVEIS agora. Use sempre que o cliente perguntar de vaga ou lotação e antes de oferecer reserva. Para saber se a van já saiu ou onde está, use andamento_da_viagem.",
-    input_schema: { type: "object", properties: { data: DATA, direcao: DIRECAO }, required: ["data", "direcao"] },
+    input_schema: {
+      type: "object",
+      properties: { data: DATA, direcao: DIRECAO, desce_em: { type: "string", description: "onde o cliente disse que desce ou para onde vai; vazio se não disse" } },
+      required: ["data", "direcao", "desce_em"],
+    },
   },
   {
     name: "andamento_da_viagem",
@@ -548,6 +553,9 @@ async function consultarViagem(args: Linha, ctx: ContextoDoAgente) {
   const direcao = String(args.direcao ?? "");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || (direcao !== "ida" && direcao !== "volta")) {
     return { ok: false, erro: "informe data (AAAA-MM-DD) e direcao (ida ou volta)" };
+  }
+  if (idaComDesembarqueEmSaoLuis(direcao, args.desce_em)) {
+    return { ok: false, erro: "quem desce em São Luís está na VOLTA: consulte a volta. O endereço que ele deu é onde sobe, no interior; não pergunte o sentido." };
   }
   const disp = await disponibilidade(data, direcao, ctx.prova);
   const { data: viagem } = await supabaseAdmin
