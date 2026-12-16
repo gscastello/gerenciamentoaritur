@@ -40,7 +40,8 @@ const TAREFAS = [
 ];
 
 async function abrir(page, opts = {}) {
-  await mockSupabase(page, { role: "admin", botTarefas: TAREFAS, ...opts });
+  // hora: null = relógio real; os dados acima são relativos a Date.now()
+  await mockSupabase(page, { role: "admin", botTarefas: TAREFAS, hora: null, ...opts });
   await page.goto("/");
   await expect(page.getByRole("button", { name: /^Início$/ }).first()).toBeVisible();
   if ((await page.getByRole("button", { name: /^Sistema$/ }).count()) === 0) {
