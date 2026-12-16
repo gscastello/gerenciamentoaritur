@@ -4,6 +4,7 @@ import {
   resumoDeMensagens,
   resumoDeOperacoes,
   resumoDePedidos,
+  resumoDeQualidade,
   rotuloDoModo,
   textoDaLatencia,
   textoDoPorcento,
@@ -115,5 +116,60 @@ describe("textos", () => {
     expect(textoDoPorcento(66.7)).toBe("66,7%");
     expect(textoDoPorcento(0)).toBe("0%");
     expect(textoDoPorcento(null)).toBe("—");
+  });
+});
+
+describe("resumoDeQualidade", () => {
+  const rev = (ok, pendencia, corrigida, taxa) => ({
+    ok,
+    pendencia,
+    corrigida,
+    erro: 0,
+    taxa_pendencia: taxa,
+    taxa_correcao: null,
+  });
+  it("sem dado: nada de zero inventado", () => {
+    const r = resumoDeQualidade(undefined);
+    expect(r.revisadas).toBe(0);
+    expect(r.pendencia).toBeNull();
+    expect(r.custoPorReserva).toBeNull();
+    expect(r.taxaCancelada24h).toBeNull();
+    expect(r.resposta).toBeNull();
+    expect(r.serie).toEqual([]);
+  });
+  it("totais, rótulo do dia e barras relativas ao maior dia", () => {
+    const r = resumoDeQualidade({
+      total: {
+        revisor: { ok: 8, pendencia: 2, corrigida: 1, taxa_pendencia: 18.2, taxa_correcao: 9.1 },
+        correcoes_registradas: 3,
+        ops_criadas: 4,
+        canceladas_24h: 1,
+        taxa_cancelada_24h: 25,
+        divergencias: 2,
+        reservas_criadas: 10,
+        custo_por_reserva: 0.028,
+        resposta_s: { p50: 194.2, p90: 2369.8, amostra: 112 },
+      },
+      por_dia: [
+        { dia: "2026-12-09", revisor: rev(5, 2, 0, 20) },
+        { dia: "2026-12-10", revisor: rev(5, 1, 0, 10) },
+        { dia: "2026-12-11", revisor: rev(0, 0, 0, null) },
+        { dia: "2026-12-12", revisor: rev(9, 0, 0, 0) },
+      ],
+    });
+    expect(r.revisadas).toBe(11);
+    expect(r.pendencia).toBe(18.2);
+    expect(r.correcao).toBe(9.1);
+    expect(r.correcoesRegistradas).toBe(3);
+    expect(r.opsCriadas).toBe(4);
+    expect(r.canceladas24h).toBe(1);
+    expect(r.taxaCancelada24h).toBe(25);
+    expect(r.divergencias).toBe(2);
+    expect(r.reservasCriadas).toBe(10);
+    expect(r.custoPorReserva).toBe(0.028);
+    expect(r.resposta).toBe("mediana 194,2 s · 9 em cada 10 até 2369,8 s");
+    expect(r.serie.map((d) => d.rotulo)).toEqual(["09/12", "10/12", "11/12", "12/12"]);
+    expect(r.serie.map((d) => d.altura)).toEqual([100, 50, 0, 6]);
+    expect(r.serie[2].taxa).toBeNull();
   });
 });

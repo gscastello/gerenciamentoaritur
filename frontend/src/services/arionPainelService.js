@@ -18,6 +18,13 @@ async function painel(dias) {
   return data;
 }
 
+async function qualidade(dias) {
+  const { data, error } = await supabase.rpc("rpc_arion_qualidade", { p_dias: dias });
+  if (error) throw new ServiceError(`arionPainel.qualidade: ${error.message}`, { cause: error });
+  if (!data?.success) throw new ServiceError(data?.message || "Não foi possível ler a qualidade.");
+  return data;
+}
+
 async function correcoesAbertas() {
   const { count, error } = await supabase
     .from("bot_correcoes")
@@ -43,13 +50,14 @@ const lado = (r) => (r.status === "fulfilled" ? { valor: r.value } : { erro: r.r
 
 export const arionPainelService = {
   async carregar(dias = 7) {
-    const [p, custo, acerto, tarefas, correcoes, operacoes] = await Promise.allSettled([
+    const [p, custo, acerto, tarefas, correcoes, operacoes, qual] = await Promise.allSettled([
       painel(dias),
       custoDaIaService.resumo(1),
       botAcertoService.resumo(7),
       tarefasService.painel("aguardando_humano"),
       correcoesAbertas(),
       operacoesComProblema(),
+      qualidade(dias),
     ]);
     if (p.status === "rejected") throw p.reason;
     return {
@@ -60,6 +68,7 @@ export const arionPainelService = {
         tarefas.status === "fulfilled" ? { valor: tarefas.value.length } : lado(tarefas),
       correcoesAbertas: lado(correcoes),
       operacoesComProblema: lado(operacoes),
+      qualidade: lado(qual),
     };
   },
 };
