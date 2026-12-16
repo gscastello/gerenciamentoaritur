@@ -98,3 +98,33 @@ test("celular de 320 px sem rolar de lado", async ({ page }) => {
   const largura = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(largura).toBeLessThanOrEqual(320);
 });
+
+test("bairros sem mapeamento: cobertura, lista e apelidos órfãos", async ({ page }) => {
+  await abrir(page, {
+    bairrosSemMapeamento: {
+      success: true,
+      dias: 90,
+      cobertura: {
+        total: 200,
+        pela_tabela: 150,
+        pelo_apelido: 10,
+        sem_bairro: 10,
+        fora_da_tabela: 30,
+      },
+      sem_mapeamento: [{ bairro: "Dunas", reservas: 2, sem_valor: 2, ultima: "2026-12-13" }],
+      apelidos_orfaos: [{ apelido: "Terminal X", bairro: "Distrito Y", confirmado: false }],
+    },
+  });
+  const cartao = page.getByTestId("arion-bairros");
+  await expect(cartao).toContainText("75%");
+  await expect(page.getByTestId("arion-bairro-sem-mapa")).toContainText("Dunas");
+  await expect(page.getByTestId("arion-apelidos-orfaos")).toContainText("Terminal X");
+  await page.getByRole("button", { name: /Ensinar/ }).click();
+  await expect(page.getByTestId("arion-modo")).toBeVisible();
+});
+
+test("bairros sem mapeamento: falha só esconde o cartão", async ({ page }) => {
+  await abrir(page, { bairrosSemMapeamento: null });
+  await expect(page.getByTestId("arion-modo")).toBeVisible();
+  await expect(page.getByTestId("arion-bairros")).toContainText("Não foi possível ler este dado.");
+});

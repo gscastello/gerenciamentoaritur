@@ -13,7 +13,7 @@
 // Nada aqui inventa preço: o valor continua sendo o do bairro na tabela.
 // Melhor esforço: falha aqui nunca derruba o atendimento.
 
-import { bairroDaTabela, bairroPelosLugares, bairroPorApelido, type LugarDeSaoLuis } from "./agentePuro.ts";
+import { apelidosOrfaos, bairroDaTabela, bairroPelosLugares, bairroPorApelido, type LugarDeSaoLuis } from "./agentePuro.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 
 function evento(nome: string, dados: Record<string, unknown>) {
@@ -47,6 +47,9 @@ export async function resolverBairro(texto: string | null | undefined, conversa?
       evento("bot_bairro_deduzido", { conversa: conversa ?? null, fonte: "memoria", bairro: daMemoria });
       return { bairro: daMemoria, fonte: "memoria", evidencia: null };
     }
+    // só log: o apelido existe, mas o bairro de destino saiu da tabela (medido em rpc_bairros_sem_mapeamento)
+    const orfaos = daMemoria ? apelidosOrfaos(daMemoria, bairros, apelidos ?? []) : null;
+    if (orfaos) evento("bot_bairro_nao_resolvido", { conversa: conversa ?? null, fonte: "orfao", bairro_destino: daMemoria, apelidos: orfaos });
 
     // os lugares de São Luís que a operação já conhece (issue #297)
     const { data: lugares } = await supabaseAdmin.rpc("fn_bairro_pelo_endereco", { p_texto: t });

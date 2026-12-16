@@ -824,6 +824,19 @@ export function bairroPorApelido(
 }
 
 /**
+ * Apelido existe mas o bairro de destino não está na tabela (só para o log `bot_bairro_nao_resolvido`).
+ * Devolve os nomes dos apelidos que apontam para esse bairro; nada do texto do cliente.
+ */
+export function apelidosOrfaos(
+  bairroDestino: string,
+  bairrosDaTabela: string[],
+  apelidos: { apelido: string; bairro: string }[],
+): string[] | null {
+  if (bairrosDaTabela.includes(bairroDestino)) return null;
+  return apelidos.filter((a) => a.bairro === bairroDestino).map((a) => String(a.apelido).slice(0, 60)).slice(0, 5);
+}
+
+/**
  * O nome de duas palavras que o cliente escreveu ao contrário (issue #494): "Cohatrac novo" é o "Novo
  * Cohatrac" da tabela. Só no fim de um trecho do endereço ("Turu, Planalto Vinhais" não é "Planalto
  * Turu") e quando o bairro lido é uma das duas palavras. O resto fica como o cliente escreveu: "Jardim

@@ -14,6 +14,7 @@ import { mensagemAmigavel } from "../../lib/erros.js";
 import { FadeIn, Skeleton, Stagger } from "../../ui/motion/index.js";
 import { useAbrirAssistente } from "../assistente/contexto.jsx";
 import { C, Card, ErrorBanner, Pill } from "../tabShared.jsx";
+import CartaoBairrosSemMapeamento from "./CartaoBairrosSemMapeamento.jsx";
 
 // Fase 6 do Arion 2.0: visão geral só de leitura. Cada cartão mostra o que o banco mede; o que
 // ainda não é medido aparece dito, nunca como zero.
@@ -248,6 +249,8 @@ export default function SistemaArion({ modoAtendimento, onIrPara }) {
               </div>
             )}
           </div>
+
+          <CartaoBairrosSemMapeamento />
 
           <p className="text-[11px] mt-4" style={{ color: C.inkFaint }}>
             Ainda não medido: consumo de tokens, custo por operação e uso de ferramentas.
