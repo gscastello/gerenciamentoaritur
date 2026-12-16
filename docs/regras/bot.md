@@ -567,3 +567,7 @@ As taxas são puras em `domain/arionPainel.js` e valem só entre os casos já en
 
 **Qualidade do Arion sem IA** (issue #741, mig. 171 `rpc_arion_qualidade`, só admin, só leitura, US$ 0): cartão no Sistema → Arion com tendência diária (fuso de São Luís) de pendência/correção do revisor, correções registradas, reservas criadas por operação do bot canceladas em 24 h, divergência de verificação, custo por reserva criada (ia_custos + revisoes_reservas.custo + assistente_uso ÷ reservas do dia) e tempo até a primeira saída.
 Limites ditos na tela: `whatsapp_messages` não diz se a saída é do bot ou da equipe (tempo vale para os dois, até 1 h); "reserva mexida depois do Agendado ☑️" não tem sinal confiável e não é medida; `bot_operacoes` estava vazia ao criar, então os itens de operação saem "sem dado" e nunca 0%.
+
+## Maracanã e IFMA (dono, 16/12)
+
+Busca em casa no Maracanã não existe: o passageiro embarca na BR. Exceção: o IFMA Maracanã (o táxi busca, R$ 90). Outro caso no bairro: analisar antes.
