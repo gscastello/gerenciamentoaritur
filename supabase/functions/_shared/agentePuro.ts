@@ -1026,3 +1026,8 @@ export function perguntaSemResposta(valor: unknown): string | null {
   if ((t.match(/\p{L}/gu) ?? []).length < 3) return null;
   return t.slice(0, 500);
 }
+
+/** A IA diz onde o cliente desce; o código só confere com o sentido (caso 700b1b80, issue #759). */
+export function idaComDesembarqueEmSaoLuis(direcao: string, desceEm: unknown): boolean {
+  return direcao === "ida" && ` ${normalizar(String(desceEm ?? ""))} `.includes(" sao luis ");
+}
