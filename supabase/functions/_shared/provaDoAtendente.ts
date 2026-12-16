@@ -108,7 +108,8 @@ export async function simularAtendimento(c: {
         }
         if (ctx.transferiu) break;
         // acabou a conversa real e ele só pede a confirmação do resumo: a prova diz "sim" pelo cliente
-        const criou = acoes.some((a) => a.tipo === "criar");
+        // reserva de turno anterior não tira o "sim" do pedido novo (caso 3f4fa033)
+        const criou = acoes.some((a) => a.tipo === "criar" && a.turno === i);
         if (i === turnos.length - 1 && !criou && sims < MAX_SIM_DA_PROVA && pedeConfirmacao(resposta)) {
           sims++;
           const em = new Date(Date.parse(turnos[i].em) + 60_000).toISOString();

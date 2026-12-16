@@ -42,10 +42,17 @@ const rotulo = (v: ViagemDoCaso) => `${v.direction === "volta" ? "Volta" : "Ida"
 const mesmoTexto = (a: unknown, b: unknown) => normalizarTexto(String(a ?? "")) === normalizarTexto(String(b ?? ""));
 
 /** Campos que, errados, fazem o passageiro perder a viagem ou pagar errado. */
-function camposDiferentes(esperada: ViagemDoCaso, lida: ViagemDoCaso, naTabela?: (bairro: string) => string | null): string[] {
+function camposDiferentes(esperada: ViagemDoCaso, lida: ViagemDoCaso, naTabela?: (bairro: string) => string | null, textoDoCliente?: string): string[] {
+  const simples = (t: string) => t.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+  // "Cidade Operária / Santa Efigênia": o cliente citou os dois, qualquer um vale
+  const citouOsDois = (a: string, b: string) => {
+    const t = simples(textoDoCliente ?? "");
+    const [x, y] = [a, b].map((n) => simples(n).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    return new RegExp(`(${x}\\s*(/|\\bou\\b)\\s*${y})|(${y}\\s*(/|\\bou\\b)\\s*${x})`).test(t);
+  };
   // "Novo Aurora" e "Aurora" são o mesmo bairro da tabela (mesmo preço); "Alto do Turu" e "Turu", não (issue #494)
   const mesmoBairro = (a: string, b: string) => {
-    if (mesmoTexto(a, b)) return true;
+    if (mesmoTexto(a, b) || citouOsDois(a, b)) return true;
     const ta = naTabela?.(a) ?? null;
     return ta !== null && ta === (naTabela?.(b) ?? null);
   };
@@ -77,6 +84,8 @@ export function compararCaso(
     pendenteOk?: boolean;
     /** nome do bairro na tabela de preços (null = não está nela) */
     bairroNaTabela?: (bairro: string) => string | null;
+    /** o que o cliente escreveu na conversa */
+    textoDoCliente?: string;
     /** a reserva mudou depois de uma nova mensagem do cliente e ninguém conferiu o caso (issue #508) */
     mudouDepois?: boolean;
   } = {},
@@ -103,7 +112,7 @@ export function compararCaso(
     }
     usadas.add(i);
     const p = planejadas[i];
-    const campos = camposDiferentes(e, p, opcoes.bairroNaTabela);
+    const campos = camposDiferentes(e, p, opcoes.bairroNaTabela, opcoes.textoDoCliente);
     if (p.pendencia) {
       pendente = true;
       diferencas.push(`${rotulo(e)} ficaria pendente: ${p.pendencia.motivo}${campos.length ? ` (e leria ${campos.join("; ")})` : ""}`);

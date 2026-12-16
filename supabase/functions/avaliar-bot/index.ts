@@ -12,7 +12,7 @@
 // nada, e compara o que ele reservaria com o que ficou, inclusive o preço (provaPura.compararProva).
 // Use uma rodada própria (ex.: "atendente-2026-11-23"); o custo de cada caso vai em `tokens.custo_usd`.
 
-import { bairroDaTabela } from "../_shared/agentePuro.ts";
+import { bairroDaTabela, bairroPorApelido, diaCivil } from "../_shared/agentePuro.ts";
 import { type ViagemDoCaso } from "../_shared/avaliacaoPura.ts";
 import { compararDoCaso, esperaCancelar } from "../_shared/casoAcaoPura.ts";
 import { type CampoDaReserva, esperadoNaHoraDaMarca, type MudancaDoCampo, quemMudou } from "../_shared/mudancaDepoisDaMarca.ts";
@@ -30,6 +30,8 @@ function evento(nome: string, dados: Record<string, unknown>) {
   console.log(JSON.stringify({ evento: nome, ...dados }));
 }
 
+type Apelido = { apelido: string; bairro: string; confirmado?: boolean | null };
+
 // deno-lint-ignore no-explicit-any
 type Linha = Record<string, any>;
 
@@ -42,7 +44,7 @@ async function cancelamentosDoRevisor(caso: Linha, fresco: boolean) {
   return { cancelamentos: r.cancelamentos ?? [], pendencias: r.pendencias ?? [], custo: Number(r.custo ?? 0) };
 }
 
-async function avaliarCaso(caso: Linha, rodada: string, versao: string | null, modelo: string | null, memoria: boolean, bairros: { neighborhood: string }[]) {
+async function avaliarCaso(caso: Linha, rodada: string, versao: string | null, modelo: string | null, memoria: boolean, bairros: { neighborhood: string }[], apelidos: Apelido[]) {
   try {
     const cancela = esperaCancelar(caso.esperado);
     // caso só de cancelar não tem marca de Agendado: em produção a leitura não roda, só o revisor
@@ -75,7 +77,7 @@ async function avaliarCaso(caso: Linha, rodada: string, versao: string | null, m
       pendenteOk: caso.pendente_ok === true,
       // a reserva mudou depois de uma nova mensagem do cliente e ninguém conferiu (issue #508)
       mudouDepois: caso.mudou_depois != null && caso.verificado !== true,
-      bairroNaTabela: (b) => bairroDaTabela(b, bairros)?.neighborhood ?? null,
+      bairroNaTabela: (b) => bairroDaTabela(b, bairros)?.neighborhood ?? bairroPorApelido(b, apelidos),
     });
     await supabaseAdmin.from("bot_avaliacoes").insert({
       rodada,
@@ -116,7 +118,7 @@ async function esperadasComPreco(esperado: ViagemDoCaso[]): Promise<EsperadaComP
   return (esperado as Linha[]).map((e) => ({ ...(e as ViagemDoCaso), unit_price: preco.get(e.reservation_id) ?? null }));
 }
 
-async function provarAtendente(caso: Linha, rodada: string, versao: string | null, bairros: { neighborhood: string }[]) {
+async function provarAtendente(caso: Linha, rodada: string, versao: string | null, bairros: { neighborhood: string }[], apelidos: Apelido[]) {
   try {
     const r = await simularAtendimento({
       conversationId: caso.conversation_id,
@@ -130,7 +132,9 @@ async function provarAtendente(caso: Linha, rodada: string, versao: string | nul
       ultimaResposta: r.ultimaResposta,
       pendenteOk: caso.pendente_ok === true,
       mudouDepois: caso.mudou_depois != null && caso.verificado !== true,
-      bairroNaTabela: (b) => bairroDaTabela(b, bairros)?.neighborhood ?? null,
+      diaDaMarca: diaCivil(new Date(caso.marca_em)),
+      textoDoCliente: r.turnos.flatMap((t) => t.cliente).join("\n"),
+      bairroNaTabela: (b) => bairroDaTabela(b, bairros)?.neighborhood ?? bairroPorApelido(b, apelidos),
     });
     await supabaseAdmin.from("bot_avaliacoes").insert({
       rodada,
@@ -304,6 +308,8 @@ Deno.serve(async (req: Request) => {
 
   const { data: tabela } = await supabaseAdmin.from("neighborhood_pricing").select("neighborhood");
   const bairros = (tabela ?? []) as { neighborhood: string }[];
+  const { data: aliases } = await supabaseAdmin.from("bairro_aliases").select("apelido, bairro, confirmado");
+  const apelidos = (aliases ?? []) as Apelido[];
   const { data: daIda } = await supabaseAdmin.from("route_points").select("code").eq("direction", "ida").is("deleted_at", null);
   const pontosIda = ((daIda ?? []) as Linha[]).map((p) => String(p.code));
   const trabalho = (async () => {
@@ -314,7 +320,7 @@ Deno.serve(async (req: Request) => {
         evento("bot_aviso", { aviso: "sugestao_pela_mudanca_falhou", caso: original.id, erro: String(err).slice(0, 200) });
         return original;
       });
-      resultados.push(atendente ? await provarAtendente(caso, rodada, versao, bairros) : await avaliarCaso(caso, rodada, versao, modelo, memoria, bairros));
+      resultados.push(atendente ? await provarAtendente(caso, rodada, versao, bairros, apelidos) : await avaliarCaso(caso, rodada, versao, modelo, memoria, bairros, apelidos));
     }
     evento(atendente ? "prova_atendente_rodada" : "avaliacao_rodada", { rodada, avaliados: fila.length, resultados });
   })().catch((err) => evento("bot_erro", { etapa: "avaliacao", erro: String(err).slice(0, 300) }));
