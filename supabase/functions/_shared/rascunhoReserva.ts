@@ -1810,6 +1810,7 @@ async function chamarFerramenta(system: string, conteudo: string, ferramenta: { 
   });
   if (!res.ok) throw new Error(`Falha na leitura: ${res.status} ${(await res.text()).slice(0, 200)}`);
   const corpo = await res.json();
+  await registrarCustoDaIa("agendado", MODELO, corpo.usage);
   const bloco = (corpo.content ?? []).find((b: Bloco) => b.type === "tool_use" && b.name === ferramenta.name);
   return bloco?.input ?? null;
 }
