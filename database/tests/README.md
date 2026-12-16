@@ -20,13 +20,13 @@ Rodam como `postgres` (superusuário); os testes de papel usam `set local role a
 | Arquivo | Prova | Resultado (15/12/2026) |
 |---|---|---|
 | `01-alteracao-atomica.sql` | `rpc_bot_alterar_reserva`: sucesso (qtd, viagem+qtd) com auditoria na mesma transação; quantidade acima das vagas, destino cheio, forma de pagamento inválida, direção inválida (exceção no meio) e reserva inexistente não mudam nada (reserva idêntica antes/depois) | `OK: alteração atômica viagem+quantidade` |
-| `01b-bug-viagem-cancelada.sql` | Mover para viagem com `trips.status = 'cancelada'` deveria ser recusado | **FALHA (BUG 1)**: `BUG: reserva movida para viagem com status cancelada` |
+| `01b-bug-viagem-cancelada.sql` | Mover para viagem com `trips.status = 'cancelada'` é recusado (`VIAGEM_CANCELADA`) | `OK: viagem cancelada recusada como destino` (corrigido pela migração 169, 15/12/2026) |
 | `02-idempotencia.sql` | Mesma chave 2x = 1 reserva (`idempotent_replay`); chaves Ida/Volta = 2 reservas; chave nova sem autorização = `RESERVA_DUPLICADA`; compra adicional com `permitir_duplicada` passa; `rpc_operacao_registrar` 1 linha por chave e `concluida` não volta atrás | `OK: idempotência de criação e de operação` |
 | `03-trava-na-viagem.sql` | A soma que passa da capacidade é recusada com a ocupação real do banco (`CAPACIDADE_EXCEDIDA`), sem reserva órfã; a última vaga ainda é vendida; viagem cheia = 0 vaga; a trava é `for update` na linha da viagem | `OK: trava na viagem impede passar da capacidade` |
 | `04-autorizacao-do-bot.sql` | `fn_bot_pode_agir`: ia libera; conversa humano, modo geral `manual`, equipe há menos de 10 min, piloto ligado e fora da lista, conversa inexistente/apagada recusam; criar, alterar e cancelar devolvem `BOT_NAO_PODE_AGIR` sem mudar nada; humano assumindo entre a checagem e a gravação é recusado | `OK: autorização do bot por modo, equipe, piloto e troca no meio` |
-| `04b-achado-sombra-sem-trava-no-banco.sql` | Com o modo geral `sombra` (o que está em produção), `fn_bot_pode_agir` deveria recusar | **FALHA (ACHADO 2)**: `ACHADO: modo geral sombra não é barrado por fn_bot_pode_agir` |
+| `04b-achado-sombra-sem-trava-no-banco.sql` | Com o modo geral `sombra` (o que está em produção), `fn_bot_pode_agir` deveria recusar | **FALHA de propósito (ACHADO 2, NÃO corrigido de propósito)**: `ACHADO: modo geral sombra não é barrado por fn_bot_pode_agir` |
 | `05-cancelamento-nao-apaga.sql` | Cancelar = UPDATE de status (linha e passageiros continuam, sem `deleted_at`); `anon`/`authenticated` sem DELETE/UPDATE em reservas; DELETE real como `authenticated` e `anon` dá `insufficient_privilege` | `OK: cancelamento é UPDATE de status e DELETE é negado a anon/authenticated` |
-| `05b-achado-truncate-authenticated.sql` | Nenhuma tabela de `public` deveria aceitar TRUNCATE de `authenticated` | **FALHA (ACHADO 3)**: `ACHADO: authenticated tem TRUNCATE em 55 tabelas de public (inclui reservations: t)` |
+| `05b-achado-truncate-authenticated.sql` | Nenhuma tabela de `public` aceita TRUNCATE de `authenticated` | `OK: nenhuma tabela de public aceita TRUNCATE de authenticated` (corrigido pela migração 169, 15/12/2026) |
 | `06-tarefas-e-recuperacao.sql` | `bot_tarefas`: iniciar idempotente; em_execucao antiga é retomada sem duplicar; backoff 2 min, 4 min e teto de 60; escalada gera UMA pendência e UMA notificação (165), repetir não duplica; `fn_vigiar_tarefas` cria UMA tarefa para operação parada e a 2ª rodada cria 0; transição inválida, concluída mutável, mudar chave e DELETE recusados; `bot_transicoes` sem UPDATE/DELETE e com o histórico completo | `OK: tarefas, backoff, escalada única, vigia idempotente e histórico imutável` |
 | `07-permissoes.sql` | `anon` sem EXECUTE em nenhuma `rpc_bot_*`/`rpc_tarefa*`/`rpc_licao*`/`rpc_arion*`/`rpc_operacao*`/`fn_*` interna (lista por query); `authenticated` só no conjunto exato de RPCs de painel; escrita do bot só `service_role`; admin passa e não-admin é barrado | `OK: anon sem EXECUTE, authenticated só nas RPCs de painel, admin passa, não-admin barrado` |
 | `07b-papel-sem-cadastro.sql` | Login válido que não está em `users` (`fn_has_role` = NULL) é barrado nas RPCs de painel (issue #727). A migração 167 já está aplicada para tarefas, lições e Arion; faltou `rpc_bot_acerto` | **FALHA (ACHADO 4)**: `ACHADO: login sem cadastro passa a guarda em: {rpc_bot_acerto}` |
@@ -37,7 +37,7 @@ Rodadas em 15/12/2026 no projeto de produção, todas dentro de transação desf
 linhas durante a sessão, todas `inbound` de passageiros reais chegando ao vivo (conferido: nenhuma `outbound`, nenhuma chave `teste-`).
 Depois das rodadas: 0 reservas, tarefas ou conversas de teste restantes.
 
-## Achados (produção NÃO foi alterada; registrados para correção em migração própria)
+## Achados (1 e 3 corrigidos pela migração 169 em 15/12/2026; 2 e 4 abertos)
 
 1. **BUG 1 (01b)**: `rpc_bot_alterar_reserva` aceita mover a reserva para uma viagem com `trips.status = 'cancelada'` (que não
    esteja com `deleted_at`). Prova: o teste devolve `{"success": true, "message": "edited"}` e a reserva muda de `trip_id`. A checagem
@@ -61,4 +61,5 @@ Depois das rodadas: 0 reservas, tarefas ou conversas de teste restantes.
 - O teste 06 depende de `pg_cron`/`pg_net` existirem (o vigia os lê) e de o vigia não estourar o teto de 50 avisos por rodada; a operação de teste
   tem 10 anos de atraso para ser a primeira da fila.
 - Os testes de papel usam `set local role` e `request.jwt.claims`; o `auth.uid()` do Supabase lê essas configurações.
-- Os arquivos `01b`, `04b`, `05b`, `07b` são regressão esperada: hoje falham de propósito; passam a `OK` quando o banco for corrigido.
+- `01b` e `05b` passam desde a migração 169. `04b` e `07b` seguem falhando de propósito até o banco ser corrigido (04b: ver abaixo; 07b: `rpc_bot_acerto`).
+- **04b não foi corrigido**: no modo geral `sombra` o piloto (`bot_autonomia.piloto`, `noPiloto` em `chatwoot-bot/index.ts`) e o Agendado gravam de propósito pelas mesmas `rpc_bot_criar/alterar/cancelar_reserva`, que chamam `fn_bot_pode_agir`. Recusar sombra no banco as quebraria. Alternativa: parâmetro `p_origem` (agente_autonomo x piloto/agendado), decisão do dono.
