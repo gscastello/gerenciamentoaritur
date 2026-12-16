@@ -325,6 +325,9 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   motivos: `sem_teste`, `teste_reprovado`, `critica_sem_aprovacao`; em `on`, operação/situação nascem `proposta`).
   Ligar em `sombra` é seguro. Ligar em `on` muda o prompt do atendente: exige a rodada COMPLETA de avaliação e a decisão do
   dono sobre as ~293 lições ativas nunca revisadas (todas cairiam em `sem_teste`).
+  **Aprovação e retenção** (`database/176`): lição de `operacao`/`situacao` nova ou com texto alterado só vale aprovada
+  pelo dono (gatilho no banco; nasce `proposta`). Telefone e texto lido em `bot_correcoes`, `bot_casos` e
+  `bot_avaliacoes` são anonimizados após 180 dias (cron diário `anonimizar-bot-180-dias`); o caso anonimizado sai da avaliação.
 - **Acerto do bot** (issue #311, `database/93-acerto-do-bot.sql`, aba Sistema → Bot): `rpc_bot_acerto(p_dias)` lê o
   `audit_logs` das reservas lançadas pelo bot (usuário "Bot WhatsApp" ou `origem = agendado_equipe`) e separa o que
   outra pessoa **corrigiu** (mudou o que o bot gravou), **completou** (preencheu o que estava vazio/"a confirmar") e
