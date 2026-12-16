@@ -38,6 +38,34 @@ const TAREFAS = [
   },
 ];
 
+const dia = (n) => new Date(agora - n * 86400000).toISOString().slice(0, 10);
+const QUALIDADE = {
+  success: true,
+  dias: 3,
+  por_dia: [2, 1, 0].map((n, i) => ({
+    dia: dia(n),
+    revisor: { ok: 8, pendencia: i + 1, corrigida: 0, erro: 0, taxa_pendencia: 10 * (i + 1) },
+  })),
+  total: {
+    revisor: {
+      ok: 24,
+      pendencia: 6,
+      corrigida: 3,
+      erro: 0,
+      taxa_pendencia: 18.2,
+      taxa_correcao: 9.1,
+    },
+    correcoes_registradas: 3,
+    ops_criadas: 0,
+    canceladas_24h: 0,
+    taxa_cancelada_24h: null,
+    divergencias: 0,
+    reservas_criadas: 10,
+    custo_por_reserva: 0.5,
+    resposta_s: null,
+  },
+};
+
 async function abrir(page, opts = {}) {
   const mock = await mockSupabase(page, {
     role: "admin",
@@ -45,6 +73,7 @@ async function abrir(page, opts = {}) {
     arionPainel: PAINEL,
     arionOperacoes: OPERACOES,
     arionCorrecoesAbertas: 4,
+    arionQualidade: QUALIDADE,
     botTarefas: TAREFAS,
     ...opts,
   });
@@ -72,6 +101,21 @@ test("carrega os cartões com os números do banco", async ({ page }) => {
   await expect(page.getByTestId("arion-operacao")).toHaveCount(2);
   await expect(page.getByText("tempo esgotado")).toBeVisible();
   await expect(page.getByText(/Ainda não medido: consumo de tokens/)).toBeVisible();
+});
+
+test("cartão de qualidade mostra os números e o que não existe", async ({ page }) => {
+  await abrir(page);
+  const q = page.getByTestId("arion-qualidade");
+  await expect(q).toContainText("18,2% pendência, 9,1% correção");
+  await expect(q).toContainText("sem reserva criada pelo bot no período");
+  await expect(q).toContainText("sem resposta do bot no período");
+  await expect(q).toContainText("US$ 0,50");
+});
+
+test("qualidade sem dado do banco avisa só naquele cartão", async ({ page }) => {
+  await abrir(page, { arionQualidade: null });
+  await expect(page.getByTestId("arion-modo")).toBeVisible();
+  await expect(page.getByTestId("arion-qualidade")).toContainText("Não foi possível ler este dado");
 });
 
 test("link das tarefas leva ao Bot", async ({ page }) => {

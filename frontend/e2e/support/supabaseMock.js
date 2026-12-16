@@ -207,6 +207,8 @@ export async function mockSupabase(page, opts = {}) {
       transferencias_para_humano: 0,
     },
     arionOperacoes = [],
+    // rpc_arion_qualidade (database/171); `null` = sem dados no período
+    arionQualidade = null,
     arionCorrecoesAbertas = 0,
     botAprendizadoResumo = {
       observacoes: 0,
@@ -761,6 +763,15 @@ export async function mockSupabase(page, opts = {}) {
         return route.fulfill(
           json(
             arionPainelFalha ? { success: false, message: "Sem permissão." } : { ...arionPainel },
+          ),
+        );
+      }
+      if (fn === "rpc_arion_qualidade") {
+        return route.fulfill(
+          json(
+            arionPainelFalha || !arionQualidade
+              ? { success: false, message: "Sem permissão." }
+              : { ...arionQualidade },
           ),
         );
       }

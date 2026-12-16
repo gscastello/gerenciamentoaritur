@@ -3,6 +3,7 @@ import {
   resumoDeMensagens,
   resumoDeOperacoes,
   resumoDePedidos,
+  resumoDeQualidade,
   rotuloDoModo,
   textoDaLatencia,
   textoDoPorcento,
@@ -57,6 +58,7 @@ const Grande = ({ children, cor }) => (
   </div>
 );
 const Linha = ({ children }) => <div style={{ color: C.inkSoft }}>{children}</div>;
+const SemDadoNoPeriodo = () => <Linha>sem dado no período</Linha>;
 const SemDado = () => <Linha>Não foi possível ler este dado.</Linha>;
 
 function Esqueleto() {
@@ -82,6 +84,8 @@ export default function SistemaArion({ modoAtendimento, onIrPara }) {
   const acerto = dados?.acerto;
   const correcoes = dados?.correcoesAbertas;
   const problemas = dados?.operacoesComProblema;
+  const qual = dados?.qualidade;
+  const q = resumoDeQualidade(qual?.valor);
 
   return (
     <Card>
@@ -211,6 +215,79 @@ export default function SistemaArion({ modoAtendimento, onIrPara }) {
               )}
             </Cartao>
           </Stagger>
+
+          <div className="mt-4" data-testid="arion-qualidade">
+            <div className="text-[13px] font-semibold mb-2" style={{ color: C.ink }}>
+              Qualidade do atendimento
+            </div>
+            {qual?.erro ? (
+              <SemDado />
+            ) : (
+              <div className="rounded-lg p-3 text-xs" style={{ background: C.panel2 }}>
+                <Linha>Pendências do revisor por dia (revisões do dia com dúvida):</Linha>
+                {q.revisadas === 0 ? (
+                  <SemDadoNoPeriodo />
+                ) : (
+                  <div
+                    className="flex items-end gap-1 mt-2"
+                    style={{ height: 56 }}
+                    role="img"
+                    aria-label="Pendências do revisor por dia"
+                  >
+                    {q.serie.map((d) => (
+                      <div
+                        key={d.dia}
+                        className="flex-1 flex flex-col items-center justify-end h-full"
+                      >
+                        <div
+                          title={`${d.rotulo}: ${textoDoPorcento(d.taxa)}`}
+                          style={{
+                            width: "100%",
+                            height: `${d.altura}%`,
+                            background: d.taxa == null ? "transparent" : C.warn,
+                            borderRadius: 2,
+                          }}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="flex gap-1 mt-1" style={{ color: C.inkFaint }}>
+                  {q.serie.map((d) => (
+                    <span key={d.dia} className="flex-1 text-center text-[10px]">
+                      {d.rotulo.slice(0, 2)}
+                    </span>
+                  ))}
+                </div>
+                <div className="mt-2 space-y-0.5">
+                  <Linha>
+                    Revisor: {textoDoPorcento(q.pendencia)} pendência, {textoDoPorcento(q.correcao)}{" "}
+                    correção ({q.revisadas} revisões)
+                  </Linha>
+                  <Linha>Correções registradas pela equipe: {q.correcoesRegistradas}</Linha>
+                  <Linha>
+                    Reservas do bot canceladas em 24 h:{" "}
+                    {q.opsCriadas === 0
+                      ? "sem reserva criada pelo bot no período"
+                      : `${q.canceladas24h} de ${q.opsCriadas} (${textoDoPorcento(q.taxaCancelada24h)})`}
+                  </Linha>
+                  <Linha>
+                    Divergências de verificação:{" "}
+                    {q.opsCriadas === 0 ? "sem operação no período" : q.divergencias}
+                  </Linha>
+                  <Linha>
+                    Custo por reserva criada:{" "}
+                    {q.custoPorReserva == null ? "sem dado no período" : dolar(q.custoPorReserva)}
+                  </Linha>
+                  <Linha>
+                    Tempo até a primeira saída (bot ou equipe):{" "}
+                    {q.resposta ?? "sem resposta do bot no período"}
+                  </Linha>
+                  <Linha>Reserva mexida depois do Agendado: ainda não medido.</Linha>
+                </div>
+              </div>
+            )}
+          </div>
 
           <div className="mt-4" data-testid="arion-operacoes-problema">
             <div className="text-[13px] font-semibold mb-2" style={{ color: C.ink }}>
