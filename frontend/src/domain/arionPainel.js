@@ -68,6 +68,23 @@ export function textoDaLatencia(l) {
 
 export const textoDoPorcento = (v) => (v == null ? "—" : `${String(v).replace(".", ",")}%`);
 
+/** Cobertura da busca em casa (rpc_bairros_sem_mapeamento, database/172): % sobre o total, `null` sem base. */
+export function resumoDeBairros(c) {
+  const total = Number(c?.total) || 0;
+  const n = (k) => Number(c?.[k]) || 0;
+  return {
+    total,
+    pelaTabela: porcento(n("pela_tabela"), total),
+    pelosApelidos: porcento(n("pelo_apelido"), total),
+    semBairro: porcento(n("sem_bairro"), total),
+    foraDaTabela: porcento(n("fora_da_tabela"), total),
+    foraDaTabelaQtd: n("fora_da_tabela"),
+  };
+}
+
+/** Frase pronta para o dono colar no Assistente (o bot só aprende com a confirmação dele). */
+export const frasePraEnsinar = (nome) => `Ensinar lugar ao bot: ${nome} fica no bairro `;
+
 /**
  * Cartão "Qualidade do atendimento" (rpc_arion_qualidade, database/171). Taxa sem base fica `null`.
  * `serie`: barras da taxa de pendência do revisor por dia, a altura relativa ao maior dia (mínimo 6%).

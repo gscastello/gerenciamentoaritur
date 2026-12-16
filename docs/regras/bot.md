@@ -90,6 +90,9 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   vago ("São Luís") fica no valor do ponto. Regra única: `comoCobrarAVolta` (bot) e `precoDaVolta` (app).
 - **Busca em casa: o bairro basta** (dono, 24/11): o taxista busca só com o bairro; reserva sem rua está completa, não é
   pendência nem alerta.
+- **Bairros sem mapeamento** (issue #743, `database/172`, `rpc_bairros_sem_mapeamento`): mede a busca em casa da Ida fora da tabela de preços e dos
+  apelidos (só nomes agregados, nunca dado de passageiro) e mostra na tela Arion; quem ensina é o dono, pelo Assistente ("Ensinar lugar ao bot").
+  Apelido cujo bairro saiu da tabela gera o log `bot_bairro_nao_resolvido` (fonte `orfao`) no `bairroResolver`, sem mudar a decisão.
 - **Contexto do dono (24/11)**, em `bot_knowledge`: Rodoviária dentro, plataforma 23; volumes com foto; hotéis (Centro R$ 80, orla
   R$ 90); Pindaí e sede de Paço R$ 100; carro auxiliar e frete só com atendente; outra van só seu Raimundo, sem vaga e se
   pedirem; sem desconto de idoso/estudante/PCD; desistência só cancela; ônibus com Wi-Fi, USB e ar. Cajuí é em Cantanhede.

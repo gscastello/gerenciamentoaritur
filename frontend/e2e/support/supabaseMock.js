@@ -207,6 +207,14 @@ export async function mockSupabase(page, opts = {}) {
       transferencias_para_humano: 0,
     },
     arionOperacoes = [],
+    // cartão de bairros sem mapeamento (database/172); `null` = a RPC falha
+    bairrosSemMapeamento = {
+      success: true,
+      dias: 90,
+      cobertura: {},
+      sem_mapeamento: [],
+      apelidos_orfaos: [],
+    },
     // rpc_arion_qualidade (database/171); `null` = sem dados no período
     arionQualidade = null,
     arionCorrecoesAbertas = 0,
@@ -764,6 +772,11 @@ export async function mockSupabase(page, opts = {}) {
           json(
             arionPainelFalha ? { success: false, message: "Sem permissão." } : { ...arionPainel },
           ),
+        );
+      }
+      if (fn === "rpc_bairros_sem_mapeamento") {
+        return route.fulfill(
+          json(bairrosSemMapeamento ?? { success: false, message: "Sem permissão." }),
         );
       }
       if (fn === "rpc_arion_qualidade") {

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  frasePraEnsinar,
   porcento,
+  resumoDeBairros,
   resumoDeMensagens,
   resumoDeOperacoes,
   resumoDePedidos,
@@ -116,6 +118,33 @@ describe("textos", () => {
     expect(textoDoPorcento(66.7)).toBe("66,7%");
     expect(textoDoPorcento(0)).toBe("0%");
     expect(textoDoPorcento(null)).toBe("—");
+  });
+});
+
+describe("resumoDeBairros", () => {
+  it("calcula os percentuais sobre o total", () => {
+    const r = resumoDeBairros({
+      total: 200,
+      pela_tabela: 150,
+      pelo_apelido: 10,
+      sem_bairro: 10,
+      fora_da_tabela: 30,
+    });
+    expect(r).toMatchObject({
+      total: 200,
+      pelaTabela: 75,
+      pelosApelidos: 5,
+      semBairro: 5,
+      foraDaTabela: 15,
+      foraDaTabelaQtd: 30,
+    });
+  });
+  it("sem reservas não vira 0%", () => {
+    expect(resumoDeBairros({ total: 0 }).pelaTabela).toBeNull();
+    expect(resumoDeBairros(undefined).total).toBe(0);
+  });
+  it("frase de ensino termina esperando o bairro", () => {
+    expect(frasePraEnsinar("Dunas")).toBe("Ensinar lugar ao bot: Dunas fica no bairro ");
   });
 });
 

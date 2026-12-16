@@ -9,6 +9,7 @@ import {
   lugarNoCronograma,
   bairroDaTabela,
   bairroPorApelido,
+  apelidosOrfaos,
   trechoDoPedido,
   calcularTotal,
   calendarioParaOPrompt,
@@ -794,4 +795,10 @@ Deno.test("última pergunta da empresa e lições do assunto", () => {
   ];
   assertEquals(licoesRelevantes(licoes, "quero mandar uma encomenda", ""), [licoes[0]]);
   assertEquals(licoesRelevantes(licoes, "quero mandar uma encomenda", "- Encomenda: perguntar o que é a encomenda"), []);
+});
+
+Deno.test("apelidosOrfaos: só avisa quando o bairro de destino não está na tabela", () => {
+  const ap = [{ apelido: "Terminal X", bairro: "Distrito Y" }, { apelido: "Outro", bairro: "Turu" }];
+  assertEquals(apelidosOrfaos("Distrito Y", ["Turu"], ap), ["Terminal X"]);
+  assertEquals(apelidosOrfaos("Turu", ["Turu"], ap), null);
 });
