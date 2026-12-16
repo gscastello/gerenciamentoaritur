@@ -558,3 +558,6 @@ status grava transição `correcao` em `bot_transicoes`. Ao corrigir (skill `cor
 `falhas > 0`; rodada normal não grava nada. Melhor esforço: se a RPC falhar, só loga `bot_tarefa_erro`; o erro original é relançado e a resposta
 HTTP não muda. O erro gravado é curto e sem telefone/e-mail (`erroCurto`); gravidade alta ou tentativas esgotadas chegam à equipe pela própria `rpc_tarefa_terminar`.
 **Alerta da tarefa escalada**: uma notificação só, a da pendência (`fn_notify_pendencia`); `fn_tarefa_escalar` não insere mais `app_notifications` kind `tarefa` (mig. 165).
+**Painel do Arion** (Sistema → Arion, só admin, issue #725): visão geral só de leitura sobre `rpc_arion_painel` (mig. 166: pedidos, operações, mensagens, latência p50/p90,
+última recebida/concluída e transferências para humano em 7 dias) mais custo, acerto, tarefas que esperam uma pessoa, correções abertas e as 20 últimas operações com problema.
+As taxas são puras em `domain/arionPainel.js` e valem só entre os casos já encerrados; mensagem sem estado fica fora da conta e a tela diz o que ainda não é medido (tokens, custo por operação, uso de ferramentas).

@@ -194,6 +194,20 @@ export async function mockSupabase(page, opts = {}) {
     // tarefas do Arion (database/162): linhas de bot_tarefas; rpc_tarefa_resolver muda o estado
     botTarefas: botTarefasIniciais = [],
     onResolverTarefa,
+    // tela Arion (database/166): resposta de rpc_arion_painel, operações com problema e correções abertas
+    arionPainel = {
+      success: true,
+      dias: 7,
+      pedidos: {},
+      operacoes: {},
+      mensagens: {},
+      latencia_s: { p50: null, p90: null, amostra: 0 },
+      ultima_recebida: null,
+      ultima_concluida: null,
+      transferencias_para_humano: 0,
+    },
+    arionOperacoes = [],
+    arionCorrecoesAbertas = 0,
     botAprendizadoResumo = {
       observacoes: 0,
       novas: 0,
@@ -216,6 +230,7 @@ export async function mockSupabase(page, opts = {}) {
     await page.clock.setFixedTime(new Date(`${hoje}T${hora}:00-03:00`));
   }
   const botTarefas = botTarefasIniciais.map((t) => ({ ...t }));
+  let arionPainelFalha = false;
   // mutável: rpc_edit_reservation aplica mudanças simples no array
   let reservations = (opts.reservations ?? []).map((r) => ({ ...r }));
 
@@ -742,6 +757,13 @@ export async function mockSupabase(page, opts = {}) {
         if (costumes[b.p_customer_id]) costumes[b.p_customer_id][b.p_direction] = null;
         return route.fulfill(json({ success: true }));
       }
+      if (fn === "rpc_arion_painel") {
+        return route.fulfill(
+          json(
+            arionPainelFalha ? { success: false, message: "Sem permissão." } : { ...arionPainel },
+          ),
+        );
+      }
       if (fn === "rpc_tarefas_painel") {
         const b = req.postDataJSON?.() ?? {};
         return route.fulfill(
@@ -1135,6 +1157,14 @@ export async function mockSupabase(page, opts = {}) {
       const updated = errorLogRows.find((e) => e.id === id) ?? null;
       return route.fulfill(json(wantsObject ? updated : [updated]));
     } else if (table === "app_error_log") rows = errorLogRows.filter((e) => !e.resolved_at);
+    else if (table === "bot_operacoes") rows = arionOperacoes;
+    else if (table === "bot_correcoes")
+      return route.fulfill(
+        json([], 200, {
+          "content-range": `*/${arionCorrecoesAbertas}`,
+          "access-control-expose-headers": "content-range",
+        }),
+      );
     else if (table === "v_diagnostico_reservas") rows = opts.diagnostico ?? [];
     else if (table === "v_customers_stats" && url.searchParams.get("customer_id")) {
       // a ficha de UM passageiro (issue #438)
@@ -1166,5 +1196,10 @@ export async function mockSupabase(page, opts = {}) {
   });
 
   // para simular o que OUTRA pessoa gravou no banco sem este aparelho receber o evento (issue #444)
-  return { adicionarReserva: (r) => reservations.push({ ...r }) };
+  return {
+    adicionarReserva: (r) => reservations.push({ ...r }),
+    arionPainelFalha: (v) => {
+      arionPainelFalha = v;
+    },
+  };
 }
