@@ -215,6 +215,8 @@ export async function mockSupabase(page, opts = {}) {
       sem_mapeamento: [],
       apelidos_orfaos: [],
     },
+    // rpc_arion_qualidade (database/171); `null` = sem dados no período
+    arionQualidade = null,
     arionCorrecoesAbertas = 0,
     botAprendizadoResumo = {
       observacoes: 0,
@@ -775,6 +777,15 @@ export async function mockSupabase(page, opts = {}) {
       if (fn === "rpc_bairros_sem_mapeamento") {
         return route.fulfill(
           json(bairrosSemMapeamento ?? { success: false, message: "Sem permissão." }),
+        );
+      }
+      if (fn === "rpc_arion_qualidade") {
+        return route.fulfill(
+          json(
+            arionPainelFalha || !arionQualidade
+              ? { success: false, message: "Sem permissão." }
+              : { ...arionQualidade },
+          ),
         );
       }
       if (fn === "rpc_tarefas_painel") {
