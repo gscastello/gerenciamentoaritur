@@ -146,7 +146,8 @@ select rpc_create_reservation(
   `confirmada`, porque o pedido dele já é a confirmação manual. Avise no relatório.
 - Depois, **confira** que a reserva saiu como esperado (status, ponto, valor, desembarque).
 - Ajustes: `rpc_move_reservation(id, data, dir, code, actor)` para data/sentido/ponto;
-  `rpc_edit_reservation(...)` para dados e contato; cancelar = `p_status => 'cancelada'`
+  `rpc_edit_reservation(...)` para dados e contato; cancelar = `rpc_cancel_reservation(id, actor)`
+  (`p_status` só vale para frete/encomenda: em passagem responde sucesso e não cancela; confira o status depois)
   (**nunca `DELETE`**). Troca de ponto não recalcula valor: se o preço mudar, edite e avise.
 
 ## 5. Relatório (curto, em português)
