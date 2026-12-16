@@ -105,9 +105,14 @@ export function compararProva(
     bairroNaTabela?: (b: string) => string | null;
     /** a reserva mudou depois de uma nova mensagem do cliente e ninguém conferiu o caso (issue #508) */
     mudouDepois?: boolean;
+    /** dia civil da marca: reserva criada na prova para viagem ANTERIOR a ele é de um pedido antigo da conversa */
+    diaDaMarca?: string;
+    /** o que o cliente escreveu (dois bairros citados juntos: vale qualquer um) */
+    textoDoCliente?: string;
   } = {},
 ): ResultadoDoCaso {
-  const criadas = acoes.filter((a): a is Extract<AcaoDaProva, { tipo: "criar" }> => a.tipo === "criar" && !a.cancelada);
+  const criadas = acoes.filter((a): a is Extract<AcaoDaProva, { tipo: "criar" }> => a.tipo === "criar" && !a.cancelada)
+    .filter((c) => !opcoes.diaDaMarca || c.trip_date >= opcoes.diaDaMarca || esperadas.some((e) => e.trip_date === c.trip_date));
   const planejadas: ViagemPlanejada[] = criadas.map((c) => ({
     trip_date: c.trip_date,
     direction: c.direction,
@@ -127,13 +132,15 @@ export function compararProva(
     pendenteOk: opcoes.pendenteOk,
     bairroNaTabela: opcoes.bairroNaTabela,
     mudouDepois: opcoes.mudouDepois,
+    textoDoCliente: opcoes.textoDoCliente,
   });
 
   const diferencas = [...base.diferencas];
   let errado = base.resultado === "errado";
   for (const c of criadas) {
     const e = esperadas.find((x) => x.trip_date === c.trip_date && x.direction === c.direction);
-    if (!e || e.unit_price == null || c.unit_price == null) continue;
+    // preço 0 no gabarito é "não preenchido", não um valor
+    if (!e || !Number(e.unit_price) || c.unit_price == null) continue;
     if (Math.abs(Number(e.unit_price) - Number(c.unit_price)) >= 0.01) {
       // o preço segue o ponto e o bairro: num caso que mudou depois da marca, também fica para conferir
       if (opcoes.mudouDepois) {
@@ -176,7 +183,9 @@ export function pedeConfirmacao(texto: string | null | undefined): boolean {
   if (perguntas.some((q) => deDado.test(q))) return false;
   const confirma =
     /\b(posso|podemos)\s+(confirmar|reservar|agendar|fechar|marcar|lan[cç]ar|garantir)|\bquer que eu\s+(reserve|confirme|marque|agende|feche|garanta)|\bconfirm(a|o|ar|amos)\b|\bpode ser\b|\bfechado\b|\btudo certo\b|\bcerto\s*\?/i;
-  return perguntas.some((q) => confirma.test(q));
+  // pergunta de escolha ("fica em São Luís ou em Pirapemas?") não se responde com "sim"; "confirmar ou quer mudar?" sim
+  const escolha = /\bou\b(?!\s+(n[aã]o\b|((quer|prefere|gostaria de|precisa)\s+)?(mudar|alterar|corrigir|ajustar|trocar)\b))/i;
+  return perguntas.some((q) => confirma.test(q) && !escolha.test(q));
 }
 
 /** A resposta faz alguma pergunta ao cliente ("?" em qualquer parte: a pergunta nem sempre vem no fim). */

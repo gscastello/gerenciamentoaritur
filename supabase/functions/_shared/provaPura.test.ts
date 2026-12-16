@@ -155,3 +155,30 @@ Deno.test("#508: prova do atendente num caso que mudou depois da marca fica para
   // sem a marca: errado, como sempre
   assertEquals(compararProva([e], acoes).resultado, "errado");
 });
+
+const ida = (trip_date: string, extra: Record<string, unknown> = {}) => ({ trip_date, direction: "ida", route_point_code: "busca", quantity: 1, ...extra });
+const criarIda = (trip_date: string, bairro: string, preco: number | null = 80): AcaoDaProva => ({
+  tipo: "criar", id: `p-${trip_date}`, ...ida(trip_date), pickup_neighborhood: bairro, pickup_detail: null, dropoff_location: null,
+  unit_price: preco, status: "confirmada", turno: 0,
+});
+
+Deno.test("#759 prova: 'sim' não responde pergunta de escolha", () => {
+  assertEquals(pedeConfirmacao("Só para confirmar: a rua fica em São Luís ou em Pirapemas?"), false);
+  assert(pedeConfirmacao("Fica assim: Ida amanhã. Posso confirmar?"));
+  assert(pedeConfirmacao("Posso confirmar ou quer mudar algo?"));
+  assert(pedeConfirmacao("Confirma ou não?"));
+});
+
+Deno.test("#759 prova: reserva de antes do dia da marca não é erro; sem o filtro, é", () => {
+  const acoes = [criarIda("2026-11-09", "Turu"), criarIda("2026-11-16", "Turu")];
+  const esperadas = [ida("2026-11-16", { pickup_neighborhood: "Turu" })];
+  assertEquals(compararProva(esperadas, acoes, { diaDaMarca: "2026-11-14" }).resultado, "certo");
+  assertEquals(compararProva(esperadas, acoes).resultado, "errado");
+});
+
+Deno.test("#759 prova: preço 0 no gabarito não é comparado; dois bairros citados juntos valem", () => {
+  const esperadas = [ida("2026-11-16", { pickup_neighborhood: "Santa Efigênia", unit_price: 0 })];
+  const acoes = [criarIda("2026-11-16", "Cidade Operária")];
+  assertEquals(compararProva(esperadas, acoes, { textoDoCliente: "aqui é cidade operária/ Santa Efigênia" }).resultado, "certo");
+  assertEquals(compararProva(esperadas, acoes, { textoDoCliente: "moro na Cidade Operária, perto da Santa Efigênia" }).resultado, "errado");
+});
