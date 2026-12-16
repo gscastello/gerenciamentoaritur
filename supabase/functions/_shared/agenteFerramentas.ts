@@ -90,7 +90,7 @@ type Ferramenta = {
 };
 
 const DATA = { type: "string", description: "Data no formato AAAA-MM-DD (use o calendário do prompt)." };
-const DIRECAO = { type: "string", enum: ["ida", "volta"], description: "ida = São Luís → Pirapemas/Cantanhede; volta = o sentido contrário." };
+const DIRECAO = { type: "string", enum: ["ida", "volta"], description: "ida = São Luís → Pirapemas/Cantanhede; volta = o sentido contrário. Quem desce em São Luís está na volta, mesmo sem ter dito de que cidade sai." };
 
 export const FERRAMENTAS: Ferramenta[] = [
   {
