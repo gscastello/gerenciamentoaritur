@@ -19,6 +19,8 @@ begin
 end $$;
 
 grant resumo_ro to postgres; -- precisa para passar a função ao dono resumo_ro
+-- as políticas de segurança por linha chamam funções que ele não executa; sem escrita, então ignorar RLS é só leitura
+alter role resumo_ro bypassrls;
 grant usage on schema public to resumo_ro;
 grant select on
   public.v_trip_occupancy, public.reservations, public.trips, public.customers, public.route_points,
