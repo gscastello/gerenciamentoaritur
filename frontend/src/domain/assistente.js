@@ -93,6 +93,19 @@ export function pendenciaProntaParaFechar(mensagens) {
   return resolveu && !fechada && !proposto ? doPedido.pendencia : null;
 }
 
+/**
+ * Reserva nova que o banco recusou por lotação: o cartão oferece lançar como extra
+ * (fora da lotação, database/61), que não ocupa vaga e mantém o passageiro na parada (issue #547).
+ */
+export function podeLancarComoExtra(acao) {
+  return (
+    (acao?.tipo === "criar" || acao?.tipo === "lancar_rascunho") &&
+    acao.estado === "erro" &&
+    acao.fora_lotacao !== true &&
+    /CAPACIDADE_EXCEDIDA|lotad/i.test(String(acao.resultado ?? ""))
+  );
+}
+
 /** Texto da resposta sem marcação, telefone ou id, do tamanho que dá para ouvir. */
 export function textoParaFalar(texto, acoes = []) {
   const limpo = String(texto ?? "")
