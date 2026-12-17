@@ -2,7 +2,7 @@ import { assertEquals } from "jsr:@std/assert";
 import { conferirSentido } from "./sentidoConferidoPura.ts";
 
 Deno.test("#629 rua com o mesmo nome nas duas cidades, sem cidade dita: pergunta, nunca Ida", () => {
-  const lados = { embarque: "ambiguo", desembarque: "sao_luis" } as const;
+  const lados = { embarque: "ambiguo", desembarque: "desconhecido" } as const;
   assertEquals(conferirSentido({ sentido: "ida" }, lados).veredito, "perguntar");
   assertEquals(conferirSentido({ sentido: "volta" }, lados).veredito, "perguntar");
 });
@@ -36,4 +36,21 @@ Deno.test("#629 de Cantanhede para Pirapemas é Ida pela ordem das paradas", () 
 Deno.test("#629 dois lugares no interior sem paradas, ou nada conhecido: pergunta", () => {
   assertEquals(conferirSentido({ sentido: "ida" }, { embarque: "interior", desembarque: "interior" }).veredito, "perguntar");
   assertEquals(conferirSentido({ sentido: "ida" }, { embarque: "desconhecido", desembarque: "desconhecido" }).veredito, "perguntar");
+});
+
+Deno.test("#761 quem desce em São Luís está na Volta, mesmo com a rua repetida ou sem dizer onde sobe", () => {
+  for (const embarque of ["ambiguo", "desconhecido"] as const) {
+    const lados = { embarque, desembarque: "sao_luis" } as const;
+    assertEquals(conferirSentido({ sentido: "volta" }, lados).veredito, "certo");
+    assertEquals(conferirSentido({ sentido: "ida" }, lados).veredito, "errado");
+  }
+});
+
+Deno.test("#761 cidade do caminho sem a outra ponta não prova o sentido", () => {
+  const sobe = { embarque: "interior", desembarque: "desconhecido", embarqueParada: "bacabeira" } as const;
+  const desce = { embarque: "desconhecido", desembarque: "interior", desembarqueParada: "santa rita" } as const;
+  for (const sentido of ["ida", "volta"] as const) {
+    assertEquals(conferirSentido({ sentido }, sobe).veredito, "perguntar");
+    assertEquals(conferirSentido({ sentido }, desce).veredito, "perguntar");
+  }
 });

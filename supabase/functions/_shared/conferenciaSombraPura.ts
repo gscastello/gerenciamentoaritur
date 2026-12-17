@@ -38,6 +38,8 @@ const PONTOS_DO_INTERIOR = new Set(["pirapemas", "cantanhede"]);
 function ladoDoTexto(texto: string, ctx: ContextoDosLados): LadoDoLugar {
   if (!texto.trim()) return "desconhecido";
   const l = ladoEscrito(texto, { bairros: ctx.bairros, locaisDeOutros: ctx.locaisDeOutros });
+  // bairro de São Luís que também é rua/lugar do interior (Vila Palmeira, Santa Bárbara) não prova o lado
+  if (l === "sao_luis" && ctx.lugarNaBase(texto) && !ladoEscrito(texto, { locaisDeOutros: ctx.locaisDeOutros })) return "ambiguo";
   if (l) return l;
   return ctx.lugarNaBase(texto) ? "ambiguo" : "desconhecido";
 }

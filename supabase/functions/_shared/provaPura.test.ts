@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "jsr:@std/assert";
-import { idaComDesembarqueEmSaoLuis, type MensagemDaConversa } from "./agentePuro.ts";
+import { type MensagemDaConversa } from "./agentePuro.ts";
 import { MUDOU_DEPOIS } from "./avaliacaoPura.ts";
 import {
   type AcaoDaProva,
@@ -183,11 +183,4 @@ Deno.test("#759 prova: preço 0 no gabarito não é comparado; dois bairros cita
   const acoes = [criarIda("2026-11-16", "Cidade Operária")];
   assertEquals(compararProva(esperadas, acoes, { textoDoCliente: "aqui é cidade operária/ Santa Efigênia" }).resultado, "certo");
   assertEquals(compararProva(esperadas, acoes, { textoDoCliente: "moro na Cidade Operária, perto da Santa Efigênia" }).resultado, "errado");
-});
-
-Deno.test("#759 sentido: Ida com desembarque em São Luís é recusada", () => {
-  assert(idaComDesembarqueEmSaoLuis("ida", "são Luís"));
-  assertEquals(idaComDesembarqueEmSaoLuis("volta", "São Luís"), false);
-  assertEquals(idaComDesembarqueEmSaoLuis("ida", "Pirapemas"), false);
-  assertEquals(idaComDesembarqueEmSaoLuis("ida", undefined), false);
 });

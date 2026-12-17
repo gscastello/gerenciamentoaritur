@@ -74,3 +74,8 @@ Deno.test("#638: a conferência nunca altera os pedidos e nunca lança", () => {
   // entrada torta não derruba
   assertEquals(conferenciasEmSombra({ ...base, pedidos: undefined as never }), []);
 });
+
+Deno.test("#761 bairro de São Luís que também é rua do interior não prova o lado", () => {
+  const ctx = { bairros: [{ neighborhood: "Vila Palmeira" }], locaisDeOutros: [], lugarNaBase: () => true };
+  assertEquals(montarLados({ endereco: "Vila Palmeira" }, ctx).embarque, "ambiguo");
+});
