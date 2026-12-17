@@ -126,7 +126,8 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   endereço com rua, vírgula ou cidade do interior não entra (`database/177`).
 - **Destino dito define o sentido** (caso 700b1b80): quem desce em São Luís está na Volta, mesmo sem a cidade no embarque. O
   código confere o Ida/Volta da IA com os lugares (`sentidoConferidoPura`, em consultar_viagem e criar/alterar) e só recusa
-  quando eles contradizem; lugar que não prova o sentido não vira pergunta.
+  quando eles contradizem. Sem prova, criar (e alterar que troca Ida por Volta) não grava: o bot pergunta de onde sai e
+  para onde vai (dono, 16/12); na consulta de vaga responde e só lembra de perguntar.
 - **Disse que fez, tem de ter feito** (issue #524): "cancelei", "reservei", "ficou desmarcada" e "consegui sua vaga" só passam
   com a ferramenta de reserva no mesmo turno; "avisei a equipe", só com `avisar_equipe`/`chamar_atendente`.
 - **Valor é só informação ao cliente** (dono, 24/11 — issue #528): a tabela (bairros e trechos) é a base. Lugar fora dela: o

@@ -54,3 +54,9 @@ Deno.test("#761 cidade do caminho sem a outra ponta não prova o sentido", () =>
     assertEquals(conferirSentido({ sentido }, desce).veredito, "perguntar");
   }
 });
+
+Deno.test("#761 quem desce em Pirapemas está na Ida, mesmo sem dizer onde sobe", () => {
+  const lados = { embarque: "ambiguo", desembarque: "interior", desembarqueParada: "pirapemas" } as const;
+  assertEquals(conferirSentido({ sentido: "ida" }, lados).veredito, "certo");
+  assertEquals(conferirSentido({ sentido: "volta" }, lados).veredito, "errado");
+});

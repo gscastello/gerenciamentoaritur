@@ -29,6 +29,8 @@ export type SentidoConferido =
 /** O sentido que o lugar impõe; null = não dá para provar. */
 function sentidoPeloLugar(l: LadosDoItem): { sentido: Sentido } | { motivo: string } {
   const { embarque: e, desembarque: d } = l;
+  // Pirapemas é a ponta da rota: quem desce lá e não sobe lá só pode estar na Ida
+  if (l.desembarqueParada === "pirapemas" && l.embarqueParada !== "pirapemas" && e !== "interior") return { sentido: "ida" };
   // quem desce em São Luís não sobe lá: a rua repetida é do interior
   if (!l.cidadeDita && d !== "sao_luis" && (e === "ambiguo" || (e === "desconhecido" && d === "ambiguo"))) {
     return { motivo: "lugar existe nas duas cidades e a cidade não foi dita" };
