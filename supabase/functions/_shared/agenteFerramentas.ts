@@ -38,7 +38,6 @@ import {
   perguntaSemResposta,
   diaPorExtenso,
   pontosDoDia,
-  idaComDesembarqueEmSaoLuis,
 } from "./agentePuro.ts";
 import { detalhesDaAlteracao, lugaresAMais, montarAlteracao, mudaOValor, type ReservaAtual } from "./alteracaoPura.ts";
 import { resolverBairro } from "./bairroResolver.ts";
@@ -47,6 +46,8 @@ import { ehPostoCarone, type LugarNasCidades, lugarDeOutraCidade, PONTO_POSTO_CA
 import { variantesTelefone } from "./telefone.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 import { cabeEmPe, lugaresContraOSentido, trechoCurto } from "./ladoDaRota.ts";
+import { montarLados, type PedidoLidoEmSombra } from "./conferenciaSombraPura.ts";
+import { conferirSentido } from "./sentidoConferidoPura.ts";
 import { whatsappService, WhatsappServiceError } from "./whatsappService.ts";
 import { type AcaoDaProva, criadoAntes } from "./provaPura.ts";
 
@@ -100,8 +101,13 @@ export const FERRAMENTAS: Ferramenta[] = [
       "Consulta no app a viagem de uma data e direção: capacidade, passageiros e VAGAS DISPONÍVEIS agora. Use sempre que o cliente perguntar de vaga ou lotação e antes de oferecer reserva. Para saber se a van já saiu ou onde está, use andamento_da_viagem.",
     input_schema: {
       type: "object",
-      properties: { data: DATA, direcao: DIRECAO, desce_em: { type: "string", description: "onde o cliente disse que desce ou para onde vai; vazio se não disse" } },
-      required: ["data", "direcao", "desce_em"],
+      properties: {
+        data: DATA,
+        direcao: DIRECAO,
+        sobe_em: { type: "string", description: "onde o cliente disse que sobe (rua, bairro, ponto ou cidade); vazio se não disse" },
+        desce_em: { type: "string", description: "onde o cliente disse que desce ou para onde vai; vazio se não disse" },
+      },
+      required: ["data", "direcao", "sobe_em", "desce_em"],
     },
   },
   {
@@ -548,15 +554,35 @@ async function precoDaVoltaPeloDesembarque(
   return preco.ok && incerto ? { ...preco, incerto } : preco;
 }
 
+/**
+ * O sentido sai dos lugares que a IA entendeu, não da IA (issues #629/#759): devolve o sentido certo só quando eles
+ * CONTRADIZEM o pedido. "Não dá para provar" não vira pergunta: medido em 2.237 reservas, era pergunta à toa.
+ */
+async function sentidoPelosLugares(p: PedidoLidoEmSombra): Promise<"ida" | "volta" | null> {
+  const [{ data: bairros }, { data: locais }] = await Promise.all([
+    supabaseAdmin.from("neighborhood_pricing").select("neighborhood"),
+    supabaseAdmin.from("boarding_spot_prices").select("local"),
+  ]);
+  const naBase = (await lugaresNasCidades([p.endereco, p.bairro].filter(Boolean).join(" "))).length > 0;
+  const r = conferirSentido(
+    { sentido: p.direcao as "ida" | "volta" },
+    montarLados(p, {
+      bairros: (bairros ?? []) as { neighborhood: string }[],
+      locaisDeOutros: ((locais ?? []) as { local: string }[]).map((l) => l.local),
+      lugarNaBase: () => naBase,
+    }),
+  );
+  return r.veredito === "errado" ? r.sentidoCerto : null;
+}
+
 async function consultarViagem(args: Linha, ctx: ContextoDoAgente) {
   const data = String(args.data ?? "");
   const direcao = String(args.direcao ?? "");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || (direcao !== "ida" && direcao !== "volta")) {
     return { ok: false, erro: "informe data (AAAA-MM-DD) e direcao (ida ou volta)" };
   }
-  if (idaComDesembarqueEmSaoLuis(direcao, args.desce_em)) {
-    return { ok: false, erro: "quem desce em São Luís está na VOLTA: consulte a volta. O endereço que ele deu é onde sobe, no interior; não pergunte o sentido." };
-  }
+  const certo = await sentidoPelosLugares({ direcao, endereco: String(args.sobe_em ?? ""), desembarque: String(args.desce_em ?? "") });
+  if (certo) return { ok: false, erro: `pelos lugares que ele deu é ${certo.toUpperCase()}: consulte a ${certo}; não pergunte o sentido.` };
   const disp = await disponibilidade(data, direcao, ctx.prova);
   const { data: viagem } = await supabaseAdmin
     .from("trips")
@@ -782,11 +808,12 @@ async function conferirLugares(
         locaisDeOutros: ((locaisBr ?? []) as { local: string }[]).map((l) => l.local),
       },
     );
-    if (contra) {
+    const certo = contra ? null : await sentidoPelosLugares({ ...lugar, ponto: String(ponto.code) });
+    if (contra || certo) {
       return {
         ok: false,
         codigo: "SENTIDO_NAO_COMBINA",
-        erro: `${contra}. Embarque em São Luís é Ida; embarque em Pirapemas/Cantanhede é Volta. Confira com o cliente de onde ele sai e para onde vai e chame de novo com o sentido certo (ou com sentido_confirmado=true, se ele confirmar).`,
+        erro: `${contra ?? `pelos lugares é ${certo?.toUpperCase()}`}. Embarque em São Luís é Ida; embarque em Pirapemas/Cantanhede é Volta. Confira com o cliente de onde ele sai e para onde vai e chame de novo com o sentido certo (ou com sentido_confirmado=true, se ele confirmar).`,
       };
     }
   }
