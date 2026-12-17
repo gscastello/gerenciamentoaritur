@@ -14,6 +14,7 @@ const CASA = Deno.env.get("USERPROFILE") ?? Deno.env.get("HOME")!;
 const PASTA = args.espelho ?? join(CASA, ".simulador", "espelho");
 const MEMO = join(CASA, ".simulador", "modelo");
 await Deno.mkdir(MEMO, { recursive: true });
+const pendentes = new Set<string>();
 const ECO = Deno.env.get("SIM_MODELO") === "eco";
 
 Deno.env.set("SUPABASE_URL", URL_FALSA);
@@ -32,18 +33,34 @@ async function modelo(corpo: Linha): Promise<Linha> {
   try {
     return JSON.parse(await Deno.readTextFile(arquivo));
   } catch { /* ainda não respondido */ }
-  const texto = "Você é o modelo de um atendente. Abaixo estão as instruções, as ferramentas e as mensagens. Dê o PRÓXIMO turno do assistente. " +
-    'Responda SÓ com JSON: {"content":[{"type":"text","text":"..."}]} ou {"content":[{"type":"tool_use","name":"...","input":{}}]}.\n' + pedido;
-  const win = Deno.build.os === "windows";
-  const cli = ["claude", "-p", "--model", rapido, "--tools", "", "--strict-mcp-config"];
-  const p = new Deno.Command(win ? "cmd" : cli[0], { args: win ? ["/c", ...cli] : cli.slice(1), stdin: "piped", stdout: "piped", stderr: "piped" }).spawn();
-  const w = p.stdin.getWriter();
-  await w.write(new TextEncoder().encode(texto));
-  await w.close();
-  const r = await p.output();
-  const saida = new TextDecoder().decode(r.stdout);
-  if (!r.success) throw new Error(`claude -p falhou: ${(new TextDecoder().decode(r.stderr) || saida).slice(0, 200)}`);
-  const json = JSON.parse(saida.slice(saida.indexOf("{"), saida.lastIndexOf("}") + 1));
+  let json: Linha;
+  if (Deno.env.get("SIM_MODELO") === "arquivo") {
+    // sem login no CLI: um agente auxiliar responde. As instruções (grandes e repetidas) vão em arquivo à parte.
+    const resposta = join(MEMO, `${chave}.resposta.json`);
+    try {
+      json = JSON.parse(await Deno.readTextFile(resposta));
+    } catch {
+      const fixo = JSON.stringify({ instrucoes: corpo.system, ferramentas: corpo.tools }, (k, v) => (k === "cache_control" ? undefined : v), 1);
+      const idFixo = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(fixo)))].map((x) => x.toString(16).padStart(2, "0")).join("").slice(0, 12);
+      await Deno.writeTextFile(join(MEMO, `instrucoes-${idFixo}.txt`), fixo);
+      await Deno.writeTextFile(join(MEMO, `${chave}.pedido.txt`), `instrucoes-${idFixo}.txt\n` + JSON.stringify(corpo.messages, (k, v) => (k === "cache_control" ? undefined : v), 1));
+      pendentes.add(chave);
+      throw new Error("PENDENTE");
+    }
+  } else {
+    const texto = "Você é o modelo de um atendente. Abaixo estão as instruções, as ferramentas e as mensagens. Dê o PRÓXIMO turno do assistente. " +
+      'Responda SÓ com JSON: {"content":[{"type":"text","text":"..."}]} ou {"content":[{"type":"tool_use","name":"...","input":{}}]}.\n' + pedido;
+    const win = Deno.build.os === "windows";
+    const cli = ["claude", "-p", "--model", rapido, "--tools", "", "--strict-mcp-config"];
+    const p = new Deno.Command(win ? "cmd" : cli[0], { args: win ? ["/c", ...cli] : cli.slice(1), stdin: "piped", stdout: "piped", stderr: "piped" }).spawn();
+    const w = p.stdin.getWriter();
+    await w.write(new TextEncoder().encode(texto));
+    await w.close();
+    const r = await p.output();
+    const saida = new TextDecoder().decode(r.stdout);
+    if (!r.success) throw new Error(`claude -p falhou: ${(new TextDecoder().decode(r.stderr) || saida).slice(0, 200)}`);
+    json = JSON.parse(saida.slice(saida.indexOf("{"), saida.lastIndexOf("}") + 1));
+  }
   const content = (json.content as Linha[]).map((b, i) => (b.type === "tool_use" ? { ...b, id: `toolu_sim_${chave.slice(0, 8)}_${i}` } : b));
   const resposta = { content, model: rapido, usage: {}, stop_reason: content.some((b) => b.type === "tool_use") ? "tool_use" : "end_turn" };
   await Deno.writeTextFile(arquivo, JSON.stringify(resposta));
@@ -107,6 +124,10 @@ for (const c of casos) {
     linha = `${String(c.id).slice(0, 8)} falha ${(e as Error).message.slice(0, 200)}`;
   }
   console.log = log;
+  if (pendentes.size) {
+    log("PENDENTE", join(MEMO, `${[...pendentes][0]}.pedido.txt`));
+    Deno.exit(2);
+  }
   log(linha);
 }
 log("placar:", JSON.stringify(placar), "| leituras que o espelho não tinha:", faltas.size);
