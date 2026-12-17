@@ -29,7 +29,10 @@ export type SentidoConferido =
 /** O sentido que o lugar impõe; null = não dá para provar. */
 function sentidoPeloLugar(l: LadosDoItem): { sentido: Sentido } | { motivo: string } {
   const { embarque: e, desembarque: d } = l;
-  if (!l.cidadeDita && (e === "ambiguo" || (e === "desconhecido" && d === "ambiguo"))) {
+  // Pirapemas é a ponta da rota: quem desce lá e não sobe lá só pode estar na Ida
+  if (l.desembarqueParada === "pirapemas" && l.embarqueParada !== "pirapemas" && e !== "interior") return { sentido: "ida" };
+  // quem desce em São Luís não sobe lá: a rua repetida é do interior
+  if (!l.cidadeDita && d !== "sao_luis" && (e === "ambiguo" || (e === "desconhecido" && d === "ambiguo"))) {
     return { motivo: "lugar existe nas duas cidades e a cidade não foi dita" };
   }
   if (e === "interior" && d === "interior") {
@@ -37,10 +40,15 @@ function sentidoPeloLugar(l: LadosDoItem): { sentido: Sentido } | { motivo: stri
     return s ? { sentido: s } : { motivo: "embarque e desembarque no interior sem ordem de paradas" };
   }
   if (e === "sao_luis" && d !== "sao_luis") return { sentido: "ida" };
+  // quem sobe numa cidade do caminho sem dizer onde desce pode ir para os dois lados (Ida de Bacabeira existe)
+  const noMeio = !!l.embarqueParada && l.embarqueParada !== "pirapemas" && l.embarqueParada !== "cantanhede";
+  if (e === "interior" && d !== "sao_luis" && noMeio) return { motivo: "os lugares não provam o sentido" };
   if (e === "interior" && d !== "interior") return { sentido: "volta" };
   if (e === "desconhecido" || e === "ambiguo") {
     if (d === "sao_luis") return { sentido: "volta" };
-    if (d === "interior") return { sentido: "ida" };
+    // descer numa cidade do caminho sem saber onde sobe: a Volta também passa por lá
+    const desceNoMeio = !!l.desembarqueParada && l.desembarqueParada !== "pirapemas" && l.desembarqueParada !== "cantanhede";
+    if (d === "interior" && !desceNoMeio) return { sentido: "ida" };
   }
   return { motivo: "os lugares não provam o sentido" };
 }

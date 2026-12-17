@@ -74,3 +74,17 @@ Deno.test("#638: a conferência nunca altera os pedidos e nunca lança", () => {
   // entrada torta não derruba
   assertEquals(conferenciasEmSombra({ ...base, pedidos: undefined as never }), []);
 });
+
+Deno.test("#761 bairro de São Luís que também é rua do interior não prova o lado", () => {
+  const ctx = { bairros: [{ neighborhood: "Vila Palmeira" }], locaisDeOutros: [], lugarNaBase: () => true };
+  assertEquals(montarLados({ endereco: "Vila Palmeira" }, ctx).embarque, "ambiguo");
+});
+
+Deno.test("#761 Buscar em Casa, Posto Carone e BR são São Luís; cidade escrita no endereço vence", () => {
+  const ctx = { bairros: [], locaisDeOutros: [], lugarNaBase: () => true };
+  assertEquals(montarLados({ ponto: "busca", endereco: "Rua Nova" }, ctx).embarque, "sao_luis");
+  assertEquals(montarLados({ ponto: "outro", endereco: "Posto Carone" }, ctx).embarque, "sao_luis");
+  assertEquals(montarLados({ ponto: "outro", endereco: "BR, em frente à loja" }, ctx).embarque, "sao_luis");
+  assertEquals(montarLados({ ponto: "outro", endereco: "Turu" }, { ...ctx, bairros: [{ neighborhood: "Turu" }], lugarNaBase: () => false }).embarque, "sao_luis");
+  assertEquals(montarLados({ ponto: "busca", endereco: "Rua A, Pirapemas" }, ctx).embarque !== "sao_luis", true);
+});

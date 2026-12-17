@@ -38,6 +38,8 @@ const PONTOS_DO_INTERIOR = new Set(["pirapemas", "cantanhede"]);
 function ladoDoTexto(texto: string, ctx: ContextoDosLados): LadoDoLugar {
   if (!texto.trim()) return "desconhecido";
   const l = ladoEscrito(texto, { bairros: ctx.bairros, locaisDeOutros: ctx.locaisDeOutros });
+  // bairro de São Luís que também é rua/lugar do interior (Vila Palmeira, Santa Bárbara) não prova o lado
+  if (l === "sao_luis" && ctx.lugarNaBase(texto) && !ladoEscrito(texto, { locaisDeOutros: ctx.locaisDeOutros })) return "ambiguo";
   if (l) return l;
   return ctx.lugarNaBase(texto) ? "ambiguo" : "desconhecido";
 }
@@ -47,7 +49,12 @@ export function montarLados(p: PedidoLidoEmSombra, ctx: ContextoDosLados): Lados
   const ponto = normalizarTexto(p.ponto ?? "").replace(/\s/g, "");
   const textoEmbarque = [p.endereco, p.bairro].filter(Boolean).join(" ");
   let embarque: LadoDoLugar = ladoDoTexto(textoEmbarque, ctx);
-  if (PONTOS_DE_SAO_LUIS.has(ponto)) embarque = "sao_luis";
+  // Posto Carone e o trecho da BR são embarque de São Luís
+  const naBr = / (br|carone) /.test(` ${normalizarTexto(textoEmbarque)} `) && !paradaDoInterior(textoEmbarque);
+  // bairro da tabela escrito sozinho ("Turu") é São Luís, mesmo curto
+  const soOBairro = embarque === "desconhecido" && ctx.bairros.some((b) => normalizarTexto(b.neighborhood) === normalizarTexto(textoEmbarque));
+  // Buscar em Casa só existe em São Luís, a não ser que o endereço escrito diga a cidade do interior
+  if (naBr || soOBairro || PONTOS_DE_SAO_LUIS.has(ponto) || (ponto === "busca" && !paradaDoInterior(textoEmbarque))) embarque = "sao_luis";
   else if (PONTOS_DO_INTERIOR.has(ponto)) embarque = "interior";
   const cidadeDita = !!(p.cidade_dita && String(p.cidade_dita).trim()) || !!paradaDoInterior(textoEmbarque);
   const embarqueParada = paradaDoInterior(textoEmbarque) ?? (PONTOS_DO_INTERIOR.has(ponto) ? (ponto as "pirapemas" | "cantanhede") : null);
