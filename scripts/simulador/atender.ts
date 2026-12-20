@@ -11,7 +11,7 @@
 import { parseArgs } from "jsr:@std/cli@1/parse-args";
 import { join } from "jsr:@std/path@1";
 import { faltas, URL_FALSA, usarBanco } from "./stubEspelho.ts";
-import type { Linha } from "./postgrest.ts";
+import { chaveRpc, type Linha } from "./postgrest.ts";
 import { pseudonimizar } from "./pseudonimo.ts";
 import { type Gabarito, responderPorRegra } from "./clienteSimulado.ts";
 
@@ -46,10 +46,18 @@ async function modelo(corpo: Linha): Promise<Linha> {
     try {
       json = JSON.parse(await Deno.readTextFile(resposta));
     } catch {
-      const fixo = JSON.stringify({ instrucoes: corpo.system, ferramentas: corpo.tools }, (k, v) => (k === "cache_control" ? undefined : v), 1);
+      // arquivo fixo (igual em toda conversa): só o bloco estável do system, em texto simples, e as ferramentas.
+      // O que muda por conversa/turno (cliente, calendário) vai no .pedido.txt.
+      const blocos = (Array.isArray(corpo.system) ? corpo.system : [{ text: String(corpo.system) }]) as { text: string }[];
+      const fixo = `${blocos[0].text}\n\n=== FERRAMENTAS (JSON) ===\n${JSON.stringify(corpo.tools, (k, v) => (k === "cache_control" ? undefined : v))}\n`;
       const idFixo = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(fixo)))].map((x) => x.toString(16).padStart(2, "0")).join("").slice(0, 12);
       await Deno.writeTextFile(join(MEMO, `instrucoes-${idFixo}.txt`), fixo);
-      await Deno.writeTextFile(join(MEMO, `${chave}.pedido.txt`), `instrucoes-${idFixo}.txt\n` + JSON.stringify(corpo.messages, (k, v) => (k === "cache_control" ? undefined : v), 1));
+      const porTurno = blocos.slice(1).map((b) => b.text).join("\n\n");
+      await Deno.writeTextFile(
+        join(MEMO, `${chave}.pedido.txt`),
+        `INSTRUCOES FIXAS: instrucoes-${idFixo}.txt (ler uma vez)\n\n=== DESTA CONVERSA/TURNO ===\n${porTurno}\n\n=== MENSAGENS (JSON) ===\n` +
+          JSON.stringify(corpo.messages, (k, v) => (k === "cache_control" ? undefined : v), 1),
+      );
       pendentes.add(`${chave}.pedido.txt`);
       throw new Error("PENDENTE");
     }
@@ -94,7 +102,16 @@ for await (const f of Deno.readDir(PASTA)) {
   else tabelas[f.name.slice(0, -5)] = dados;
 }
 pseudonimizar(tabelas);
-usarBanco({ tabelas, rpc });
+// shortcut: vaga sempre sobra (mede o atendimento, não a lotação), como simular.ts --atendente. Em prova nada é gravado:
+// criar/alterar/cancelar só anotam em `acoes`. O costume vem do espelho (a mesma conta, sem o corte "antes de").
+usarBanco({
+  tabelas: { v_trip_occupancy: [], trips: [], payments: [], ...tabelas },
+  rpc,
+  rpcFixa: {
+    fn_vagas_para_o_bot: () => ({ capacity: 15, available: 15 }),
+    fn_endereco_de_costume: (a) => rpc[chaveRpc("rpc_endereco_de_costume", { p_customer_id: a.p_customer_id })] ?? { success: true, ida: null, volta: null, sentido_sugerido: null },
+  },
+});
 
 let casos = (tabelas.bot_casos ?? []).filter((c) => c.ativo !== false && c.chatwoot_conversation_id && c.mensagem_id);
 if (args.so) casos = casos.filter((c) => args.so!.split(",").some((p) => String(c.id).startsWith(p)));
@@ -135,6 +152,12 @@ async function fechar(codigo = 0) {
   await Deno.mkdir(dir, { recursive: true });
   const arq = join(dir, `atender-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
   await Deno.writeTextFile(arq, JSON.stringify({ modelo: Deno.env.get("SIM_MODELO") ?? "cli", placar, casos: relatorio, faltas: [...faltas] }, null, 1));
+  log("\n== TODOS OS CASOS ==");
+  for (const r of relatorio) log(`${r.caso} ${r.resultado} ${JSON.stringify(r.diferencas ?? r.erro ?? "")}`);
+  if (pendentes.size) {
+    log("\nCASOS QUE FALTAM (aguardam resposta):", relatorio.filter((r) => r.resultado === "pendente").map((r) => r.caso).join(", "));
+    for (const p of pendentes) log("PENDENTE", join(MEMO, p));
+  }
   log("placar:", JSON.stringify(placar), "| leituras que o espelho não tinha:", faltas.size, "| relatório:", arq);
   if (codigo) Deno.exit(codigo);
 }
@@ -183,9 +206,5 @@ for (const c of casos) {
   }
   console.log = log;
   log(linha);
-  if (pendentes.size) {
-    log("PENDENTE", join(MEMO, [...pendentes][0]));
-    await fechar(2);
-  }
 }
-await fechar();
+await fechar(pendentes.size ? 2 : 0);
