@@ -117,3 +117,45 @@ Deno.test("postgrest: embutido com apelido lê do nome da tabela", () => {
   assertEquals(l.trip, { direction: "volta" });
   assertEquals(l.route_point, { code: "pirapemas" });
 });
+
+// ---- cliente simulado e atualização do espelho (dados inventados) ----
+import { responderPorRegra } from "./clienteSimulado.ts";
+import { extrairJson, mesclar, SPECS, sqlDaPagina, sqlDasRpcs } from "./atualizar-espelho.ts";
+
+const GAB = [{ type: "passagem", trip_date: "2026-03-12", direction: "volta", route_point_code: "pirapemas", quantity: 2, pickup_neighborhood: null }];
+const NOME = (c: string) => (c === "pirapemas" ? "Pirapemas" : c);
+
+Deno.test("cliente simulado: responde só o que foi perguntado, pelo gabarito", () => {
+  assertEquals(responderPorRegra("Quantas passagens você precisa?", GAB, NOME), "2 passagens");
+  assertEquals(responderPorRegra("Para qual dia? E de qual cidade você embarca?", GAB, NOME), "dia 12/03, Pirapemas");
+  assertEquals(responderPorRegra("É ida ou volta?", GAB, NOME), "Volta");
+});
+
+Deno.test("cliente simulado: dado que o gabarito não tem ou frase sem pergunta vira null (não inventa)", () => {
+  assertEquals(responderPorRegra("Qual o seu bairro?", GAB, NOME), null);
+  assertEquals(responderPorRegra("Anotei, 2 passagens na volta.", GAB, NOME), null);
+  assertEquals(responderPorRegra("Qual a cor do ônibus?", GAB, NOME), null);
+  // duas viagens com dias diferentes: ambíguo, quem decide é o passageiro-agente
+  assertEquals(responderPorRegra("Que dia?", [GAB[0], { ...GAB[0], trip_date: "2026-03-13" }], NOME), null);
+});
+
+Deno.test("espelho: SQL de página só lê, em páginas, com cursor", () => {
+  for (const s of SPECS) {
+    const sql = sqlDaPagina(s, "2026-03-01T00:00:00Z", 1000);
+    assert(/^select /.test(sql) && !/\b(insert|update|delete|drop|alter|truncate)\b/i.test(sql.replace(/'[^']*'/g, "")), s.tabela);
+    assert(sql.includes("offset 1000") && sql.includes("limit"), s.tabela);
+  }
+  assert(sqlDaPagina(SPECS.find((s) => s.tabela === "reservations")!, "2026-03-01T00:00:00Z", 0).includes("updated_at >= '2026-03-01T00:00:00Z'"));
+});
+
+Deno.test("espelho: mescla pela chave (a nova vence) e lê a saída do MCP", () => {
+  assertEquals(mesclar([{ id: "a", v: 1 }, { id: "b", v: 1 }], [{ id: "b", v: 2 }, { id: "c", v: 1 }], (l) => String(l.id)).map((l) => l.v), [1, 2, 1]);
+  const j = JSON.stringify({ x: [1], _pagina: { total: 1 } });
+  const bruto = JSON.stringify({ result: `aviso\n<untrusted-data-abc>\n${JSON.stringify([{ j, pad: "..." }])}\n</untrusted-data-abc>\nfim` });
+  assertEquals(extrairJson(bruto), { x: [1], _pagina: { total: 1 } });
+});
+
+Deno.test("espelho: SQL das RPCs que faltaram (lote, só select)", () => {
+  const [sql] = sqlDasRpcs([`rpc ${chaveRpc("fn_lugares_no_texto", { p_texto: "rua d'agua" })}`, `rpc ${chaveRpc("rpc_endereco_de_costume", { p_customer_id: "00000000-0000-0000-0000-000000000001" })}`]);
+  assert(sql.includes("rua d''agua") && sql.includes("fn_endereco_de_costume") && /^select /.test(sql));
+});

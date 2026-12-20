@@ -2,19 +2,25 @@
 // modelo é desviada para o Claude Code do plano (`claude -p`). Nada é gravado nem enviado. A nota é a mesma da prova
 // paga (provaPura.compararProva). O passageiro são as mensagens reais da conversa, com o "sim" automático da prova.
 //
-//   deno run --allow-env --allow-read --allow-write --allow-run scripts/simulador/atender.ts [--so id,id] [--max 5]
+//   deno run --allow-env --allow-read --allow-write --allow-run scripts/simulador/atender.ts [--so id,id] [--max 5] [--voltas 4]
 //   SIM_MODELO=eco  -> não chama modelo nenhum (testa só o encanamento)
+//   SIM_MODELO=arquivo -> o modelo (e o passageiro, quando a regra não cobre) é um agente que responde por arquivo
+// Quando o atendente faz uma pergunta nova e as mensagens reais acabaram, o passageiro simulado responde (turno
+// sintético, marcado no relatório): primeiro por regra a partir do gabarito do caso, depois (só no modo arquivo) por
+// um agente com o gabarito como contexto. A nota vem sempre do código (compararProva).
 import { parseArgs } from "jsr:@std/cli@1/parse-args";
 import { join } from "jsr:@std/path@1";
-import { type Linha, URL_FALSA, faltas, usarBanco } from "./stubEspelho.ts";
+import { faltas, URL_FALSA, usarBanco } from "./stubEspelho.ts";
+import type { Linha } from "./postgrest.ts";
 import { pseudonimizar } from "./pseudonimo.ts";
+import { type Gabarito, responderPorRegra } from "./clienteSimulado.ts";
 
-const args = parseArgs(Deno.args, { string: ["espelho", "so", "max"] });
+const args = parseArgs(Deno.args, { string: ["espelho", "so", "max", "voltas"] });
 const CASA = Deno.env.get("USERPROFILE") ?? Deno.env.get("HOME")!;
 const PASTA = args.espelho ?? join(CASA, ".simulador", "espelho");
 const MEMO = join(CASA, ".simulador", "modelo");
 await Deno.mkdir(MEMO, { recursive: true });
-const pendentes = new Set<string>();
+const pendentes = new Set<string>(); // arquivos .pedido.txt que esperam resposta do agente
 const ECO = Deno.env.get("SIM_MODELO") === "eco";
 
 Deno.env.set("SUPABASE_URL", URL_FALSA);
@@ -44,7 +50,7 @@ async function modelo(corpo: Linha): Promise<Linha> {
       const idFixo = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(fixo)))].map((x) => x.toString(16).padStart(2, "0")).join("").slice(0, 12);
       await Deno.writeTextFile(join(MEMO, `instrucoes-${idFixo}.txt`), fixo);
       await Deno.writeTextFile(join(MEMO, `${chave}.pedido.txt`), `instrucoes-${idFixo}.txt\n` + JSON.stringify(corpo.messages, (k, v) => (k === "cache_control" ? undefined : v), 1));
-      pendentes.add(chave);
+      pendentes.add(`${chave}.pedido.txt`);
       throw new Error("PENDENTE");
     }
   } else {
@@ -84,6 +90,7 @@ for await (const f of Deno.readDir(PASTA)) {
   if (!f.name.endsWith(".json")) continue;
   const dados = JSON.parse(await Deno.readTextFile(join(PASTA, f.name)));
   if (f.name === "_rpc.json") rpc = dados;
+  else if (f.name.startsWith("_")) continue; // _meta.json
   else tabelas[f.name.slice(0, -5)] = dados;
 }
 pseudonimizar(tabelas);
@@ -95,20 +102,66 @@ casos = casos.slice(0, Number(args.max ?? 5)); // poucos por padrão: cada turno
 const bairros = (tabelas.neighborhood_pricing ?? []) as { neighborhood: string }[];
 const preco = new Map((tabelas.reservations ?? []).map((r) => [r.id, r.unit_price]));
 
+const nomes = new Map((tabelas.route_points ?? []).map((p) => [String(p.code), String(p.name)]));
+const nomeDoPonto = (c: string) => nomes.get(c) ?? c;
+const MAX_VOLTAS = Number(args.voltas ?? 4);
+
+/** Passageiro-agente: só no modo arquivo e só quando a regra não cobre. O gabarito é o único contexto. */
+async function passageiroPorAgente(fala: string, gabarito: Gabarito[]): Promise<string | null> {
+  if (Deno.env.get("SIM_MODELO") !== "arquivo") return null;
+  const pedido = JSON.stringify({
+    instrucoes: "Você é o PASSAGEIRO de uma conversa de WhatsApp com o atendente de uma empresa de transporte. Responda à última fala do atendente em UMA mensagem curta, em português informal de cliente, " +
+      "usando SÓ o gabarito abaixo (a viagem que você quer). Responda só o que foi perguntado. Se o gabarito não tem a informação, responda que não sabe/não lembra, ou use texto null para não responder. Nunca invente dado. " +
+      'Grave {"texto": "..."} (ou {"texto": null}) em <chave>.resposta.json.',
+    gabarito: gabarito.map((g) => ({ ...g, ponto: g.route_point_code ? nomeDoPonto(g.route_point_code) : null })),
+    fala_do_atendente: fala,
+  }, null, 1);
+  const chave = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pedido)))].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
+  const arq = join(MEMO, `passageiro-${chave}`);
+  try {
+    return (JSON.parse(await Deno.readTextFile(`${arq}.resposta.json`)) as { texto: string | null }).texto;
+  } catch {
+    await Deno.writeTextFile(`${arq}.pedido.txt`, pedido);
+    pendentes.add(`passageiro-${chave}.pedido.txt`);
+    throw new Error("PENDENTE");
+  }
+}
+
 const log = console.log;
 const placar: Record<string, number> = {};
+const relatorio: Linha[] = [];
+async function fechar(codigo = 0) {
+  const dir = join(CASA, ".simulador", "relatorios");
+  await Deno.mkdir(dir, { recursive: true });
+  const arq = join(dir, `atender-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
+  await Deno.writeTextFile(arq, JSON.stringify({ modelo: Deno.env.get("SIM_MODELO") ?? "cli", placar, casos: relatorio, faltas: [...faltas] }, null, 1));
+  log("placar:", JSON.stringify(placar), "| leituras que o espelho não tinha:", faltas.size, "| relatório:", arq);
+  if (codigo) Deno.exit(codigo);
+}
 for (const c of casos) {
   console.log = () => {}; // o código do bot escreve eventos no console
   let linha: string;
+  const esperadoBruto = ((c.esperado ?? []) as Linha[]);
+  const origens: string[] = [];
   try {
+    const cliente = async (fala: string) => {
+      const regra = responderPorRegra(fala, esperadoBruto as Gabarito[], nomeDoPonto);
+      if (regra) return { texto: regra, origem: "regra" };
+      const agente = await passageiroPorAgente(fala, esperadoBruto as Gabarito[]);
+      return agente ? { texto: agente, origem: "agente" } : null;
+    };
     const r = await simularAtendimento({
       conversationId: c.conversation_id,
       chatwootConversationId: Number(c.chatwoot_conversation_id),
       mensagemId: Number(c.mensagem_id),
       telefone: String(c.telefone),
       marcaEm: String(c.marca_em),
+    }, async (fala, voltas) => {
+      const x = await cliente(fala);
+      if (x) origens.push(x.origem);
+      return voltas < MAX_VOLTAS ? x : null;
     });
-    const esperado = ((c.esperado ?? []) as Linha[]).map((e) => ({ ...e, unit_price: preco.get(e.reservation_id) ?? null }));
+    const esperado = esperadoBruto.map((e) => ({ ...e, unit_price: preco.get(e.reservation_id) ?? null }));
     const cmp = compararProva(esperado as never, r.acoes, {
       ultimaResposta: r.ultimaResposta,
       pendenteOk: c.pendente_ok === true,
@@ -118,16 +171,21 @@ for (const c of casos) {
       bairroNaTabela: (b: string) => bairroDaTabela(b, bairros)?.neighborhood ?? null,
     });
     placar[cmp.resultado] = (placar[cmp.resultado] ?? 0) + 1;
-    linha = `${String(c.id).slice(0, 8)} ${cmp.resultado} ${JSON.stringify(cmp.diferencas)}`;
+    const sint = r.turnos.filter((t) => t.sintetico);
+    const porOrigem = (o: string) => sint.filter((t) => t.origem === o).length;
+    linha = `${String(c.id).slice(0, 8)} ${cmp.resultado} turnos=${r.turnos.length} sinteticos=${sint.length}(sim:${sint.filter((t) => !t.origem).length} regra:${porOrigem("regra")} agente:${porOrigem("agente")}) ${JSON.stringify(cmp.diferencas)}`;
+    relatorio.push({ caso: String(c.id).slice(0, 8), resultado: cmp.resultado, diferencas: cmp.diferencas, turnos: r.turnos, acoes: r.acoes });
   } catch (e) {
-    placar.falha = (placar.falha ?? 0) + 1;
-    linha = `${String(c.id).slice(0, 8)} falha ${(e as Error).message.slice(0, 200)}`;
+    const pendente = (e as Error).message === "PENDENTE";
+    if (!pendente) placar.falha = (placar.falha ?? 0) + 1;
+    linha = `${String(c.id).slice(0, 8)} ${pendente ? "pendente" : "falha"} ${(e as Error).message.slice(0, 200)}`;
+    relatorio.push({ caso: String(c.id).slice(0, 8), resultado: pendente ? "pendente" : "falha", erro: (e as Error).message.slice(0, 200) });
   }
   console.log = log;
-  if (pendentes.size) {
-    log("PENDENTE", join(MEMO, `${[...pendentes][0]}.pedido.txt`));
-    Deno.exit(2);
-  }
   log(linha);
+  if (pendentes.size) {
+    log("PENDENTE", join(MEMO, [...pendentes][0]));
+    await fechar(2);
+  }
 }
-log("placar:", JSON.stringify(placar), "| leituras que o espelho não tinha:", faltas.size);
+await fechar();

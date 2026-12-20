@@ -15,16 +15,26 @@ por pseudônimos estáveis ao carregar (`pseudonimo.ts`). Testes e exemplos usam
 
 ## Como rodar
 
-1. **Espelho (somente leitura).** No terminal, com a URL e a chave do Supabase só no ambiente (nunca em arquivo, chat,
-   issue ou PR):
+1. **Espelho (somente leitura), atualizado pelo agente, sem chave e sem o dono rodar nada.** O agente executa, pelo MCP do
+   Supabase (`execute_sql`, projeto `szwnsacgpsvioswrelqo`, SÓ `select`), os SQLs que o script gera e importa a saída:
 
    ```bash
-   SIMULADOR_SUPABASE_URL=https://<projeto>.supabase.co SIMULADOR_SUPABASE_KEY=<chave> \
-     deno run --allow-env --allow-net --allow-read --allow-write scripts/simulador/exportar.ts
+   deno run -A scripts/simulador/atualizar-espelho.ts plano     # escreve ~/.simulador/sql/<tabela>-0.sql (só o que mudou)
+   # agente: execute_sql com o texto de cada .sql; a saída (grande de propósito: `pad`) o harness salva em arquivo
+   deno run -A scripts/simulador/atualizar-espelho.ts importar <arquivo-salvo-do-mcp>   # mescla e diz o PRÓXIMO .sql
    ```
 
-   Baixa tudo em páginas de 1.000 com ordem estável. Todo pedido é `GET` (o PostgREST roda numa transação só de
-   leitura), exceto as RPCs de `LIDA_SO`, conferidas no corpo.
+   Incremental por `created_at`/`updated_at`/`criado_em` (data guardada em `~/.simulador/espelho/_meta.json`, com `copiadoEm`),
+   em páginas de 150 a 1.000 linhas; `bot_casos` e as tabelas pequenas vêm inteiras. `--tudo=reservations,customers` baixa a
+   tabela toda (coluna nova ou lacuna); `--desde=ISO` fixa o corte da primeira vez. Só as conversas dos casos ativos entram
+   (`bot_observations`, `whatsapp_conversations`); as mensagens antigas dos casos novos vêm no passo `bot_observations_antigas`.
+   Depois de qualquer rodada, as RPCs que o simulador pediu e o espelho não tinha (`faltas` do relatório mais recente):
+
+   ```bash
+   deno run -A scripts/simulador/atualizar-espelho.ts rpcs      # escreve ~/.simulador/sql/rpc-N.sql; execute_sql + importar
+   ```
+
+   (`exportar.ts` continua como alternativa, com URL e chave no terminal, mas não é o caminho do dia a dia.)
 
 2. **Simular:**
 
@@ -35,15 +45,7 @@ por pseudônimos estáveis ao carregar (`pseudonimo.ts`). Testes e exemplos usam
    O relatório (JSON) vai para `~/.simulador/relatorios/`. O campo `faltas` lista as RPCs e leituras que o espelho não
    tinha.
 
-3. **Completar as RPCs** (as respostas dependem do texto: `fn_lugares_no_texto`, `fn_bairro_pelo_endereco`…):
-
-   ```bash
-   deno run --allow-env --allow-net --allow-read --allow-write scripts/simulador/exportar.ts --rpcs ~/.simulador/relatorios/<arquivo>.json
-   ```
-
-   e rodar o passo 2 de novo.
-
-4. **Atendente conversacional sem a marca** (`--atendente`, issue #648): a mesma leitura (guardada ou ideal) vai, pedido
+3. **Atendente conversacional sem a marca** (`--atendente`, issue #648): a mesma leitura (guardada ou ideal) vai, pedido
    a pedido, para a ferramenta `criar_reserva` do atendente em modo prova, com a conversa só até antes do "Agendado ☑️"
    (a marca não existe) e `cliente_confirmou=true` (pior caso: o cliente diz "sim" ao resumo sem ler). Recusa com
    código = o atendente pergunta ao cliente; reserva "pendente" ou encomenda = pendência da equipe. Vaga sempre sobra
@@ -68,3 +70,21 @@ como `lerComMemoria` monta) para `~/.simulador/leitor/<chave>.json`; subagentes 
 pedidos no formato de `FERRAMENTA_PEDIDOS` em `bot_leituras_memo.json` do espelho, pela mesma chave. O simulador já usa
 a leitura guardada pela chave quando ela existe. Leitura de subagente não é a leitura do modelo em produção: o
 resultado vale como projeção, não como prova.
+
+## O Arion atendendo, com passageiro simulado (`atender.ts`)
+
+Roda o atendente de verdade (`provaDoAtendente.simularAtendimento`) sobre o espelho, sem API paga: a chamada ao modelo é
+desviada (`SIM_MODELO=eco` só testa o encanamento; `SIM_MODELO=arquivo`: um agente responde `~/.simulador/modelo/<chave>.pedido.txt`
+com `<chave>.resposta.json`). Quando o Arion faz uma **pergunta nova** e as mensagens reais do caso acabaram, o passageiro
+simulado responde (no máximo `--voltas`, padrão 4): primeiro **por regra** a partir do gabarito do caso (`bot_casos.esperado`:
+dia, sentido, ponto, quantidade, bairro; só o que foi perguntado: `clienteSimulado.ts`), depois, só no modo arquivo, por um
+agente (`passageiro-<chave>.pedido.txt` / `.resposta.json`, gabarito como único contexto). Pergunta sem dado no gabarito nunca é
+inventada. Os turnos sintéticos vêm marcados no relatório (`sintetico`, `origem`: regra/agente; o "sim" da confirmação não tem origem).
+A nota é do código (`compararProva`), nunca de IA.
+
+```bash
+deno run -A scripts/simulador/atender.ts [--so id,id] [--max 5] [--voltas 4]
+```
+
+Uma linha por caso (`id resultado turnos= sinteticos=(sim/regra/agente) diferenças`) e o relatório JSON em
+`~/.simulador/relatorios/atender-*.json`. Sem resposta do agente ainda, imprime `PENDENTE <arquivo>` e sai com código 2.

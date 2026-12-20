@@ -45,6 +45,7 @@ for await (const f of Deno.readDir(PASTA)) {
   if (!f.name.endsWith(".json")) continue;
   const dados = JSON.parse(await Deno.readTextFile(join(PASTA, f.name)));
   if (f.name === "_rpc.json") rpc = dados;
+  else if (f.name.startsWith("_")) continue; // _meta.json (data da cópia)
   else tabelas[f.name.slice(0, -5)] = dados;
 }
 pseudonimizar(tabelas);

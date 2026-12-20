@@ -14,7 +14,7 @@ export const JANELA_DO_TURNO_MS = 3 * 60 * 1000;
 /** Conversa com mais turnos que isso é cortada (custo); os últimos turnos ficam, o pedido costuma estar neles. */
 export const MAX_TURNOS = 12;
 
-export type Turno = { mensagens: MensagemDaConversa[]; em: string; /** o "sim" da prova, não do cliente */ sintetico?: boolean };
+export type Turno = { mensagens: MensagemDaConversa[]; em: string; /** o "sim" da prova, não do cliente */ sintetico?: boolean; /** quem escreveu o turno sintético ("regra" | "agente"), só no simulador */ origem?: string };
 
 /**
  * Turnos do cliente até a marca: mensagens seguidas dele (sem resposta da equipe no meio e sem um

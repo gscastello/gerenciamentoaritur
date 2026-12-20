@@ -8,7 +8,7 @@
 
 import { converterMensagensDoChatwoot, converterObservacoes, diaCivil, type MensagemDaConversa } from "./agentePuro.ts";
 import type { AcaoDaProva } from "./provaPura.ts";
-import { historicoDoTurno, MAX_SIM_DA_PROVA, pedeConfirmacao, SIM_DA_PROVA, turnosDoCliente } from "./provaPura.ts";
+import { historicoDoTurno, MAX_SIM_DA_PROVA, pedeConfirmacao, SIM_DA_PROVA, terminaPerguntando, turnosDoCliente } from "./provaPura.ts";
 import { montarSistema, rodarAgente } from "./agente.ts";
 import type { ContextoDoAgente, ProvaDoAtendente } from "./agenteFerramentas.ts";
 import { runWithBotContext } from "./botContext.ts";
@@ -25,7 +25,14 @@ export type TurnoDaProva = {
   custo_usd: number;
   /** o "sim" que a prova deu no lugar do cliente (provaPura.pedeConfirmacao) */
   sintetico?: boolean;
+  /** quem escreveu o turno sintético (só quando o simulador passa `cliente`) */
+  origem?: string;
 };
+
+/** Cliente simulado do simulador local (scripts/simulador): responde à pergunta nova do atendente, sem IA paga. */
+export type ClienteSimulado = (resposta: string, voltas: number) => Promise<{ texto: string; origem: string } | null>;
+/** No máximo tantas respostas do cliente simulado por conversa. */
+export const MAX_VOLTAS_DO_CLIENTE = 4;
 
 async function mensagensAte(chatwootConversationId: number, ate: number): Promise<MensagemDaConversa[]> {
   let mensagens: MensagemDaConversa[];
@@ -51,7 +58,7 @@ export async function simularAtendimento(c: {
   mensagemId: number;
   telefone: string;
   marcaEm: string;
-}): Promise<{ acoes: AcaoDaProva[]; turnos: TurnoDaProva[]; ultimaResposta: string | null; custoUsd: number; tokens: Record<string, number> }> {
+}, cliente?: ClienteSimulado): Promise<{ acoes: AcaoDaProva[]; turnos: TurnoDaProva[]; ultimaResposta: string | null; custoUsd: number; tokens: Record<string, number> }> {
   const ate = Date.parse(c.marcaEm);
   const turnos = turnosDoCliente(await mensagensAte(c.chatwootConversationId, ate), ate);
   // o que valia antes da PRIMEIRA mensagem que a prova lê (o cliente pode ter sido cadastrado no meio)
@@ -66,6 +73,7 @@ export async function simularAtendimento(c: {
     { chatwootConversationId: c.chatwootConversationId, conversationId: c.conversationId ?? "", shadow: true, teste: true },
     async () => {
       let sims = 0;
+      let voltas = 0;
       for (let i = 0; i < turnos.length; i++) {
         // o atendente espera uns segundos para juntar as mensagens
         const agora = new Date(Date.parse(turnos[i].em) + 20_000);
@@ -100,6 +108,7 @@ export async function simularAtendimento(c: {
           silencio: ctx.silencio,
           custo_usd: r.custoUsd,
           ...(turnos[i].sintetico ? { sintetico: true } : {}),
+          ...(turnos[i].origem ? { origem: turnos[i].origem } : {}),
         });
         // sem resposta segura, no modo ia a conversa iria para a equipe
         if (!ctx.silencio && !r.resposta && !ctx.transferiu) {
@@ -114,6 +123,14 @@ export async function simularAtendimento(c: {
           sims++;
           const em = new Date(Date.parse(turnos[i].em) + 60_000).toISOString();
           turnos.push({ mensagens: [{ quem: "cliente", texto: SIM_DA_PROVA, em }], em, sintetico: true });
+        } else if (cliente && i === turnos.length - 1 && !criou && voltas < MAX_VOLTAS_DO_CLIENTE && resposta && terminaPerguntando(resposta)) {
+          // pergunta nova (dado que falta): o cliente simulado responde pelo gabarito, sem IA paga
+          const r = await cliente(resposta, voltas);
+          if (r) {
+            voltas++;
+            const em = new Date(Date.parse(turnos[i].em) + 60_000).toISOString();
+            turnos.push({ mensagens: [{ quem: "cliente", texto: r.texto, em }], em, sintetico: true, origem: r.origem });
+          }
         }
       }
     },

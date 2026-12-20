@@ -1,0 +1,67 @@
+// scripts/simulador/clienteSimulado.ts
+//
+// O PASSAGEIRO do simulador: quando o atendente faz uma pergunta nova e acabaram as mensagens reais do caso, responde
+// SEM IA paga e SEM inventar: só o que o gabarito do caso (bot_casos.esperado) sabe e só o que foi perguntado, em
+// linguagem curta de cliente. Se a pergunta toca algo que o gabarito não cobre (ou é ambígua, com várias viagens
+// diferentes), devolve null e o atendente do simulador cai no passageiro-agente (arquivo, ver atender.ts).
+// Puro: sem rede, sem Deno.env. A nota do caso continua vindo de provaPura.compararProva, nunca daqui.
+
+export type Gabarito = {
+  type?: string | null;
+  trip_date?: string | null;
+  direction?: string | null;
+  route_point_code?: string | null;
+  quantity?: number | null;
+  pickup_neighborhood?: string | null;
+};
+
+// shortcut: o assunto da pergunta sai de palavras da fala DO ATENDENTE (não do cliente); se errar, vira null/agente.
+const PERGUNTAS: { campo: "quantidade" | "dia" | "sentido" | "embarque" | "bairro"; re: RegExp }[] = [
+  { campo: "quantidade", re: /\b(quantas?|quantos?|quantidade)\b/i },
+  { campo: "dia", re: /\b(que dia|qual dia|qual (a )?data|para quando|pra quando|dia da viagem)\b/i },
+  { campo: "sentido", re: /\b(ida ou (a )?volta|qual (é )?o sentido|sentido da viagem)\b/i },
+  { campo: "embarque", re: /\b(de qual cidade|qual cidade|de onde|onde (você |voce |vc )?(embarca|sai|pega|entra)|ponto de embarque|onde embarcar)\b/i },
+  { campo: "bairro", re: /\b(bairro|buscar em casa|endere[cç]o)\b/i },
+];
+
+/** Só as frases com "?" da fala do atendente (o resto é resumo e cumprimento). */
+function perguntasDe(texto: string): string[] {
+  return texto.match(/[^?.!\n]*\?/g)?.map((q) => q.trim()) ?? [];
+}
+
+const unico = <T>(xs: T[]): T | null => (xs.length && xs.every((x) => x === xs[0]) ? xs[0] : null);
+
+/**
+ * Resposta do cliente por regra, ou null (sem regra / dado que o gabarito não tem).
+ * `nomeDoPonto`: código do ponto → nome falado ("pirapemas" → "Pirapemas").
+ */
+export function responderPorRegra(fala: string, esperado: Gabarito[], nomeDoPonto: (codigo: string) => string): string | null {
+  const viagens = esperado.filter((e) => (e.type ?? "passagem") === "passagem");
+  const qs = perguntasDe(fala);
+  if (!viagens.length || !qs.length) return null;
+  const campos = new Set(PERGUNTAS.filter((p) => qs.some((q) => p.re.test(q))).map((p) => p.campo));
+  if (!campos.size) return null;
+  const partes: string[] = [];
+  for (const campo of PERGUNTAS.map((p) => p.campo).filter((c) => campos.has(c))) {
+    let v: string | null = null;
+    if (campo === "quantidade") {
+      const n = unico(viagens.map((e) => e.quantity ?? null));
+      v = n ? `${n} ${n === 1 ? "passagem" : "passagens"}` : null;
+    } else if (campo === "dia") {
+      const d = unico(viagens.map((e) => e.trip_date ?? null));
+      v = d ? `dia ${d.slice(8, 10)}/${d.slice(5, 7)}` : null;
+    } else if (campo === "sentido") {
+      const d = unico(viagens.map((e) => e.direction ?? null));
+      v = d === "ida" ? "Ida" : d === "volta" ? "Volta" : null;
+    } else if (campo === "embarque") {
+      const c = unico(viagens.map((e) => e.route_point_code ?? null));
+      v = c ? nomeDoPonto(c) : null;
+    } else {
+      const b = unico(viagens.map((e) => e.pickup_neighborhood ?? null));
+      v = b ? `bairro ${b}` : null;
+    }
+    if (!v) return null; // o gabarito não sabe: não inventa
+    partes.push(v);
+  }
+  return partes.join(", ");
+}
