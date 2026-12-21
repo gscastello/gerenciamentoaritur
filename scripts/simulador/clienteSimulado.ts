@@ -23,16 +23,16 @@ const PERGUNTAS: { campo: "quantidade" | "dia" | "sentido" | "local" | "embarque
   { campo: "sentido", re: /\b(ida ou (a )?volta|qual (é )?o sentido|sentido da viagem)\b/i },
   // de onde sai = ponto + endereço/bairro; "qual cidade" = só o ponto
   { campo: "local", re: /\b(de onde|onde (você |voce |vc )?(embarca|sai|pega|entra)|ponto de embarque|onde embarcar|bairro ou ponto|(sai|saem) d[aoe])\b/i },
-  { campo: "embarque", re: /\b(qual cidade|em que cidade|me (diz|diga|fala|informa) a cidade|(est[aá]|fica) em [^?]+ ou )/i },
+  { campo: "embarque", re: /\b(qual cidade|em que cidade|me (diz|diga|fala|informa) a cidade|(est[aá]|fica) em [^?]+ ou )|(?:^|\s)(?:[eé]|s[aã]o|ficam?|est[aá]) em [^?]+ ou /i },
   { campo: "bairro", re: /\b(bairro|buscar em casa|endere[cç]o|fica n[ao] (?![^?]* ou ))/i },
 ];
 
 /** Pergunta a cidade: "a cidade de cada endereço", "é em X ou em Y?". */
-const PEDE_CIDADE = /\bcidade\b|(?:^|\s)(?:[eé]|s[aã]o|fica|est[aá]) (?:em|de) [^?.]+ ou /i;
+const PEDE_CIDADE = /\bcidade\b|(?:^|\s)(?:[eé]|s[aã]o|ficam?|est[aá]) (?:em|de) [^?.]+ ou /i;
 
 /** As perguntas da fala do atendente: frases com "?", o "me diz a cidade" e o "me manda o telefone" (o resto é resumo e cumprimento). */
 function perguntasDe(texto: string): string[] {
-  return (texto.match(/[^?.!\n]+[?.!]?/g) ?? []).map((q) => q.trim()).filter((q) => q.endsWith("?") || /\bme (diz|diga|fala|informa)\b.*\bcidade\b/i.test(q) || /\bme (manda|passa|diz|diga|informa)\b.*\btelefone\b/i.test(q));
+  return (texto.match(/[^?.!\n]+[?.!]?/g) ?? []).map((q) => q.trim()).filter((q) => q.endsWith("?") || /\bme (diz|diga|fala|informa)\b.*\bcidade\b/i.test(q) || /\bme (manda|passa|diz|diga|informa|confirma)\b.*\b(telefone|bairro)\b/i.test(q));
 }
 
 /** O atendente pede o sim sem "?": "Aguardo o seu sim para agendar". */
@@ -42,6 +42,9 @@ const PEDE_SIM = /\b(aguardo|aguardando|espero|esperando|s[oó] preciso d[oe]|me
 export function esperaResposta(fala: string): boolean {
   return fala.includes("?") || PEDE_SIM.test(fala) || perguntasDe(fala).length > 0;
 }
+
+// "A Rua X é em Pirapemas?" (sim ou não): a cidade vem com maiúscula, para não pegar "é em frente à praça?"
+const CONFERE_CIDADE = /(?:^|\s)(?:[eéÉ]|[Ff]icam?|[Ss][aã]o) em (?![^?]* ou )([A-ZÀ-Ú][^?,]*)[^?]*\?/;
 
 const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 // "É esse domingo, dia 13 de dezembro?": conferência de uma data só (com "ou" é escolha)
@@ -59,6 +62,10 @@ export function responderPorRegra(fala: string, esperado: Gabarito[], nomeDoPont
   const qs = perguntasDe(fala);
   if (!viagens.length) return null;
   if (PEDE_SIM.test(fala)) return "Sim, pode confirmar.";
+  // reservou e oferece a volta: "Reservado! ... Posso confirmar?"
+  if (/^\W*reservad[oa]\b/i.test(fala) && /\bvolta\b/i.test(fala) && /\bposso confirmar\?\W*$/i.test(fala)) {
+    return viagens.some((e) => e.direction === "volta") ? "Sim, pode confirmar." : "Não precisa";
+  }
   if (!qs.length) return null;
   const citada = qs.map((q) => CONFERE_DIA.exec(q)).find(Boolean);
   if (citada) {
@@ -86,6 +93,12 @@ export function responderPorRegra(fala: string, esperado: Gabarito[], nomeDoPont
         : [...new Set(viagens.map((e, i) => `${e.pickup_detail ?? `Endereço ${i + 1}`}: ${nomeDoPonto(pontos[i]!)}`))].join("; ");
       return fones ? `${cidades}. ${fones}` : cidades;
     }
+  }
+  const confere = qs.map((q) => CONFERE_CIDADE.exec(q)).find(Boolean);
+  if (confere) {
+    const c = unico(viagens.map((e) => e.route_point_code ?? null));
+    if (!c) return null;
+    return confere[1].toLowerCase().startsWith(nomeDoPonto(c).toLowerCase()) ? "Sim" : `Não, é em ${nomeDoPonto(c)}`;
   }
   const campos = new Set(PERGUNTAS.filter((p) => qs.some((q) => p.re.test(q))).map((p) => p.campo));
   if (!campos.size) return null;
