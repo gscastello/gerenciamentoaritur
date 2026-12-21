@@ -44,8 +44,8 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   **Mesma viagem, uma reserva** (issue #345, `juntarPedidosDaMesmaViagem`): N passagens do mesmo passageiro no mesmo
   dia e sentido, mesmo com desembarques diferentes ("2 ficam no Santo Antônio e 2 na Estrada da Maioba"), são UMA
   reserva de N com os desembarques juntos. Apartamento/bloco/casa mandados depois só completam o endereço
-  (`ehComplementoDoEndereco`). Com 2+ passagens e endereço de embarque, o atendente só grava listando os endereços que o cliente
-  escreveu (`enderecos_dos_passageiros`); mais de um = uma reserva por endereço; condomínio/residencial vai com o bairro no campo bairro. Frase de costume ("eu e minhas
+  (`ehComplementoDoEndereco`). Com 2+ passagens e endereço de embarque, o atendente só grava (ou aumenta a quantidade) com um endereço
+  por passageiro (`enderecos_dos_passageiros`, repetido se sobem juntos); endereços diferentes = uma reserva por endereço; condomínio/residencial vai com o bairro no campo bairro. Frase de costume ("eu e minhas
   filhas viajamos sempre com vocês") não muda a quantidade.
 - **Bairro sem preço** (issue #330, `database/96`): a tabela de bairros de São Luís foi completada pelo OpenStreetMap
   e pelas reservas, com o preço vazio até o dono preencher. Preço vazio **nunca vira R$ 0**: o bot devolve

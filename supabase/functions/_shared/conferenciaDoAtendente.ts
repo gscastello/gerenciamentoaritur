@@ -264,8 +264,8 @@ export function diasAindaSemReserva(conversa: FalaDoPedido[], datasReservadas: s
 
 /**
  * Passageiros em endereços de embarque DIFERENTES não cabem numa reserva só (dono, 21/12): é uma reserva por endereço, cada
- * uma no telefone da pessoa que viaja dali. A IA lista os endereços que o cliente deu (`enderecos`); o código confere que
- * foram escritos por ele e recusa juntar vários endereços numa reserva (lista, ou detalhe com mais de um trecho separado por ";").
+ * uma no telefone da pessoa que viaja dali. Com 2+ passagens a IA lista o endereço de CADA passageiro (um item por pessoa,
+ * repetido se sobem juntos): uma lista de 1 item deixava passar pessoas de endereços diferentes numa reserva só.
  */
 export function conferirUmaReservaPorEndereco(
   quantidade: number,
@@ -274,19 +274,18 @@ export function conferirUmaReservaPorEndereco(
   conversa: { quem: string; texto: string }[],
 ): Conferido {
   const lista = (Array.isArray(enderecos) ? enderecos : []).map((e) => String(e ?? "").trim()).filter(Boolean);
-  const doCliente = normalizarTexto(conversa.filter((f) => f.quem === "cliente").map((f) => f.texto).join("\n"));
-  const fora = lista.filter((e) => !doCliente.includes(normalizarTexto(e)));
-  // com 1 só, o endereço pode ter sido montado de várias mensagens: não trava
-  if (lista.length > 1 && fora.length) return { ok: false, codigo: "ENDERECO_FORA_DA_CONVERSA", erro: `O cliente não escreveu, assim, o endereço: ${fora.join("; ")}. Copie cada endereço como ele escreveu, ou pergunte.` };
-  const juntos = String(detalhe ?? "").split(";").map((t) => t.trim()).filter(Boolean).length > 1;
-  if (lista.length < 2 && !(quantidade > 1 && juntos)) {
-    if (quantidade < 2 || !detalhe?.trim() || lista.length) return { ok: true };
+  if (quantidade < 2 || (!detalhe?.trim() && !lista.length)) return { ok: true };
+  if (lista.length !== quantidade) {
     return {
       ok: false,
       codigo: "FALTAM_OS_ENDERECOS",
-      erro: "Antes de gravar, liste em enderecos_dos_passageiros TODOS os endereços de embarque que o cliente escreveu (um só, se todos sobem no mesmo) e chame de novo.",
+      erro: `Antes de gravar, preencha enderecos_dos_passageiros com UM endereço de embarque por passageiro (${quantidade} itens, o que o cliente escreveu para cada um; repita o texto quando sobem no mesmo lugar) e chame de novo. Se não souber de onde cada um sai, pergunte.`,
     };
   }
+  if (new Set(lista.map((e) => normalizarTexto(e))).size === 1) return { ok: true };
+  const doCliente = normalizarTexto(conversa.filter((f) => f.quem === "cliente").map((f) => f.texto).join("\n"));
+  const fora = lista.filter((e) => !doCliente.includes(normalizarTexto(e)));
+  if (fora.length) return { ok: false, codigo: "ENDERECO_FORA_DA_CONVERSA", erro: `O cliente não escreveu, assim, o endereço: ${fora.join("; ")}. Copie cada endereço como ele escreveu, ou pergunte.` };
   return {
     ok: false,
     codigo: "UMA_RESERVA_POR_ENDERECO",

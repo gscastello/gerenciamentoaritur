@@ -221,7 +221,7 @@ export const FERRAMENTAS: Ferramenta[] = [
         bairro: { type: "string", description: "Bairro (busca em casa)." },
         endereco_embarque: { type: "string", description: "Rua/ponto de referência onde buscar, ou detalhe do local de embarque." },
         desembarque: { type: "string", description: "Onde ele desce: a cidade (São Luís, Pirapemas, Cantanhede ou cidade do caminho) e, se ele disse, o lugar. Opcional." },
-        enderecos_dos_passageiros: { type: "array", items: { type: "string" }, description: "Obrigatório quando quantidade >= 2 e há endereco_embarque: TODOS os endereços de embarque que o cliente escreveu (um só, se todos sobem no mesmo). Se o cliente deu endereços de embarque DIFERENTES para várias pessoas, cada endereço é uma reserva (quantidade 1, o telefone da pessoa em telefone_passageiro). Chame uma vez por endereço." },
+        enderecos_dos_passageiros: { type: "array", items: { type: "string" }, description: "Obrigatório quando quantidade >= 2 e há endereco_embarque: UM item por passageiro (o tamanho da lista é igual à quantidade), o endereço de embarque que o cliente escreveu para cada um; repita o texto quando sobem no mesmo lugar. Se os endereços forem DIFERENTES, cada endereço é uma reserva (o telefone da pessoa em telefone_passageiro): chame criar_reserva uma vez por endereço." },
         forma_pagamento: { type: "string", enum: ["dinheiro", "pix", "cartao"] },
         cliente_confirmou: { type: "boolean", description: "true só se o cliente confirmou o resumo com um sim claro nesta conversa; senão false, e o sistema manda o resumo." },
         provas: PROVAS,
@@ -266,6 +266,7 @@ export const FERRAMENTAS: Ferramenta[] = [
         novo_endereco: { type: "string", description: "Rua, referência ou local novo de embarque." },
         novo_desembarque: { type: "string", description: "Onde ele desce agora." },
         nova_quantidade: { type: "integer", description: "Total de passagens que fica na reserva (não a diferença)." },
+        enderecos_dos_passageiros: { type: "array", items: { type: "string" }, description: "Obrigatório quando a quantidade aumenta para 2 ou mais e a reserva tem endereço de embarque: UM item por passageiro (o total da reserva), repetindo o texto quando sobem no mesmo lugar." },
         nova_forma_pagamento: { type: "string", enum: ["dinheiro", "pix", "cartao"] },
         novo_nome: { type: "string", description: "Só se o cliente corrigiu ou completou o nome do passageiro desta reserva." },
         cliente_confirmou: { type: "boolean" },
@@ -1347,6 +1348,10 @@ async function alterarReserva(args: Linha, ctx: ContextoDoAgente) {
   };
   const naConversa = await conferirComAConversa(ctx, { data: a.data, direcao: a.direcao, ponto: a.ponto, quantidade: a.quantidade }, args, mudados, true);
   if (naConversa) return naConversa;
+  if (a.quantidade > atual.quantidade) {
+    const enderecosErrados = conferirUmaReservaPorEndereco(a.quantidade, args.enderecos_dos_passageiros, a.endereco, ctx.conversa);
+    if (!enderecosErrados.ok) return enderecosErrados;
+  }
 
   if (a.mudou.ponto || a.mudou.embarque || a.mudou.desembarque) {
     const lugarErrado = await conferirLugares(a, ponto, args, a.mudou.viagem && a.direcao !== atual.direcao, () => temVoltaDeCostume(ctx));
