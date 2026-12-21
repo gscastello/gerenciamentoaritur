@@ -248,6 +248,7 @@ export async function executarAprendizado({ forcar = false } = {}): Promise<Resu
       })
       .join("\n\n");
 
+    const inicio = Date.now();
     const res = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
@@ -268,7 +269,7 @@ export async function executarAprendizado({ forcar = false } = {}): Promise<Resu
     });
     if (!res.ok) throw new Error(`Falha ao chamar o modelo do aprendizado: ${res.status} ${(await res.text()).slice(0, 300)}`);
     const data = await res.json();
-    await registrarCustoDaIa("aprendizado", MODEL, data.usage);
+    await registrarCustoDaIa("aprendizado", MODEL, data.usage, { operacaoId: crypto.randomUUID(), latenciaMs: Date.now() - inicio });
     // biome-ignore lint/suspicious/noExplicitAny: resposta externa do modelo
     const uso = data.content?.find((c: any) => c.type === "tool_use");
     if (!uso) throw new Error("O modelo não devolveu o aprendizado estruturado.");
