@@ -13,6 +13,22 @@ export function responsavelDaBusca(r) {
   return RESPONSAVEIS_BUSCA.includes(r?.buscaPor) ? r.buscaPor : "taxi";
 }
 
+/** Encomenda que o cliente leva até a nossa casa: não há o que buscar. */
+export function deixadaNaNossaCasa(r) {
+  // shortcut: não há campo para isso, vale o texto de "onde buscar"; criar o campo se falhar
+  return /\bnossa casa\b|\bv(ai|ão) (deixar|levar)\b/i.test(r?.localExato ?? "");
+}
+
+/**
+ * Entra na lista "Buscar em casa" (só na Ida): passagem do ponto "busca" e
+ * encomenda coletada num endereço (ponto "busca", ou sem ponto mas com endereço).
+ */
+export function naBuscaEmCasa(r) {
+  if (r?.tipo !== "encomenda") return r?.pontoId === "busca";
+  if (r.direcao === "volta" || deixadaNaNossaCasa(r)) return false;
+  return r.pontoId === "busca" || (!r.pontoId && !!(r.localExato || r.rua || r.bairro));
+}
+
 /**
  * Ordem da lista: posição salva (`buscaSeq`) primeiro; quem ainda não tem
  * posição vem depois, na ordem em que foi reservado. Estável e sem mutar.

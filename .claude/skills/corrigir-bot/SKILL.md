@@ -44,7 +44,14 @@ Leia a conversa de cada um (`bot_observations`) e separe: **erro do bot**, mudan
   `select rpc_caso_da_correcao('<id da correção>', '[{"trip_date":"AAAA-MM-DD","direction":"ida|volta",
   "route_point_code":"<code>","quantity":1,"type":"passagem","pickup_neighborhood":null,"pickup_detail":"<embarque, com a
   cidade>","dropoff_location":"<desembarque, com a cidade>"}]'::jsonb);` (`[]` = não lançar nada; marca achada pela
-  reserva ou pelo telefone, ou passe `p_mensagem_id`). E teste no módulo puro. Uma Issue e um PR por lote (`Closes #N`).
+  reserva ou pelo telefone, ou passe `p_mensagem_id`).
+  Item sem `acao` = `criar`. Outros (database/148, `casoAcaoPura.ts`): `{"acao":"cancelar","trip_date","direction"[,"quantity"]}`,
+  `{"acao":"alterar","trip_date","direction","muda":{...}}`, `{"acao":"perguntar","motivo"}` (o certo é perguntar, não gravar). E teste no módulo puro. Uma Issue e um PR por lote (`Closes #N`).
+
+Ao corrigir, preencha em `bot_correcoes` a base de erros: `modulo` (arquivo/função), `causa`, `teste` (o teste que
+reproduz), `resultado` (como foi validada), `licao_id` (se virou lição) e `caso_id` (se virou caso). Nada disso leva
+telefone, nome ou endereço de passageiro, e nada vai para o GitHub (repo público). Linhas `area = 'ferramenta'` vêm
+sozinhas de `fn_erros_das_operacoes()` (operação falha ou divergente); trate como as demais.
 
 ## 3. Avaliar e publicar
 

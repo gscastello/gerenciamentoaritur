@@ -8,9 +8,11 @@
 // e o "IA fora do ar" (issue #462: a IA recusou ou caiu e os Agendados não estão sendo lidos).
 // E a "Revisão: dia ou sentido errado" (issue #476): o revisor achou, com certeza alta, a reserva
 // no dia ou no sentido errado — o passageiro não está na lista da viagem que pediu.
+// E o "Cliente pediu atendente" (issue #560): o atendente do bot chamou uma pessoa e o cliente está
+// esperando — vem primeiro e não pode passar despercebido.
 
 const RE_DO_AGENDADO =
-  /^(Agendado ☑️|Pedido sem reserva|IA fora do ar|Revisão: dia ou sentido errado)/;
+  /^(Agendado ☑️|Pedido sem reserva|IA fora do ar|Revisão: dia ou sentido errado|Cliente pediu atendente)/;
 const RODAPE = /\s*Confira a conversa e lance pela Agenda.*$/s;
 
 /** A pendência põe passageiro em risco: Agendado que não lançou, pedido sem reserva ou IA fora do ar? */
@@ -45,6 +47,7 @@ function tipoDaPendencia(p) {
   if (assunto.startsWith("IA fora do ar")) return "ia";
   if (assunto.startsWith("Pedido sem reserva")) return "pedido";
   if (assunto.startsWith("Revisão:")) return "revisao";
+  if (assunto.startsWith("Cliente pediu atendente")) return "atendente";
   return "agendado";
 }
 
@@ -70,6 +73,12 @@ export function tituloDaFaixa(lista) {
     passageiros > 0 &&
     (lista ?? []).filter((p) => p.tipo !== "ia").every((p) => p.tipo === "revisao");
   if (!passageiros) return "A IA do bot está fora do ar: os Agendados não estão sendo lidos";
+  const esperando = (lista ?? []).filter((p) => p.tipo === "atendente").length;
+  if (esperando) {
+    return esperando === 1
+      ? "1 cliente está esperando um atendente no WhatsApp"
+      : `${esperando} clientes estão esperando um atendente no WhatsApp`;
+  }
   if (soRevisao) {
     return passageiros === 1
       ? "1 reserva está no dia ou no sentido errado"
@@ -103,5 +112,9 @@ export function agendadosSemReserva(pendencias) {
       parte: /só parte/i.test(String(p.assunto ?? p.subject ?? "")),
       em: p.created_at ?? null,
     }))
-    .sort((a, b) => String(a.em ?? "").localeCompare(String(b.em ?? "")));
+    .sort(
+      (a, b) =>
+        (b.tipo === "atendente") - (a.tipo === "atendente") ||
+        String(a.em ?? "").localeCompare(String(b.em ?? "")),
+    );
 }

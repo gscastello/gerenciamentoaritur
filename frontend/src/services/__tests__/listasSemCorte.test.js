@@ -15,6 +15,7 @@ const PEQUENAS = {
   "assistenteService.js:assistente_chaves": "chaves do próprio usuário",
   "botKnowledgeService.js:bot_knowledge": "base de conhecimento escrita pelo dono",
   "dropoffAreasService.js:dropoff_areas": "áreas de desembarque",
+  "pushService.js:push_preferencias": "escolha do admin: pessoas da equipe × tipos de aviso",
   "expenseCategoriesService.js:expense_categories": "categorias de despesa",
   "locaisOutrosService.js:boarding_spot_prices": "locais em Outros",
   "maintenanceTypesService.js:maintenance_types": "tipos de manutenção",

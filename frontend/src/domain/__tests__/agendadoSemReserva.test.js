@@ -158,3 +158,32 @@ describe("Revisão: dia ou sentido errado na faixa", () => {
     );
   });
 });
+
+describe("Cliente esperando atendente na faixa (issue #560)", () => {
+  it("entra na faixa, vem primeiro e dá o título", () => {
+    const lista = agendadosSemReserva([
+      {
+        id: "a",
+        assunto: "Pedido sem reserva",
+        detail: "Motivo: pediu vaga para amanhã.",
+        created_at: "2026-11-30T09:00:00Z",
+      },
+      {
+        id: "c",
+        assunto: "Cliente pediu atendente no WhatsApp",
+        detail: "reclamação — o cliente quer falar com uma pessoa",
+        phone: "5598900002222",
+        created_at: "2026-11-30T10:00:00Z",
+      },
+    ]);
+    expect(lista.map((p) => [p.id, p.tipo])).toEqual([
+      ["c", "atendente"],
+      ["a", "pedido"],
+    ]);
+    expect(lista[0].quem).toBe("98 90000-2222");
+    expect(tituloDaFaixa(lista)).toBe("1 cliente está esperando um atendente no WhatsApp");
+    expect(tituloDaFaixa([lista[0], lista[0]])).toBe(
+      "2 clientes estão esperando um atendente no WhatsApp",
+    );
+  });
+});

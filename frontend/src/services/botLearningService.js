@@ -16,7 +16,7 @@ export const botLearningService = {
     const { data, error } = await supabase
       .from("bot_learnings")
       .select(
-        "id, kind, title, content, status, needs_review, evidence_count, first_seen_at, last_seen_at, reviewed_at, proposed_content, proposed_at",
+        "id, kind, title, content, status, needs_review, evidence_count, first_seen_at, last_seen_at, reviewed_at, proposed_content, proposed_at, origem, teste, testado_em, risco, reviewed_by",
       )
       .order("last_seen_at", { ascending: false })
       .limit(300);
@@ -27,6 +27,54 @@ export const botLearningService = {
       });
     }
     return data ?? [];
+  },
+
+  /** Histórico de uma lição (só admin lê): mais recente primeiro. */
+  async listTransicoes(licaoId) {
+    const { data, error } = await supabase
+      .from("bot_transicoes")
+      .select("id, de, para, motivo, por, em, dados")
+      .eq("entidade", "licao")
+      .eq("entidade_id", licaoId)
+      .order("em", { ascending: false })
+      .limit(50);
+    if (error) {
+      throw new ServiceError(`listTransicoes: ${error.message}`, {
+        cause: error,
+        retryable: isNetworkish(error),
+      });
+    }
+    return data ?? [];
+  },
+
+  async reverter(licaoId, transicaoId) {
+    const { data, error } = await supabase.rpc("rpc_licao_reverter", {
+      p_licao: licaoId,
+      p_transicao: transicaoId,
+    });
+    if (error) {
+      throw new ServiceError(`reverter: ${error.message}`, { cause: error, retryable: false });
+    }
+    if (!data?.success) {
+      throw new ServiceError(data?.message || "Não foi possível reverter.", { retryable: false });
+    }
+    return data;
+  },
+
+  /** Teste offline e gratuito (sem IA) de todas as lições ativas e propostas. */
+  async testarTodas() {
+    const { data, error } = await supabase.functions.invoke("bot-aprender", {
+      body: { acao: "testar" },
+    });
+    if (error) {
+      throw new ServiceError(`testarTodas: ${error.message}`, { cause: error, retryable: false });
+    }
+    if (!data?.success) {
+      throw new ServiceError(data?.message || "Não foi possível testar as lições.", {
+        retryable: false,
+      });
+    }
+    return data.resumo;
   },
 
   async stats() {
@@ -60,6 +108,8 @@ export const botLearningService = {
       .select(
         "id, customer_id, notes, status, evidence_count, last_seen_at, customer:customers(name)",
       )
+      // linha sem texto só guarda a ficha do cliente (183)
+      .neq("notes", "")
       .order("last_seen_at", { ascending: false })
       .limit(300);
     if (error) {

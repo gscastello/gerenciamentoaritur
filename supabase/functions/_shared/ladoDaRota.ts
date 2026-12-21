@@ -9,7 +9,7 @@
 // Embarque/desembarque que não combinam com o sentido nunca são lançados calados.
 
 import { normalizarTexto, povoadoDoCaminho, semLogradouros } from "./grafia.ts";
-import { ORDEM_DA_IDA, pontoEscrito, sentidoDoTrecho } from "./pedidoDoCliente.ts";
+import { ORDEM_DA_IDA, sentidoDoTrecho } from "./pedidoDoCliente.ts";
 
 export type Lado = "sao_luis" | "interior";
 type Parada = (typeof ORDEM_DA_IDA)[number];
@@ -115,7 +115,7 @@ export function lugaresContraOSentido(
     ladoDoDesembarque?: Lado | null;
   } = {},
 ): string | null {
-  // encomenda segue a mesma regra (issue #545): na Volta coleta no interior e entrega em São Luís; na Ida, o inverso
+  if ((r.type ?? "passagem") === "encomenda") return null;
   // Para TRAVAR só valem sinais fortes (Retorno, aeroporto, BR, "São Luís", nome da cidade): nome de
   // bairro de São Luís também existe no interior ("Bairro São Francisco", em Pirapemas) — issue #426
   const fortes = { locaisDeOutros: ctx.locaisDeOutros };
@@ -135,9 +135,8 @@ export function lugaresContraOSentido(
   if (r.direction === "ida") {
     if (ladoDoPonto === "interior") return `o ponto ${ponto} é embarque da Volta, e a reserva está na Ida`;
     if (embarque === "interior") {
-      // Ida que sobe no interior só vale indo mais adiante na rota (Cantanhede → Pirapemas) — nunca
-      // com o ponto "busca": buscar em casa é em São Luís
-      if (ponto !== "busca" && deOnde && paraOnde && sentidoDoTrecho(deOnde, paraOnde) === "ida") return null;
+      // Ida que sobe no interior só vale indo mais adiante na rota (Cantanhede → Pirapemas)
+      if (deOnde && paraOnde && sentidoDoTrecho(deOnde, paraOnde) === "ida") return null;
       return `o embarque (${textoEmbarque}) é no interior, e na Ida o passageiro embarca em São Luís`;
     }
     if (desembarque === "sao_luis") return `o desembarque (${r.dropoff_location}) é em São Luís, e na Ida o passageiro desce no interior`;
@@ -154,51 +153,6 @@ export function lugaresContraOSentido(
     return null;
   }
   return null;
-}
-
-// rua/travessa/avenida/quadra… com número, bloco ou apartamento: endereço de casa
-// bloco/ap em qualquer posição ("…, bloco 01 - Ap 101") também é casa (simulação 29/11)
-const RE_CASA =
-  / (?:(?:rua|r|travessa|trav|tv|avenida|av|estrada|estr|rodovia|rod|quadra|qd|conjunto|cj|residencial|condominio) (?:[a-z0-9]+ ){0,6}?(?:\d+|bloco|bl|apto?|apartamento)|(?:bloco|bl|apto?|apartamento) [a-z]?\d+) /;
-const RE_FALA_DE_DESCER = / (desco|desce|descer|deixa|deixar|deixe|desembarc\w*|destino|fico|ficar) /;
-
-/**
- * Ida com ponto Rodoviária/Retorno (issue #545): o cliente escreveu um endereço de casa em São Luís (rua +
- * número/bloco/ap) e não disse o ponto → barra. "Retorno do Maracanã" (local de Outros, na BR) não é o ponto
- * Retorno → barra. Devolve o motivo ou null.
- */
-export function pontoFixoContraOEndereco(
-  r: { direction: string; route_point_code?: string | null },
-  textosDoCliente: string[],
-  locaisDeOutros: string[],
-): string | null {
-  const ponto = String(r.route_point_code ?? "");
-  if (r.direction !== "ida" || (ponto !== "rodoviaria" && ponto !== "retorno")) return null;
-  const ns = textosDoCliente.map((t) => ` ${normalizarTexto(t)} `);
-  if (ponto === "retorno") {
-    const local = locaisDeOutros.find((l) => {
-      const n = normalizarTexto(l);
-      return n.length >= 3 && ns.some((t) => new RegExp(` retorno (?:d[aeo] |no |na |em )?${n} `).test(t));
-    });
-    if (local) return `"retorno ${local}" é o local da BR (Outros), não o ponto Retorno`;
-  }
-  if (pontoEscrito(textosDoCliente, [ponto]) === ponto) return null;
-  // o endereço do interior (ou de onde desce) é o desembarque da Ida, não conta
-  const casa = textosDoCliente.find((t, i) => RE_CASA.test(ns[i]) && !RE_FALA_DE_DESCER.test(ns[i]) && !paradasNoTexto(t).size);
-  return casa ? `o cliente escreveu o endereço de casa ("${casa.slice(0, 80)}") e a reserva ficou no ponto ${ponto}` : null;
-}
-
-// o embarque é SÓ o nome de um ponto fixo ("Retorno das Vans", "Rodoviária", "no retorno, São Luís")
-const RE_SO_PONTO_FIXO = /^(?:(?:no|na|o|a|em) )?(?:retorno(?: das vans)?|rodoviaria)(?: (?:de )?(?:sao luis|slz))?$/;
-
-/**
- * Busca em casa com o embarque igual a um ponto fixo (simulação 29/11): "busca" em "Retorno das Vans" é o
- * ponto Retorno (ou Rodoviária), não casa. Barra. Devolve o motivo ou null.
- */
-export function buscaNoPontoFixo(r: { route_point_code?: string | null; pickup_detail?: string | null; pickup_neighborhood?: string | null }): string | null {
-  if (r.route_point_code !== "busca") return null;
-  const embarque = [r.pickup_detail, r.pickup_neighborhood].map((t) => normalizarTexto(t)).find((t) => RE_SO_PONTO_FIXO.test(t) || / retorno das vans /.test(` ${t} `));
-  return embarque ? `o embarque ("${embarque}") é um ponto fixo, e a reserva ficou como busca em casa` : null;
 }
 
 /** A linha de raciocínio, para os prompts (leitor, atendente, revisor, Assistente). */

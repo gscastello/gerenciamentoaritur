@@ -120,6 +120,31 @@ export function inicioDoPedidoAtual(
   return corte;
 }
 
+/**
+ * Reserva lançada (por qualquer caminho, mesmo sem "Agendado ☑️") cuja viagem JÁ SAIU fecha o pedido de antes,
+ * como a marca (issue #640, caso 45a4e9c0: "pra São Luís, aqui de Pirapemas" era da Volta de ontem, já viajada).
+ * Vale com mensagem do cliente mais de 6 h depois da reserva. Só para as regras do código: a leitura da IA vê a
+ * conversa como sempre. Mensagem que cita um dia de hoje em diante fica (pode ser de um pedido ainda aberto).
+ * A IA leu um pedido SEM dia: pode ser o pedido antigo ainda aberto (sem reserva), e as regras que o conferem
+ * precisam do texto dele: nada sai.
+ */
+export function semPedidoJaAtendido<F extends { quem: string; em: string }>(
+  falas: F[],
+  reservas: { criadaEm: string; data: string; direcao: string }[],
+  ctx: { hoje: string; horaAgora: string | null; diasDe: (f: F) => string[]; pedidosLidos: { data?: string | null }[] },
+): F[] {
+  if (ctx.pedidosLidos.some((p) => !p.data)) return falas;
+  let corte = Number.NEGATIVE_INFINITY;
+  for (const r of reservas) {
+    const saiu = r.data < ctx.hoje || (r.data === ctx.hoje && (r.direcao === "ida" || r.direcao === "volta") && viagemDeHojeJaSaiu(r.direcao, ctx.horaAgora));
+    const criada = Date.parse(r.criadaEm);
+    if (!saiu || !(criada > corte)) continue;
+    if (falas.some((f) => f.quem === "cliente" && Date.parse(f.em) - criada > SEPARA_PEDIDOS_MS)) corte = criada;
+  }
+  if (corte === Number.NEGATIVE_INFINITY) return falas;
+  return falas.filter((f) => Date.parse(f.em) >= corte || ctx.diasDe(f).some((d) => d >= ctx.hoje));
+}
+
 /** Um pedido como o modelo devolve (ferramenta registrar_pedidos). */
 export type PedidoExtraido = {
   tipo?: string;
@@ -158,12 +183,6 @@ export function telefoneDoPassageiro(bruto: unknown): string | null {
   let d = String(bruto ?? "").replace(/\D/g, "");
   if (d.startsWith("55") && d.length > 11) d = d.slice(2);
   return d.length === 10 || d.length === 11 ? d : null;
-}
-
-/** Nome de passageiro que é endereço ("Rua do Sol 12", "Travessa…", "Bairro…", com número): não é nome (issue #545). */
-export function nomePareceEndereco(nome: string | null | undefined): boolean {
-  const n = normalizarTexto(nome);
-  return /^(rua|travessa|trav|tv|av|avenida|bairro|conjunto|residencial|quadra|qd)\b/.test(n) || /\d/.test(n);
 }
 
 /** O que é gravado em reservation_drafts. */
@@ -547,31 +566,6 @@ export function sentidoPeloHabito(
 }
 
 /**
- * Trava do sentido só pelo costume (issue #545) sem contrariar o hábito firme (issue #416): o
- * cliente não falou Ida nem Volta e o sentido lançado saiu do costume. Não barra quando o hábito é
- * firme: costume fixado pela equipe naquele sentido, ou `sentidoPeloHabito` decidido pelo histórico
- * (reserva no dia ou viagem anterior). Barra o resto (costume de um lado só, sem viagens).
- */
-export function sentidoSoPeloCostumeSemHabitoFirme(o: {
-  direcao: string | null | undefined;
-  data: string | null | undefined;
-  sentidoDoHabito: "ida" | "volta" | null | undefined;
-  /** a nota diz "Embarque pelo endereço de costume" */
-  embarquePeloCostume: boolean;
-  /** o cliente escreveu o sentido ou confirmou com "sim" */
-  sentidoFalado: boolean;
-  viagens: { data: string; direcao: string }[];
-  costume: { ida?: CostumeDoSentido; volta?: CostumeDoSentido } | null | undefined;
-}): boolean {
-  if (o.sentidoFalado || (o.direcao !== "ida" && o.direcao !== "volta")) return false;
-  if (o.sentidoDoHabito !== o.direcao && !o.embarquePeloCostume) return false;
-  if (o.costume?.[o.direcao]?.fonte === "manual") return false;
-  const peloHistorico = !!o.data && o.viagens.some((v) => v.data <= (o.data as string)) &&
-    sentidoPeloHabito(o.data, o.viagens, o.costume) === o.direcao;
-  return !peloHistorico;
-}
-
-/**
  * Mensagem do cliente sem texto nem anexo (tipo que o bot não lê: editada, enquete, "ver uma vez"…)
  * fica registrada com esta marca, em vez de sumir (issue #417).
  */
@@ -676,7 +670,7 @@ export function outroPodeSerBusca(
   if (/ (br|posto|aeroporto|rodovia|estrada|pista|beira|km|retorno|rodoviaria|terminal|ponte|balsa|ferry|prf) /.test(n)) return false;
   return !CIDADES_DA_ROTA_FORA.some((c) => n.includes(` ${c} `)) && !povoadoDoCaminho(r.pickup_detail, true);
 }
-const CIDADES_DA_ROTA_FORA = ["periz", "peris", "perizes", "pirapemas", "cantanhede", "campestre", "matoes", "miranda", "entroncamento", "santa rita", "bacabeira"];
+export const CIDADES_DA_ROTA_FORA = ["periz", "peris", "perizes", "pirapemas", "cantanhede", "campestre", "matoes", "miranda", "entroncamento", "santa rita", "bacabeira"];
 
 /**
  * O bairro da busca em casa tem PROVA? (issue #419: a leitura escolhia "Turu" da lista para um
@@ -1400,31 +1394,6 @@ export function cidadeDoCaminhoNoTexto(
     if (achou) return { chave, ...c };
   }
   return null;
-}
-
-/**
- * Volta com embarque em Campestre: ponto Pirapemas (dono 29/11). O texto do leitor manda as cidades do
- * caminho para "cantanhede"; corrigido aqui em código para não mexer nas instruções (exige rodada completa).
- */
-export function campestreNoPontoPirapemas(p: {
-  direcao?: string | null;
-  ponto?: string | null;
-  cidade_dita?: string | null;
-  endereco?: string | null;
-  trecho_do_cliente?: string | null;
-}): boolean {
-  if (p.direcao !== "volta") return false;
-  if (cidadeDoCaminhoNoTexto([p.endereco, p.trecho_do_cliente].filter(Boolean).join(", "))?.chave !== "campestre") return false;
-  let mudou = false;
-  if (cidadeDaVolta(p.cidade_dita) === "cantanhede") {
-    p.cidade_dita = "pirapemas";
-    mudou = true;
-  }
-  if (String(p.ponto ?? "").toLowerCase() === "cantanhede") {
-    p.ponto = "pirapemas";
-    mudou = true;
-  }
-  return mudou;
 }
 
 /**

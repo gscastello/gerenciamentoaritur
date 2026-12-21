@@ -8,9 +8,10 @@ import { mockSupabase } from "./support/supabaseMock.js";
 const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Fortaleza" });
 const dia = (offset) => fmt.format(new Date(Date.now() + offset * 86400000));
 
+// Mês de Fortaleza, como o vencimento do DAS: perto da meia-noite o mês UTC já virou (CI 01:48 UTC de 1º/12).
 function mesAnterior(n) {
-  const d = new Date();
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - n, 10)).toISOString().slice(0, 10);
+  const [ano, mes] = dia(0).split("-").map(Number);
+  return new Date(Date.UTC(ano, mes - 1 - n, 10)).toISOString().slice(0, 10);
 }
 
 async function simular(page, { vencimentos }) {

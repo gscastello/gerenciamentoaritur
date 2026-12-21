@@ -1,5 +1,6 @@
 import { Check, ChevronDown, Wrench, X } from "lucide-react";
 import { useState } from "react";
+import { detalhesDaCorrecao } from "../../domain/detalhesDaCorrecao.js";
 import { useCorrecoes } from "../../hooks/useCorrecoes.js";
 import { mensagemAmigavel } from "../../lib/erros.js";
 import { FadeIn, Presence, Skeleton, fadeSlideDown } from "../../ui/motion/index.js";
@@ -59,6 +60,11 @@ export function CorrecoesDoClaude() {
                 <div className="flex-1 min-w-0 text-[13px]" style={{ overflowWrap: "anywhere" }}>
                   <div style={{ color: C.ink }}>{c.o_que_errou}</div>
                   <div style={{ color: C.inkSoft }}>Certo: {c.o_certo}</div>
+                  {detalhesDaCorrecao(c).map((l) => (
+                    <div key={l} className="text-[12px]" style={{ color: C.inkSoft }}>
+                      {l}
+                    </div>
+                  ))}
                   <div className="text-[12px] mt-1" style={{ color: C.inkFaint }}>
                     {c.status === "corrigida"
                       ? `Corrigida pelo Claude${c.nota_do_claude ? `: ${c.nota_do_claude}` : ""}`

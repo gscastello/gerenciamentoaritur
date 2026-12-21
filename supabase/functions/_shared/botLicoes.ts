@@ -4,7 +4,7 @@
 // entrar nos prompts do bot. Cache curto: o isolate atende várias conversas e
 // as lições mudam devagar. Falha de leitura nunca derruba uma resposta.
 
-import { blocoDeLicoes, blocoDoCliente, type LicaoGuardada, type TipoLicao } from "./aprendizado.ts";
+import { blocoDeLicoes, blocoDoCliente, type LicaoGuardada, licoesQueValem, type ModoTravaLicoes, modoDaTrava, type TipoLicao } from "./aprendizado.ts";
 import { getBotContext } from "./botContext.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 import { variantesTelefone } from "./telefone.ts";
@@ -12,17 +12,40 @@ import { variantesTelefone } from "./telefone.ts";
 const CACHE_MS = 5 * 60 * 1000;
 let cache: { em: number; licoes: LicaoGuardada[] } | null = null;
 
+/** settings.bot_licoes_trava; falha de leitura = 'off' (comportamento de sempre). */
+export async function modoDaTravaDeLicoes(): Promise<ModoTravaLicoes> {
+  try {
+    const { data } = await supabaseAdmin.from("settings").select("value").eq("key", "bot_licoes_trava").maybeSingle();
+    return modoDaTrava(data?.value);
+  } catch {
+    return "off";
+  }
+}
+
 export async function licoesAtivas(): Promise<LicaoGuardada[]> {
   if (cache && Date.now() - cache.em < CACHE_MS) return cache.licoes;
   try {
+    const modo = await modoDaTravaDeLicoes();
+    // em 'off' a consulta é a de sempre (sem as colunas do teste)
     const { data, error } = await supabaseAdmin
       .from("bot_learnings")
-      .select("id, kind, title, content, evidence_count, last_seen_at")
+      .select(modo === "off" ? "id, kind, title, content, evidence_count, last_seen_at" : "id, kind, title, content, evidence_count, last_seen_at, teste, risco, reviewed_by")
       .eq("status", "ativa")
       .order("last_seen_at", { ascending: false })
       .limit(300);
     if (error) throw error;
-    cache = { em: Date.now(), licoes: (data ?? []) as LicaoGuardada[] };
+    const { validas, bloqueariam } = licoesQueValem((data ?? []) as unknown as LicaoGuardada[], modo);
+    cache = { em: Date.now(), licoes: validas };
+    if (modo === "sombra") {
+      const motivos_contagem: Record<string, number> = {};
+      for (const b of bloqueariam) motivos_contagem[b.motivo] = (motivos_contagem[b.motivo] ?? 0) + 1;
+      console.log(JSON.stringify({ evento: "bot_licao_bloquearia", n: bloqueariam.length, ids_amostra: bloqueariam.slice(0, 20).map((b) => b.id), motivos_contagem }));
+    }
+    // qual conjunto de lições estava no ar: hash curto dos ids ordenados
+    const ids = cache.licoes.map((l) => l.id).sort().join(",");
+    let h = 0;
+    for (const ch of ids) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0;
+    console.log(JSON.stringify({ evento: "bot_licoes_carregadas", n: cache.licoes.length, hash: h.toString(16) }));
     return cache.licoes;
   } catch (err) {
     console.error("Falha ao ler as lições do bot:", String(err).slice(0, 200));

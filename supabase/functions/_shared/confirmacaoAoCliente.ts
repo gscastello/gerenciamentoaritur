@@ -75,33 +75,49 @@ function limpar(t: string | null | undefined): string {
     .trim();
 }
 
+/**
+ * Onde a van pega o cliente, nas palavras dele (issue #562): sem os nomes internos do app
+ * ("Outros", "Buscar em Casa"). Vazio quando não há o que dizer.
+ */
 function embarque(r: ReservaParaConfirmar): string {
   const detalhe = limpar(r.detalhe);
   if (r.direcao === "volta") {
     const cidade = r.pontoNome ?? r.pontoCodigo ?? "";
-    return detalhe ? `${cidade} (${detalhe})` : cidade;
+    return detalhe ? `${detalhe}, em ${cidade}` : cidade;
   }
   if (r.pontoCodigo === "busca") {
     const onde = [r.bairro, detalhe].filter(Boolean).join(", ");
-    return onde ? `busca em casa (${onde})` : "busca em casa";
+    return onde ? `em casa (${onde})` : "";
   }
+  // "Outros" é categoria do app, não lugar; já o nome de cidade do caminho (Bacabeira…) é lugar
+  if (r.pontoCodigo === "outro" && (!r.pontoNome || r.pontoNome === "Outros")) return detalhe;
   const nome = r.pontoNome ?? r.pontoCodigo ?? "";
   return detalhe && !nome.toLowerCase().includes(detalhe.toLowerCase()) ? `${nome} (${detalhe})` : nome;
 }
 
-function linha(r: ReservaParaConfirmar, hoje: string): string {
+/** "05:40" → "5h40"; "12:00" → "12h". */
+const hora = (hhmm: string) => {
+  const [h, m] = hhmm.split(":");
+  return `${Number(h)}h${m === "00" ? "" : m}`;
+};
+
+export function bloco(r: ReservaParaConfirmar, hoje: string): string[] {
   const sentido = r.direcao === "ida" ? "Ida" : "Volta";
   const dia = rotuloDoDia(r.data, hoje);
   const quem = r.passageiro ? `${r.passageiro}: ` : "";
-  const desce = limpar(r.desembarque);
   if (r.tipo === "encomenda") {
-    return `📦 ${quem}Encomenda na ${sentido} ${dia}${desce ? `, para ${desce}` : ""}`;
+    const desce = limpar(r.desembarque);
+    return [`${quem}Encomenda na *${sentido}* ${dia}${desce ? `, para ${desce}` : ""}`];
   }
-  const qtd = `${r.quantidade} ${r.quantidade === 1 ? "passagem" : "passagens"}`;
-  const de = embarque(r);
   // passagem: não cita onde o passageiro desce (dono, 14/11 — issue #403)
-  const hora = r.horario ? (r.pontoCodigo === "busca" ? `, a partir das ${r.horario}` : ` às ${r.horario}`) : "";
-  return `🚐 ${quem}${sentido} ${dia}: ${de ? `sai de ${de}${hora}` : "embarque a confirmar"} · ${qtd}`;
+  const de = embarque(r);
+  return [
+    `${quem}*${sentido}* ${dia}`,
+    `Embarque: ${de || "a confirmar"}`,
+    // o horário em destaque e sempre "a partir de": é janela, não hora marcada (dono, 30/11)
+    ...(r.horario ? [`Horário: *a partir das ${hora(r.horario)}*`] : []),
+    `${r.quantidade} ${r.quantidade === 1 ? "passagem" : "passagens"}`,
+  ];
 }
 
 /** O nome de verdade para chamar ("Auristelia Coutinho" → "Auristelia"); sem nome, null (issue #535). */
@@ -126,22 +142,52 @@ export function mensagemDeConfirmacao(
     // o revisor corrigiu algo (issue #339): o cliente vê como ficou
     ? `${nome ? `${nome}, a` : "A"}tualizei sua${so ? "" : "s"} reserva${so ? "" : "s"}. Ficou assim:`
     : encomenda
-    ? `Prontinho${nome ? `, ${nome}` : ""}! ✅ ${so ? "Sua encomenda está registrada" : "Suas encomendas estão registradas"}:`
-    : `Prontinho${nome ? `, ${nome}` : ""}! ✅ ${so ? "Sua vaga está reservada" : "Suas vagas estão reservadas"}:`;
+    ? `Prontinho${nome ? `, ${nome}` : ""}! ${so ? "Sua encomenda está registrada" : "Suas encomendas estão registradas"}:`
+    : `Prontinho${nome ? `, ${nome}` : ""}! ${so ? "Sua vaga está reservada" : "Suas vagas estão reservadas"}:`;
 
   const pedidos: string[] = [];
   const faltaEndereco = ordenadas.some((r) => r.tipo === "passagem" && r.aConfirmar.includes("endereco"));
   const faltaDiaDaVolta = ordenadas.some((r) => r.direcao === "volta" && r.aConfirmar.includes("dia_da_volta"));
-  if (faltaEndereco) pedidos.push("📍 Me manda, por favor, o endereço onde a van te pega.");
-  if (faltaDiaDaVolta) pedidos.push("📅 A volta é no mesmo dia? Se for outro dia, me avisa qual.");
+  if (faltaEndereco) pedidos.push("Me manda, por favor, o endereço onde a van te pega.");
+  if (faltaDiaDaVolta) pedidos.push("A volta é no mesmo dia? Se for outro dia, me avisa qual.");
   if (ordenadas.some((r) => r.tipo === "encomenda")) pedidos.push("A equipe confirma com você o valor da encomenda.");
 
   return [
     abertura,
     "",
-    ...ordenadas.map((r) => linha(r, ctx.hoje)),
+    ...ordenadas.flatMap((r, i) => [...(i ? [""] : []), ...bloco(r, ctx.hoje)]),
     ...(pedidos.length ? ["", ...pedidos] : []),
     "",
-    "Se algo estiver diferente, é só me responder aqui. 😊",
+    ordenadas.some((r) => r.tipo === "passagem" && r.horario)
+      ? "Fique pronto a partir desse horário. Se algo estiver diferente, é só responder aqui."
+      : "Se algo estiver diferente, é só responder aqui.",
   ].join("\n");
+}
+
+type ViagemDoAviso = { direcao: string; data: string };
+const trecho = (r: ViagemDoAviso) => `${r.direcao === "ida" ? "Ida" : "Volta"} de ${r.data.slice(8, 10)}/${r.data.slice(5, 7)}`;
+
+/** Para quem pediu mais passagens na reserva marcada por outro telefone: sem dados da outra pessoa. */
+export const mensagemDeSoma = (r: ViagemDoAviso, total: number) =>
+  `Pronto! A reserva da ${trecho(r)} agora está com ${total} passagens. Se algo estiver diferente, é só responder aqui.`;
+
+/**
+ * O endereço de embarque virou OUTRO? Completar o que havia (rua, quadra, número) mantém tudo o que já
+ * estava escrito e não gera mensagem; trocar, sim (dono, 07/12).
+ */
+export function enderecoTrocado(
+  antes: { bairro?: string | null; embarque?: string | null },
+  depois: { bairro?: string | null; embarque?: string | null },
+): boolean {
+  const palavras = (e: typeof antes) =>
+    [e.bairro, e.embarque]
+      .filter((v) => v && !/a confirmar/i.test(v))
+      .join(" ")
+      .normalize("NFD")
+      .replace(/\p{Diacritic}/gu, "")
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean);
+  const novas = new Set(palavras({ bairro: depois.bairro ?? antes.bairro, embarque: depois.embarque ?? antes.embarque }));
+  return palavras(antes).some((p) => !novas.has(p));
 }

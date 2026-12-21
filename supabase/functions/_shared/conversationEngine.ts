@@ -20,6 +20,7 @@ import { notaDaBaixa } from "./comprovantePuro.ts";
 import { whatsappService, WhatsappServiceError } from "./whatsappService.ts";
 import { whatsappClient } from "./whatsappClient.ts";
 import { responderComBase } from "./botAnswer.ts";
+import { estadoDaMensagem } from "./idempotenciaPura.ts";
 import { resolverOpcao } from "./opcoes.ts";
 import { interpretMessage, type ExtractedIntent } from "./nluService.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
@@ -52,16 +53,37 @@ const RESERVATION_STEPS = ["awaiting_date", "awaiting_route_point", "awaiting_de
 
 export async function handleIncomingMessage(recebida: IncomingMessage) {
   const conversation = await whatsappService.resolveConversation(recebida.from);
-  if (await whatsappService.wasAlreadyProcessed(recebida.waMessageId)) return;
+  // Idempotência em 3 estados: insert atômico da mensagem. Na dúvida não grava nem responde.
+  const estado = await whatsappService.reivindicarMensagem(
+    conversation.id,
+    recebida.waMessageId,
+    recebida.media ? recebida.media.kind : recebida.interactiveId ? "interactive" : "text",
+    recebida.raw,
+  );
+  if (estado === "processado") return;
+  if (estado === "desconhecido") {
+    console.error(JSON.stringify({ evento: "bot_erro", etapa: "idempotencia", conversa: conversation.id }));
+    await whatsappService.avisarMensagemNaoProcessada(conversation.id, recebida.from);
+    return;
+  }
 
-  await whatsappService.logMessage(conversation.id, "inbound", {
-    waMessageId: recebida.waMessageId,
-    type: recebida.media ? recebida.media.kind : recebida.interactiveId ? "interactive" : "text",
-    content: recebida.raw,
-  });
+  // Desfecho gravado na mensagem (Arion 2.0): concluída, falhou ou ignorada (sem resposta por desenho).
+  const marca = { ignorada: false };
+  let erro: unknown;
+  try {
+    await processarMensagemNova(conversation, recebida, marca);
+  } catch (err) {
+    erro = err;
+    throw err;
+  } finally {
+    const { estado: desfecho, erro: motivo } = estadoDaMensagem({ ignorada: marca.ignorada, erro });
+    await whatsappService.concluirMensagem(recebida.waMessageId, desfecho, motivo);
+  }
+}
 
+async function processarMensagemNova(conversation: any, recebida: IncomingMessage, marca: { ignorada: boolean }) {
   // Figurinha: não é pedido nem comprovante — só fica no histórico, sem resposta.
-  if (recebida.media?.kind === "sticker") return;
+  if (recebida.media?.kind === "sticker") { marca.ignorada = true; return; }
 
   // Áudio sem transcrição (issue #470): o Chatwoot manda o texto em segundos (message_updated, que
   // responde ao que foi falado). Só se ele não vier o bot pede para escrever.
@@ -82,11 +104,11 @@ export async function handleIncomingMessage(recebida: IncomingMessage) {
   }
 
   const { data: mode } = await supabaseAdmin.rpc("fn_effective_attendance_mode", { p_conversation_id: conversation.id });
-  if (mode !== "ia") return; // HUMANO: só loga, equipe responde direto pelo WhatsApp Business
+  if (mode !== "ia") { marca.ignorada = true; return; } // HUMANO: só loga, equipe responde direto pelo WhatsApp Business
 
   // Modo sombra (issue #278): só observa e aprende. Não gera a resposta (nem a do roteiro):
   // é o que custa. Para ver o que o bot responderia, a equipe escreve a nota "#testar".
-  if (getBotContext()?.shadow) return;
+  if (getBotContext()?.shadow) { marca.ignorada = true; return; }
 
   // Atendente de IA conversacional (issue #224): lê a conversa inteira, consulta o app
   // e responde sem menu. A chave settings.bot_engine = 'roteiro' devolve o roteiro antigo.

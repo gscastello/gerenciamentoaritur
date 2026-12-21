@@ -20,6 +20,8 @@ import { C, Card, ErrorBanner, Field, TextArea, TextInput } from "../tabShared.j
 import SistemaBotAcerto from "./SistemaBotAcerto.jsx";
 import SistemaBotAprendizado from "./SistemaBotAprendizado.jsx";
 import SistemaBotCasos from "./SistemaBotCasos.jsx";
+import SistemaBotCusto from "./SistemaBotCusto.jsx";
+import SistemaBotTarefas from "./SistemaBotTarefas.jsx";
 
 // Duração da saída antes de tirar o item da lista de verdade — precisa
 // bater com o `duration` do Presence (AGENTS.md §5).
@@ -384,7 +386,11 @@ export default function SistemaBot() {
 
       <SistemaBotAcerto />
 
+      <SistemaBotCusto />
+
       <SistemaBotCasos />
+
+      <SistemaBotTarefas />
 
       <SistemaBotAprendizado />
     </div>

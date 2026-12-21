@@ -10,6 +10,7 @@
 // conversas, e fato/negócio só valem depois do dono aprovar. Aprende só com o
 // atendente: o que o próprio bot escreveu não entra (issue #232).
 
+import { registrarCustoDaIa } from "./custoDaIa.ts";
 import {
   conteudoAtualizadoValido,
   deveAprender,
@@ -20,16 +21,39 @@ import {
   validarNotasDeClientes,
   validarSugestoesDePreco,
 } from "./aprendizado.ts";
-import { esquecerCacheDeLicoes } from "./botLicoes.ts";
+import { CONHECIMENTO_DA_OPERACAO } from "./assistentePuro.ts";
+import { esquecerCacheDeLicoes, modoDaTravaDeLicoes } from "./botLicoes.ts";
+import { type ContextoDeRegressao, type LicaoParaTestar, regressaoDaLicao, VERSAO_REGRESSAO } from "./regressaoDaLicaoPura.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 import { variantesTelefone } from "./telefone.ts";
 
-const MODEL = "claude-sonnet-5";
+// Haiku 5.5 (issue #566): roda uma vez por dia, ninguém espera; ~20x mais barato que o Sonnet
+const MODEL = "claude-haiku-5-5";
 const LOTE_MAX = 900;
 /** Uma vez por dia (issue #537): cada rodada relê todas as lições conhecidas, e quatro por dia custavam o dobro. */
 const JANELA_HORAS = 24;
 /** Cliente com pelo menos tantas viagens conta como recorrente. */
 const VIAGENS_PARA_RECORRENTE = 2;
+
+/** Fontes oficiais da regressão: bot_knowledge ativo + conhecimento fixo da operação. Só lê. */
+export async function fontesDeRegressao(): Promise<Pick<ContextoDeRegressao, "fontes" | "titulosDeConhecimento">> {
+  const { data } = await supabaseAdmin.from("bot_knowledge").select("title, content").eq("active", true);
+  const k = data ?? [];
+  return {
+    fontes: [CONHECIMENTO_DA_OPERACAO, ...k.map((r) => `${r.title}\n${r.content}`)],
+    titulosDeConhecimento: k.map((r) => String(r.title)),
+  };
+}
+
+/** Campos de teste gravados junto da lição; nunca mudam o status. */
+export function camposDoTeste(licao: LicaoParaTestar, ctx: ContextoDeRegressao) {
+  const r = regressaoDaLicao(licao, ctx);
+  return {
+    teste: { aprovado: r.aprovado, motivos: r.motivos, replay: r.replay, versao: VERSAO_REGRESSAO },
+    testado_em: new Date().toISOString(),
+    risco: r.risco,
+  };
+}
 
 const TOOL = {
   name: "registrar_aprendizados",
@@ -196,7 +220,7 @@ export async function executarAprendizado({ forcar = false } = {}): Promise<Resu
     // o que o dono retirou não volta sozinho
     const { data: retiradas } = await supabaseAdmin
       .from("bot_learnings")
-      .select("kind, title")
+      .select("kind, title, content")
       .in("status", ["arquivada", "recusada"])
       .order("updated_at", { ascending: false })
       .limit(200);
@@ -224,6 +248,7 @@ export async function executarAprendizado({ forcar = false } = {}): Promise<Resu
       })
       .join("\n\n");
 
+    const inicio = Date.now();
     const res = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
@@ -244,6 +269,7 @@ export async function executarAprendizado({ forcar = false } = {}): Promise<Resu
     });
     if (!res.ok) throw new Error(`Falha ao chamar o modelo do aprendizado: ${res.status} ${(await res.text()).slice(0, 300)}`);
     const data = await res.json();
+    await registrarCustoDaIa("aprendizado", MODEL, data.usage, { operacaoId: crypto.randomUUID(), latenciaMs: Date.now() - inicio });
     // biome-ignore lint/suspicious/noExplicitAny: resposta externa do modelo
     const uso = data.content?.find((c: any) => c.type === "tool_use");
     if (!uso) throw new Error("O modelo não devolveu o aprendizado estruturado.");
@@ -257,14 +283,21 @@ export async function executarAprendizado({ forcar = false } = {}): Promise<Resu
       .filter((a: { id: string; content: string | null }) => idsConhecidos.has(a.id) && a.content);
 
     const agora = new Date().toISOString();
+    const ctxRegressao: ContextoDeRegressao = {
+      ...(await fontesDeRegressao()),
+      retiradas: retiradas ?? [],
+      ativas: existentes,
+    };
+    const modoTrava = await modoDaTravaDeLicoes();
     let nNovas = 0;
     for (const n of novas) {
       const { error } = await supabaseAdmin.from("bot_learnings").insert({
         kind: n.kind,
         title: n.title,
         content: n.content,
-        status: statusInicial(n.kind, n.content),
+        status: statusInicial(n.kind, n.content, modoTrava),
         needs_review: true,
+        ...camposDoTeste(n, ctxRegressao),
       });
       if (error) console.error("Falha ao gravar lição nova:", error.message);
       else nNovas++;
@@ -287,7 +320,12 @@ export async function executarAprendizado({ forcar = false } = {}): Promise<Resu
       // mostram de diferente vira uma sugestão para ele aceitar ou manter
       const campos = atual.reviewed_at
         ? { proposed_content: a.content, proposed_at: agora, last_seen_at: agora }
-        : { content: a.content, last_seen_at: agora, needs_review: true };
+        : {
+            content: a.content,
+            last_seen_at: agora,
+            needs_review: true,
+            ...camposDoTeste({ id: a.id, kind: atual.kind, title: atual.title, content: a.content }, ctxRegressao),
+          };
       const { error } = await supabaseAdmin.from("bot_learnings").update(campos).eq("id", a.id);
       if (error) continue;
       if (atual.reviewed_at) nSugestoes++;

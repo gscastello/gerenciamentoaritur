@@ -8,6 +8,8 @@ import {
   montarTranscricoes,
   normalizarTitulo,
   pontuacaoDaLicao,
+  licoesQueValem,
+  modoDaTrava,
   statusInicial,
   validarSugestoesDePreco,
   validarLicoesNovas,
@@ -264,4 +266,103 @@ Deno.test("o que os clientes contam vira lição, mas nunca preço ou valor (iss
     { kind: "dito_pelo_cliente", title: "Valor do frete", content: "Cliente acha que o valor do frete é menor." },
   ]);
   assertEquals(r.map((l) => l.title), ["Choperia do Riba", "Bagagem grande no início do mês"]);
+});
+
+Deno.test("mascara dado pessoal com o rótulo certo e sem vazar o original", () => {
+  const casos: [string, string, string][] = [
+    ["meu cpf 123.456.789-09 ok", "[cpf]", "123.456.789"],
+    ["cpf: 12345678909", "[cpf]", "12345678909"],
+    ["rg 0123456 SSP/MA", "[rg]", "0123456"],
+    ["cep 65000-123", "[cep]", "65000"],
+    ["mora no 65000-123", "[cep]", "65000"],
+    ["rua das Flores, 123, Cohatrac", "[endereco]", "Flores"],
+    ["Qd 12 casa 4", "[endereco]", "12"],
+    ["ag 1234 conta 56789-0", "[conta]", "56789"],
+    ["agência 0001 conta corrente 123456-7", "[conta]", "123456"],
+    ["pix 3f2504e0-4f89-41d3-9a0b-0305e82c3301", "[chave]", "3f2504e0"],
+    ["chave pix: joao.teste@exemplo.com", "[chave]", "joao"],
+    ["cartão 4111 1111 1111 1111", "[cartao]", "4111"],
+    ["4111111111111111", "[cartao]", "4111"],
+    ["nasc 12/03/1990", "[data]", "1990"],
+    ["(98) 98765-4321", "[telefone]", "("],
+  ];
+  for (const [entrada, rotulo, original] of casos) {
+    const r = mascararDados(entrada);
+    assertEquals(r.includes(rotulo), true, `${entrada} -> ${r}`);
+    assertEquals(r.includes(original), false, `${entrada} -> ${r}`);
+  }
+});
+
+Deno.test("não mascara hora, valor, quantidade, rodovia nem lugar público sem número", () => {
+  for (const t of [
+    "sai às 5h30",
+    "fica R$ 60",
+    "2 passagens",
+    "pela BR-135",
+    "a van para na Av. dos Holandeses",
+    "desce no Posto Carone",
+    "chega às 14:30 em Pirapemas",
+    "rua das Flores às 6h",
+    "Av. dos Holandeses 2 passagens",
+    "pix 60 reais",
+  ]) assertEquals(mascararDados(t), t);
+});
+
+Deno.test("lição com endereço ou dado pessoal é recusada", () => {
+  const r = validarLicoesNovas([
+    { kind: "situacao", title: "Cliente de rua", content: "Cliente da Rua das Flores 123 quadra 4 pede busca em casa." },
+    { kind: "situacao", title: "Cliente com cpf", content: "Cliente passou cpf 123.456.789-09 para a reserva." },
+    { kind: "situacao", title: "Van para na avenida", content: "A van para na Av. dos Holandeses às 5h30 para embarcar." },
+  ]);
+  assertEquals(r.map((x) => x.title), ["Van para na avenida"]);
+  assertEquals(conteudoAtualizadoValido("Cliente mora na Rua das Flores, 123 em Cohatrac"), null);
+});
+
+// --- trava das lições (bot_licoes_trava) ---
+const L = (id: string, extra: Record<string, unknown> = {}) => ({ id, kind: "operacao" as const, title: id, content: "x", ...extra });
+const CASOS = [
+  L("sem_teste"),
+  L("reprovada", { teste: { aprovado: false }, risco: "baixo" }),
+  L("critica_sem_rev", { teste: { aprovado: true }, risco: "critico", reviewed_by: null }),
+  L("critica_revisada", { teste: { aprovado: true }, risco: "critico", reviewed_by: "u1" }),
+  L("baixa_aprovada", { teste: { aprovado: true }, risco: "baixo" }),
+];
+
+Deno.test("modoDaTrava: ausente ou inválido = off", () => {
+  assertEquals(modoDaTrava(undefined), "off");
+  assertEquals(modoDaTrava("liga"), "off");
+  assertEquals(modoDaTrava("sombra"), "sombra");
+  assertEquals(modoDaTrava({ modo: "on" }), "on");
+});
+
+Deno.test("licoesQueValem: off devolve a mesma lista, sem bloqueios", () => {
+  const r = licoesQueValem(CASOS, "off");
+  assertEquals(r.validas === CASOS, true);
+  assertEquals(r.bloqueariam, []);
+});
+
+Deno.test("licoesQueValem: sombra devolve todas e aponta as que on bloquearia", () => {
+  const r = licoesQueValem(CASOS, "sombra");
+  assertEquals(r.validas, CASOS);
+  assertEquals(r.bloqueariam, [
+    { id: "sem_teste", motivo: "sem_teste" },
+    { id: "reprovada", motivo: "teste_reprovado" },
+    { id: "critica_sem_rev", motivo: "critica_sem_aprovacao" },
+  ]);
+});
+
+Deno.test("licoesQueValem: on deixa só crítica revisada e baixa aprovada", () => {
+  const r = licoesQueValem(CASOS, "on");
+  assertEquals(r.validas.map((l) => l.id), ["critica_revisada", "baixa_aprovada"]);
+  assertEquals(r.bloqueariam.length, 3);
+});
+
+Deno.test("statusInicial: trava on manda operação/situação para proposta; off e sombra não mudam", () => {
+  for (const modo of ["off", "sombra"] as const) {
+    assertEquals(statusInicial("operacao", "A van fica na plataforma.", modo), "ativa");
+    assertEquals(statusInicial("situacao", "Se pedem desconto, diz que não há.", modo), "ativa");
+  }
+  assertEquals(statusInicial("operacao", "A van fica na plataforma.", "on"), "proposta");
+  assertEquals(statusInicial("situacao", "Se pedem desconto, diz que não há.", "on"), "proposta");
+  assertEquals(statusInicial("linguagem_cliente", "", "on"), "ativa");
 });

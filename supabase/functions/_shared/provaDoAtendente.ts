@@ -25,7 +25,14 @@ export type TurnoDaProva = {
   custo_usd: number;
   /** o "sim" que a prova deu no lugar do cliente (provaPura.pedeConfirmacao) */
   sintetico?: boolean;
+  /** quem escreveu o turno sintético (só quando o simulador passa `cliente`) */
+  origem?: string;
 };
+
+/** Cliente simulado do simulador local (scripts/simulador): responde à pergunta nova do atendente, sem IA paga. */
+export type ClienteSimulado = (resposta: string, voltas: number, criadas: AcaoDaProva[]) => Promise<{ texto: string; origem: string } | null>;
+/** No máximo tantas respostas do cliente simulado por conversa. */
+export const MAX_VOLTAS_DO_CLIENTE = 6;
 
 async function mensagensAte(chatwootConversationId: number, ate: number): Promise<MensagemDaConversa[]> {
   let mensagens: MensagemDaConversa[];
@@ -51,7 +58,7 @@ export async function simularAtendimento(c: {
   mensagemId: number;
   telefone: string;
   marcaEm: string;
-}): Promise<{ acoes: AcaoDaProva[]; turnos: TurnoDaProva[]; ultimaResposta: string | null; custoUsd: number; tokens: Record<string, number> }> {
+}, cliente?: ClienteSimulado): Promise<{ acoes: AcaoDaProva[]; turnos: TurnoDaProva[]; ultimaResposta: string | null; custoUsd: number; tokens: Record<string, number> }> {
   const ate = Date.parse(c.marcaEm);
   const turnos = turnosDoCliente(await mensagensAte(c.chatwootConversationId, ate), ate);
   // o que valia antes da PRIMEIRA mensagem que a prova lê (o cliente pode ter sido cadastrado no meio)
@@ -66,6 +73,7 @@ export async function simularAtendimento(c: {
     { chatwootConversationId: c.chatwootConversationId, conversationId: c.conversationId ?? "", shadow: true, teste: true },
     async () => {
       let sims = 0;
+      let voltas = 0;
       for (let i = 0; i < turnos.length; i++) {
         // o atendente espera uns segundos para juntar as mensagens
         const agora = new Date(Date.parse(turnos[i].em) + 20_000);
@@ -81,8 +89,9 @@ export async function simularAtendimento(c: {
           silencio: false,
           parar: false,
           prova,
+          conversa: historicoDoTurno(turnos, respostas, i),
         };
-        const { system, fontes } = await montarSistema(agora, c.telefone, { antesDe });
+        const { system, fontes } = await montarSistema(agora, c.telefone, { antesDe, ctx, historico: historicoDoTurno(turnos, respostas, i) });
         const r = await rodarAgente(system, fontes, historicoDoTurno(turnos, respostas, i), ctx, c.chatwootConversationId);
         const resposta = ctx.silencio ? null : r.resposta || (ctx.transferiu ? "Vou chamar alguém da equipe para te ajudar com isso. 🙋" : null);
         respostas.push(resposta);
@@ -99,6 +108,7 @@ export async function simularAtendimento(c: {
           silencio: ctx.silencio,
           custo_usd: r.custoUsd,
           ...(turnos[i].sintetico ? { sintetico: true } : {}),
+          ...(turnos[i].origem ? { origem: turnos[i].origem } : {}),
         });
         // sem resposta segura, no modo ia a conversa iria para a equipe
         if (!ctx.silencio && !r.resposta && !ctx.transferiu) {
@@ -107,11 +117,21 @@ export async function simularAtendimento(c: {
         }
         if (ctx.transferiu) break;
         // acabou a conversa real e ele só pede a confirmação do resumo: a prova diz "sim" pelo cliente
-        const criou = acoes.some((a) => a.tipo === "criar");
+        // reserva de turno anterior não tira o "sim" do pedido novo (caso 3f4fa033)
+        const criou = acoes.some((a) => a.tipo === "criar" && a.turno === i);
         if (i === turnos.length - 1 && !criou && sims < MAX_SIM_DA_PROVA && pedeConfirmacao(resposta)) {
           sims++;
           const em = new Date(Date.parse(turnos[i].em) + 60_000).toISOString();
           turnos.push({ mensagens: [{ quem: "cliente", texto: SIM_DA_PROVA, em }], em, sintetico: true });
+        } else if (cliente && i === turnos.length - 1 && voltas < MAX_VOLTAS_DO_CLIENTE && resposta) {
+          // pergunta nova (dado que falta): o cliente simulado decide se a fala pede resposta e responde pelo gabarito, sem IA paga
+          // reservou e ainda pergunta (ex.: "e a outra data?"): quem decide se o cliente responde é ele, pelo que o caso ainda espera
+          const r = await cliente(resposta, voltas, acoes.filter((a) => a.tipo === "criar"));
+          if (r) {
+            voltas++;
+            const em = new Date(Date.parse(turnos[i].em) + 60_000).toISOString();
+            turnos.push({ mensagens: [{ quem: "cliente", texto: r.texto, em }], em, sintetico: true, origem: r.origem });
+          }
         }
       }
     },
@@ -167,9 +187,10 @@ export async function responderTurno(t: { conversationId: string | null; cw: num
     silencio: false,
     parar: false,
     prova,
+    conversa: historico,
   };
   return await runWithBotContext({ chatwootConversationId: t.cw, conversationId: t.conversationId ?? "", shadow: true, teste: true }, async () => {
-    const { system, fontes } = await montarSistema(agora, t.telefone, { antesDe: em });
+    const { system, fontes } = await montarSistema(agora, t.telefone, { antesDe: em, ctx, historico });
     const r = await rodarAgente(system, fontes, historico, ctx, t.cw);
     return {
       cw: t.cw,

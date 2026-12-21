@@ -43,3 +43,10 @@
   O padrão é sempre o ônibus de 31 (dono, 23/11); `settings.bot_autonomia.lugares_sem_confirmacao` = 31. Em Operação,
   "Fechar vendas" zera o que ele pode vender naquela viagem. A trava é no banco (`trg_reservations_autonomia`,
   `fn_vagas_para_o_bot`); a equipe e o "Agendado ☑️" não mudam.
+
+## Encomendas deixadas em casa (dono, 08/12)
+
+Algumas encomendas são enviadas para a nossa casa e nós mesmos levamos até o ônibus: nesses casos não há coleta com o cliente.
+
+- "Postinho" no embarque da Ida é o Posto Carone.
+- Localização mandada no WhatsApp não vai no texto da reserva.

@@ -6,6 +6,7 @@ import {
   extrairPedidoDeTeste,
   audiosTranscritos,
   textoComContatos,
+  coordenadasDoTexto,
   textoDosAnexos,
 } from "./chatwootPayload.ts";
 
@@ -303,4 +304,10 @@ Deno.test("#558 foto lida pelo bot: conteúdo [imagem: …] e a leitura pela API
   // a legenda que volta num message_updated não é edição da foto já lida
   assertEquals(transcricaoRepetida("olha [imagem: Ida dia 05]", [foto]), true);
   assertEquals(transcricaoRepetida("olha", [foto]), false);
+});
+
+Deno.test("#807: coordenadas saem do texto da localização", () => {
+  const texto = textoDosAnexos([{ file_type: "location", coordinates_lat: -2.53, coordinates_long: -44.28 }]);
+  assertEquals(coordenadasDoTexto(texto), { lat: -2.53, lng: -44.28 });
+  assertEquals(coordenadasDoTexto("Rua das Flores"), null);
 });

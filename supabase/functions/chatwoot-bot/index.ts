@@ -43,6 +43,7 @@ import { registrarPresencaSePedida } from "../_shared/presenca.ts";
 import { aprenderSePreciso } from "../_shared/aprendizadoRun.ts";
 import { runWithBotContext } from "../_shared/botContext.ts";
 import { chatwootClient } from "../_shared/chatwootClient.ts";
+import { mensagemJaProcessada, umaVezPorEvento } from "../_shared/eventoProcessado.ts";
 import {
   AUDIO_SEM_TRANSCRICAO,
   anexosComTranscricao,
@@ -61,7 +62,7 @@ import { assinaturaChatwootValida } from "../_shared/chatwootSignature.ts";
 import { handleIncomingMessage } from "../_shared/conversationEngine.ts";
 import { registrarObservacao } from "../_shared/observacoes.ts";
 import { MENSAGEM_ILEGIVEL, ehMarcaDeAgendado, ehMarcaDeCorrecao, textoEditado } from "../_shared/rascunhoPuro.ts";
-import { revisarPelaMarca } from "../_shared/revisor.ts";
+import { pedidoDeOutroDaConversa, responderPedidoAoDono, revisarPelaMarca, tratarReservaDeOutro } from "../_shared/revisor.ts";
 import {
   atualizarReservasAConfirmar,
   lancarPeloAgendado,
@@ -90,6 +91,8 @@ async function espelhar(a: NonNullable<ReturnType<typeof extrairAtividade>>) {
     patch.last_message_by = a.autor;
     patch.last_message_preview = a.previa ?? null;
     patch.last_message_at = new Date().toISOString();
+    // a equipe escreveu: o Arion não grava por 10 minutos (fn_bot_pode_agir, database/156)
+    if (a.autor === "equipe") patch.equipe_escreveu_em = new Date().toISOString();
   }
   const { error } = await supabaseAdmin.from("whatsapp_conversations").update(patch).eq("id", conversation.id);
   if (error) console.error("Falha ao espelhar a conversa do Chatwoot:", error.message);
@@ -121,6 +124,31 @@ function emSegundoPlano(p: Promise<unknown>) {
   // deno-lint-ignore no-explicit-any
   const runtime = (globalThis as any).EdgeRuntime;
   if (runtime?.waitUntil) runtime.waitUntil(seguro);
+}
+
+const ESPERA_PARA_JUNTAR_MS = Number(Deno.env.get("BOT_ESPERA_MS") ?? "5000");
+
+/** Pedido sobre passagem de outra pessoa (issue #608), depois que o cliente termina de escrever. */
+async function triarReservaDeOutro(e: { telefone: string; chatwootConversationId: number; conversationId: string; mensagemId: number }) {
+  await new Promise((r) => setTimeout(r, ESPERA_PARA_JUNTAR_MS));
+  const { data: maisNova } = await supabaseAdmin
+    .from("bot_observations")
+    .select("id")
+    .eq("chatwoot_conversation_id", e.chatwootConversationId)
+    .eq("author", "cliente")
+    .gt("chatwoot_message_id", e.mensagemId)
+    .limit(1);
+  // chegou mensagem mais nova: é ela que dispara a triagem
+  if (!maisNova?.length) await tratarReservaDeOutro(e);
+}
+
+/** Marca da equipe num pedido sobre a reserva de outro telefone: não vira reserva nova, e não fica calada. */
+async function marcaEhDeOutro(chatwoot: number) {
+  if (!(await pedidoDeOutroDaConversa(chatwoot))) return false;
+  await chatwootClient
+    .postMessage(chatwoot, "🤖 Não lancei: o pedido é sobre a passagem marcada em outro telefone. Confira em Pendências e ajuste pela Agenda.", { private: true })
+    .catch((err) => evento("bot_aviso", { aviso: "nota_do_bot", erro: String(err).slice(0, 200) }));
+  return true;
 }
 
 /** Tempo para a transcrição do Chatwoot chegar antes de o bot transcrever sozinho (ela leva 4–11 s). */
@@ -284,15 +312,19 @@ async function processar(body: any, opcoes: { transcricao?: boolean } = {}) {
     atividade.texto &&
     atividade.mensagemId &&
     conversaEspelhada &&
-    ehMarcaDeAgendado(atividade.texto)
+    ehMarcaDeAgendado(atividade.texto) &&
+    // pedido que é da reserva de outro telefone não vira reserva nova (issue #608)
+    !(await marcaEhDeOutro(atividade.chatwootConversationId))
   ) {
     // em qualquer modo, inclusive no sombra: a marca da equipe é a confirmação (dono, 10/11)
-    await lancarPeloAgendado({
+    const entrada = {
       conversationId: conversaEspelhada,
       chatwootConversationId: atividade.chatwootConversationId,
       mensagemId: atividade.mensagemId,
       telefone: atividade.telefone,
-    });
+    };
+    // reenvio do Chatwoot de uma marca já tratada não lê tudo de novo
+    await umaVezPorEvento(`agendado-${entrada.mensagemId}`, () => lancarPeloAgendado(entrada));
   }
 
   // a equipe pediu "Atualizado ☑️": as reservas do cliente ficam como a conversa combinou, NA HORA (issue #410).
@@ -302,18 +334,24 @@ async function processar(body: any, opcoes: { transcricao?: boolean } = {}) {
     atividade.texto &&
     atividade.mensagemId &&
     conversaEspelhada &&
-    ehMarcaDeCorrecao(atividade.texto)
+    ehMarcaDeCorrecao(atividade.texto) &&
+    !(await marcaEhDeOutro(atividade.chatwootConversationId))
   ) {
-    const r = await revisarPelaMarca({ telefone: atividade.telefone, chatwootConversationId: atividade.chatwootConversationId });
-    if (r.semReserva) {
-      await lancarPeloAgendado({
-        conversationId: conversaEspelhada,
-        chatwootConversationId: atividade.chatwootConversationId,
-        mensagemId: atividade.mensagemId,
-        telefone: atividade.telefone,
-      });
-    }
+    const entrada = {
+      conversationId: conversaEspelhada,
+      chatwootConversationId: atividade.chatwootConversationId,
+      mensagemId: atividade.mensagemId,
+      telefone: atividade.telefone,
+    };
+    await umaVezPorEvento(`atualizado-${entrada.mensagemId}`, async () => {
+      const r = await revisarPelaMarca({ telefone: entrada.telefone, chatwootConversationId: entrada.chatwootConversationId });
+      if (r.semReserva) await lancarPeloAgendado(entrada);
+      return r.resultado !== "erro";
+    });
   }
+
+  // quem marcou respondendo ao "posso fazer?" (issue #608); a mensagem já foi observada
+  if (atividade?.autor === "cliente" && atividade.texto && (await responderPedidoAoDono(atividade.chatwootConversationId))) return;
 
   // resposta ao "você confirma a viagem?" pedido pela equipe (issue #434): registra e agradece; a
   // mensagem já foi observada, nada mais responde a ela
@@ -329,8 +367,20 @@ async function processar(body: any, opcoes: { transcricao?: boolean } = {}) {
     if (tratada) return;
   }
 
+  // pode ser sobre a passagem que outra pessoa marcou (issue #608); no modo ia/piloto o atendente cuida
+  if (atividade?.autor === "cliente" && atividade.texto && atividade.mensagemId && conversaEspelhada && modo !== "ia" && !noPiloto) {
+    emSegundoPlano(triarReservaDeOutro({
+      telefone: atividade.telefone,
+      chatwootConversationId: atividade.chatwootConversationId,
+      conversationId: conversaEspelhada,
+      mensagemId: atividade.mensagemId,
+    }));
+  }
+
   // o cliente completou depois do Agendado ☑️ (dia, quantidade…) e ele não tinha lançado: tenta de novo (issue #286)
-  if (atividade?.autor === "cliente" && atividade.texto && conversaEspelhada) {
+  // reenvio de uma mensagem cujo turno já terminou: não relê
+  const waId = `cw-${Number(body?.id)}${opcoes.transcricao ? "-transcricao" : ""}`;
+  if (atividade?.autor === "cliente" && atividade.texto && conversaEspelhada && !(await mensagemJaProcessada(waId))) {
     await relerAgendadoPendente({
       conversationId: conversaEspelhada,
       chatwootConversationId: atividade.chatwootConversationId,
@@ -361,7 +411,8 @@ async function processar(body: any, opcoes: { transcricao?: boolean } = {}) {
     }
   } else if (conversation.attendance_mode === "humano" && m.statusConversa === "pending") {
     // Um atendente devolveu a conversa ao bot (status Pendente no Chatwoot).
-    await supabaseAdmin.rpc("rpc_return_to_ai", { p_conversation_id: conversation.id, p_actor: null });
+    const { error } = await supabaseAdmin.rpc("rpc_return_to_ai", { p_conversation_id: conversation.id, p_actor: null });
+    if (error) evento("bot_erro", { etapa: "devolver_ao_bot", erro: error.message.slice(0, 200) });
   }
 
   evento("bot_mensagem_recebida", {
@@ -378,7 +429,7 @@ async function processar(body: any, opcoes: { transcricao?: boolean } = {}) {
       handleIncomingMessage({
         from: m.telefone,
         // a transcrição é outra entrada da mesma mensagem: o áudio (cw-<id>) já foi registrado
-        waMessageId: `cw-${m.chatwootMessageId}${opcoes.transcricao ? "-transcricao" : ""}`,
+        waMessageId: `cw-${m.chatwootMessageId}${opcoes.transcricao ? "-transcricao" : ""}`, // igual ao waId acima
         text: m.texto,
         media: m.anexo ? { mediaId: m.anexo.url, kind: m.anexo.tipo, caption: m.texto } : undefined,
         raw: { chatwoot_message_id: m.chatwootMessageId, content: m.texto ?? null, anexo: m.anexo?.tipo ?? null },

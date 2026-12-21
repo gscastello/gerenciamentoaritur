@@ -193,7 +193,11 @@ export default function BuscaEmCasaEditor({ itens, trips, onSalvar, onFechar }) 
                     className="block text-[15px] font-bold leading-snug"
                     style={{ color: C.ink, overflowWrap: "anywhere" }}
                   >
-                    {r.quantidade > 1 ? `${r.quantidade}P · ` : ""}
+                    {r.tipo === "encomenda"
+                      ? `Encomenda (${r.extra?.encItem || "item não informado"}) · `
+                      : r.quantidade > 1
+                        ? `${r.quantidade}P · `
+                        : ""}
                     {enderecoEmbarque(r, trips) || "endereço não informado"}
                   </span>
                   <span className="block text-[13px] font-semibold" style={{ color: C.inkSoft }}>

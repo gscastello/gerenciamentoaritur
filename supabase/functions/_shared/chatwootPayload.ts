@@ -89,6 +89,12 @@ export function conteudoDaImagem(texto: string | null | undefined): string {
   return t ? `[imagem: ${t}]` : "[imagem sem texto]";
 }
 
+/** Coordenadas da localização no texto que `textoDosAnexos` monta. */
+export function coordenadasDoTexto(texto: string | null | undefined): { lat: number; lng: number } | null {
+  const m = String(texto ?? "").match(/maps\.google\.com\/\?q=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
+  return m ? { lat: Number(m[1]), lng: Number(m[2]) } : null;
+}
+
 /**
  * A mensagem é SÓ um áudio ainda sem transcrição (issue #470)? O Chatwoot transcreve em segundos e
  * manda o texto num message_updated: até lá o bot não responde (senão diria "não consigo ouvir").
