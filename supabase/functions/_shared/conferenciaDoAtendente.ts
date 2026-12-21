@@ -127,7 +127,7 @@ export function conferirPedidoDoAtendente(
     return {
       ok: false,
       codigo: "NAO_BATE_COM_O_CLIENTE",
-      erro: `Não bate com o que o cliente escreveu: ${naoBate.join("; ")}. Pergunte a ele, em uma frase, qual é o certo. Com a resposta, chame de novo com o dado certo (ou com conferido_com_cliente=true se ele confirmar o que está no pedido).${naoBate.some((n) => n.includes("passagem(ns)")) ? " Se são várias pessoas em endereços de embarque diferentes, grave UMA reserva com a quantidade total e todos os endereços juntos em endereco_embarque (o app tem uma reserva por telefone e viagem)." : ""}`,
+      erro: `Não bate com o que o cliente escreveu: ${naoBate.join("; ")}. Pergunte a ele, em uma frase, qual é o certo. Com a resposta, chame de novo com o dado certo (ou com conferido_com_cliente=true se ele confirmar o que está no pedido).${naoBate.some((n) => n.includes("passagem(ns)")) ? " Se são várias pessoas em endereços de embarque diferentes, grave UMA reserva com a quantidade total e todos os endereços juntos em endereco_embarque, listando-os também em enderecos_dos_passageiros (o app tem uma reserva por telefone e viagem)." : ""}`,
     };
   }
   // "dia 14 de Pedrinhas… de Pirapemas outra dia 15": o sentido escrito junto do dia tem de ser o do pedido
@@ -161,7 +161,7 @@ export function conferirPedidoDoAtendente(
     return {
       ok: false,
       codigo: "BAIRRO_DESCONHECIDO",
-      erro: `"${p.bairro}" não é um bairro de São Luís que conhecemos. Confirme com o cliente o bairro onde buscar (e se ele sai mesmo de São Luís, na Ida). Se ele já confirmou esse nome mais de uma vez (ou não sabe outro), chame de novo com conferido_com_cliente=true: a reserva sai com o valor a confirmar pela equipe, sem pedir mais nada.`,
+      erro: `"${p.bairro}" não é um bairro de São Luís que conhecemos. Confirme com o cliente o bairro onde buscar (e se ele sai mesmo de São Luís, na Ida). Se ele já confirmou esse nome mais de uma vez (ou não sabe outro), chame de novo com conferido_com_cliente=true: a reserva sai com o valor a confirmar pela equipe (avise a equipe com avisar_equipe para confirmar o bairro e o valor), sem pedir mais nada.`,
     };
   }
   // bairro da busca em casa sem prova na conversa nem no costume: pergunta (issue #419)
@@ -260,4 +260,37 @@ export function diasAindaSemReserva(conversa: FalaDoPedido[], datasReservadas: s
   const escritas = [...datasEscritas(semFalaDeEncomenda(doCliente)), ...datasConfirmadas(trecho)];
   const soPerguntados = new Set(diasSoPerguntados(doCliente, datasReservadas));
   return datasSemPedido(escritas, datasReservadas, [], hoje).filter((d) => !soPerguntados.has(d));
+}
+
+/**
+ * Várias passagens com endereços de embarque diferentes são UMA reserva (o app tem uma por telefone e viagem) com TODOS os
+ * endereços no detalhe. A IA lista os endereços que o cliente deu (`enderecos`); o código confere: cada um foi escrito pelo
+ * cliente, a quantidade cobre todos e nenhum ficou de fora do detalhe gravado.
+ */
+export function conferirEnderecosDosPassageiros(
+  quantidade: number,
+  enderecos: unknown,
+  detalhe: string | null | undefined,
+  conversa: { quem: string; texto: string }[],
+): Conferido {
+  const lista = (Array.isArray(enderecos) ? enderecos : []).map((e) => String(e ?? "").trim()).filter(Boolean);
+  if (lista.length < 2) return { ok: true };
+  const doCliente = normalizarTexto(conversa.filter((f) => f.quem === "cliente").map((f) => f.texto).join("\n"));
+  const fora = lista.filter((e) => !doCliente.includes(normalizarTexto(e)));
+  if (fora.length) return { ok: false, codigo: "ENDERECO_FORA_DA_CONVERSA", erro: `O cliente não escreveu, assim, o endereço: ${fora.join("; ")}. Copie cada endereço como ele escreveu, ou pergunte.` };
+  if (quantidade < lista.length) {
+    return { ok: false, codigo: "QUANTIDADE_MENOR_QUE_ENDERECOS", erro: `Há ${lista.length} endereços de embarque e só ${quantidade} passagem(ns). Pergunte ao cliente quantas passagens são e quem embarca em cada endereço.` };
+  }
+  const d = normalizarTexto(detalhe ?? "");
+  const faltam = lista.filter((e) => !d.includes(normalizarTexto(e)));
+  if (faltam.length) {
+    return { ok: false, codigo: "ENDERECO_FALTANDO", erro: `O endereco_embarque tem de trazer todos os endereços (a equipe busca cada passageiro). Faltam: ${faltam.join("; ")}. Chame de novo com endereco_embarque = ${lista.join("; ")}.` };
+  }
+  return { ok: true };
+}
+
+/** O cliente escreveu o mesmo bairro em duas mensagens ou mais: já confirmou o nome, não há mais o que perguntar (valor fica a confirmar). */
+export function bairroRepetidoPeloCliente(bairro: string | null | undefined, conversa: { quem: string; texto: string }[]): boolean {
+  const b = normalizarTexto(bairro ?? "");
+  return !!b && conversa.filter((f) => f.quem === "cliente" && normalizarTexto(f.texto).includes(b)).length >= 2;
 }

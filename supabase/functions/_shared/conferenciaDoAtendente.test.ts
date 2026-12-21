@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { cidadeDeCostumeDaVolta, conferirComProva, conferirPedidoDoAtendente, diasAindaSemReserva, trechoDoPedidoAtual } from "./conferenciaDoAtendente.ts";
+import { bairroRepetidoPeloCliente, cidadeDeCostumeDaVolta, conferirComProva, conferirEnderecosDosPassageiros, conferirPedidoDoAtendente, diasAindaSemReserva, trechoDoPedidoAtual } from "./conferenciaDoAtendente.ts";
 import { PERGUNTA_ILEGIVEL } from "./pedidoPuro.ts";
 
 // 10/12/2026 (quinta) às 10h de São Luís = 13h UTC; dados inventados
@@ -185,4 +185,22 @@ Deno.test("três pessoas escritas e reserva de 1: a mensagem diz para gravar UMA
 Deno.test("prova sem frase: o motivo vem em português claro", () => {
   const r = conferirComProva({ ok: true }, { dia: "2026-12-11" }, { dia: { frase: "amanhã", pergunta: "Pergunta que ninguém fez" } }, [], [cli("amanhã")]);
   assertEquals(!r.ok && r.erro.includes("não foi feita por nós"), true);
+});
+
+Deno.test("várias passagens em endereços diferentes: uma reserva com todos os endereços no detalhe", () => {
+  const conversa = [cli("são três vagas"), cli("Travessa Alfa, 10"), cli("Rua Beta, 5")];
+  const dois = ["Travessa Alfa, 10", "Rua Beta, 5"];
+  assertEquals(conferirEnderecosDosPassageiros(2, dois, "Travessa Alfa, 10; Rua Beta, 5", conversa).ok, true);
+  const falta = conferirEnderecosDosPassageiros(2, dois, "Travessa Alfa, 10", conversa);
+  assertEquals(!falta.ok && falta.codigo, "ENDERECO_FALTANDO");
+  const poucas = conferirEnderecosDosPassageiros(1, dois, "Travessa Alfa, 10; Rua Beta, 5", conversa);
+  assertEquals(!poucas.ok && poucas.codigo, "QUANTIDADE_MENOR_QUE_ENDERECOS");
+  const inventado = conferirEnderecosDosPassageiros(2, [...dois, "Rua Gama"], "Travessa Alfa, 10; Rua Beta, 5; Rua Gama", conversa);
+  assertEquals(!inventado.ok && inventado.codigo, "ENDERECO_FORA_DA_CONVERSA");
+  assertEquals(conferirEnderecosDosPassageiros(3, undefined, "x", conversa).ok, true);
+});
+
+Deno.test("bairro que o cliente escreveu em duas mensagens já está confirmado", () => {
+  assertEquals(bairroRepetidoPeloCliente("Residencial Exemplo", [cli("bairro Residencial Exemplo"), cli("é no Residencial Exemplo mesmo")]), true);
+  assertEquals(bairroRepetidoPeloCliente("Residencial Exemplo", [cli("bairro Residencial Exemplo")]), false);
 });

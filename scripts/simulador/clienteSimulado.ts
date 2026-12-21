@@ -39,6 +39,10 @@ export function responderPorRegra(fala: string, esperado: Gabarito[], nomeDoPont
   const viagens = esperado.filter((e) => (e.type ?? "passagem") === "passagem");
   const qs = perguntasDe(fala);
   if (!viagens.length || !qs.length) return null;
+  // o atendente pergunta se quer reservar também a outra viagem que o caso espera ("e a volta de quinta, quer reservar?")
+  const outra = qs.map((q) => /\b(volta|ida)\b/i.exec(q) && /\b(reserv|tamb[eé]m|quer)/i.test(q) ? /\b(volta|ida)\b/i.exec(q)![1].toLowerCase() : null).find(Boolean);
+  const dela = outra ? viagens.find((e) => e.direction === outra) : null;
+  if (dela?.trip_date) return `Sim, quero a ${outra === "volta" ? "Volta" : "Ida"} dia ${dela.trip_date.slice(8, 10)}/${dela.trip_date.slice(5, 7)} também.`;
   const campos = new Set(PERGUNTAS.filter((p) => qs.some((q) => p.re.test(q))).map((p) => p.campo));
   if (!campos.size) return null;
   const partes: string[] = [];

@@ -32,7 +32,7 @@ export type TurnoDaProva = {
 /** Cliente simulado do simulador local (scripts/simulador): responde à pergunta nova do atendente, sem IA paga. */
 export type ClienteSimulado = (resposta: string, voltas: number, criadas: AcaoDaProva[]) => Promise<{ texto: string; origem: string } | null>;
 /** No máximo tantas respostas do cliente simulado por conversa. */
-export const MAX_VOLTAS_DO_CLIENTE = 4;
+export const MAX_VOLTAS_DO_CLIENTE = 6;
 
 async function mensagensAte(chatwootConversationId: number, ate: number): Promise<MensagemDaConversa[]> {
   let mensagens: MensagemDaConversa[];
