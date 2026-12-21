@@ -299,7 +299,9 @@ export function conferirComProva(
   return {
     ok: false,
     codigo: "PROVA_SEM_FRASE",
-    erro: `Não grave ainda: falta prova (${erros.map((e) => `${e.campo}: ${MOTIVOS[e.motivo] ?? e.motivo}`).join("; ")}). Cite em provas a frase do cliente, copiada como ele escreveu (e em pergunta, a sua pergunta que ela respondeu). Se ele não disse, pergunte a ele.`,
+    erro: !Array.isArray(contexto)
+      ? "Não grave ainda: faltou o parâmetro contexto. Chame de novo com os mesmos dados e inclua contexto, no formato pedido na descrição do parâmetro."
+      : `Não grave ainda: falta prova (${erros.map((e) => `${e.campo}: ${MOTIVOS[e.motivo] ?? e.motivo}`).join("; ")}). Cite em provas a frase do cliente, copiada como ele escreveu (e em pergunta, a sua pergunta que ela respondeu). Se ele não disse, pergunte a ele.`,
   };
 }
 

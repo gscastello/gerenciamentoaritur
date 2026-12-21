@@ -245,3 +245,8 @@ Deno.test("ponto escrito na Ida diferente do lido vira pergunta", () => {
   );
   assertEquals(!r.ok && r.codigo, "PONTO_A_CONFERIR");
 });
+
+Deno.test("conferirComProva: sem o parâmetro contexto, a recusa diz que é ele que falta", () => {
+  const r = conferirComProva({ ok: true }, { quantidade: 1 }, {}, undefined, []);
+  if (r.ok || !r.erro.includes("faltou o parâmetro contexto")) throw new Error(JSON.stringify(r));
+});
