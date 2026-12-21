@@ -165,3 +165,30 @@ Deno.test("cliente simulado dá um telefone inventado por endereço", () => {
   const r = responderPorRegra("Qual o telefone de cada pessoa?", g, (c) => c);
   if (r !== "Rua A: 98 90000-0001; Rua B: 98 90000-0002") throw new Error(String(r));
 });
+
+Deno.test("cliente simulado: você está numa cidade ou noutra", () => {
+  assertEquals(responderPorRegra("Você está em Cantanhede ou em Pirapemas?", GAB, NOME), "Pirapemas");
+  assertEquals(responderPorRegra("Você fica em Pirapemas ou em Cantanhede, e é a volta de hoje?", GAB, NOME), "dia 12/03, Pirapemas");
+});
+
+Deno.test("cliente simulado: hoje ou amanhã responde com o dia do gabarito", () => {
+  assertEquals(responderPorRegra("É para hoje, quinta 12/03, ou para amanhã, sexta 13/03?", GAB, NOME), "dia 12/03");
+  assertEquals(responderPorRegra("É para a volta de hoje?", GAB, NOME), "dia 12/03");
+  assertEquals(responderPorRegra("Confirmo dia 12/03, pode ser?", GAB, NOME), null);
+});
+
+Deno.test("cliente simulado: de onde sai = ponto, endereço e bairro que o gabarito tiver", () => {
+  const g = [{ ...GAB[0], pickup_neighborhood: "Centro", pickup_detail: "Praça Um" }];
+  assertEquals(responderPorRegra("De onde você sai (bairro ou ponto)?", g, NOME), "Pirapemas, Praça Um, bairro Centro");
+  assertEquals(responderPorRegra("Vocês saem do bairro Centro ou da frente da Padaria?", g, NOME), "Pirapemas, Praça Um, bairro Centro");
+  assertEquals(responderPorRegra("De onde você sai?", GAB, NOME), "Pirapemas");
+  assertEquals(responderPorRegra("De onde você sai?", [{ type: "passagem" }], NOME), null);
+});
+
+Deno.test("cliente simulado: datas da Ida e da Volta", () => {
+  const g = [{ ...GAB[0], direction: "ida", trip_date: "2026-03-13" }, { ...GAB[0], trip_date: "2026-03-15" }];
+  const q = "Qual é a Ida, sexta 13/03 ou domingo 15/03? A Volta é no outro dia?";
+  assertEquals(responderPorRegra(q, g, NOME), "Ida dia 13/03 e Volta dia 15/03");
+  assertEquals(responderPorRegra(q, [g[0], g[0]], NOME), "dia 13/03");
+  assertEquals(responderPorRegra("Qual é a Ida, 13/03 ou 15/03?", g, NOME), null);
+});

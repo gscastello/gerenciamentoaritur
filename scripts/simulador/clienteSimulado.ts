@@ -17,11 +17,13 @@ export type Gabarito = {
 };
 
 // shortcut: o assunto da pergunta sai de palavras da fala DO ATENDENTE (não do cliente); se errar, vira null/agente.
-const PERGUNTAS: { campo: "quantidade" | "dia" | "sentido" | "embarque" | "bairro"; re: RegExp }[] = [
+const PERGUNTAS: { campo: "quantidade" | "dia" | "sentido" | "local" | "embarque" | "bairro"; re: RegExp }[] = [
   { campo: "quantidade", re: /\b(quantas?|quantos?|quantidade)\b/i },
-  { campo: "dia", re: /\b(que dia|qual dia|qual (a )?data|para quando|pra quando|dia da viagem)\b/i },
+  { campo: "dia", re: /\b(que dia|qual dia|qual (a )?data|para quando|pra quando|dia da viagem|outro dia)\b|\b(para|pra|de) (hoje|amanh[ãa])|\d\d\/\d\d[^?]* ou /i },
   { campo: "sentido", re: /\b(ida ou (a )?volta|qual (é )?o sentido|sentido da viagem)\b/i },
-  { campo: "embarque", re: /\b(de qual cidade|qual cidade|de onde|onde (você |voce |vc )?(embarca|sai|pega|entra)|ponto de embarque|onde embarcar)\b/i },
+  // de onde sai = ponto + endereço/bairro; "qual cidade" = só o ponto
+  { campo: "local", re: /\b(de onde|onde (você |voce |vc )?(embarca|sai|pega|entra)|ponto de embarque|onde embarcar|bairro ou ponto|(sai|saem) d[aoe])\b/i },
+  { campo: "embarque", re: /\b(qual cidade|(est[aá]|fica) em [^?]+ ou )/i },
   { campo: "bairro", re: /\b(bairro|buscar em casa|endere[cç]o)\b/i },
 ];
 
@@ -30,6 +32,7 @@ function perguntasDe(texto: string): string[] {
   return texto.match(/[^?.!\n]*\?/g)?.map((q) => q.trim()) ?? [];
 }
 
+const ddmm = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 const unico = <T>(xs: T[]): T | null => (xs.length && xs.every((x) => x === xs[0]) ? xs[0] : null);
 
 /**
@@ -47,6 +50,10 @@ export function responderPorRegra(fala: string, esperado: Gabarito[], nomeDoPont
   }
   const campos = new Set(PERGUNTAS.filter((p) => qs.some((q) => p.re.test(q))).map((p) => p.campo));
   if (!campos.size) return null;
+  if (campos.has("local")) {
+    campos.delete("embarque");
+    campos.delete("bairro");
+  }
   const partes: string[] = [];
   for (const campo of PERGUNTAS.map((p) => p.campo).filter((c) => campos.has(c))) {
     let v: string | null = null;
@@ -55,10 +62,19 @@ export function responderPorRegra(fala: string, esperado: Gabarito[], nomeDoPont
       v = n ? `${n} ${n === 1 ? "passagem" : "passagens"}` : null;
     } else if (campo === "dia") {
       const d = unico(viagens.map((e) => e.trip_date ?? null));
-      v = d ? `dia ${d.slice(8, 10)}/${d.slice(5, 7)}` : null;
+      v = d ? `dia ${ddmm(d)}` : null;
+      // duas viagens: só quando a pergunta fala das duas
+      if (!v && /\bida\b/i.test(qs.join(" ")) && /\bvolta\b/i.test(qs.join(" "))) {
+        const [ida, volta] = ["ida", "volta"].map((s) => unico(viagens.filter((e) => e.direction === s).map((e) => e.trip_date ?? null)));
+        v = ida && volta ? `Ida dia ${ddmm(ida)} e Volta dia ${ddmm(volta)}` : null;
+      }
     } else if (campo === "sentido") {
       const d = unico(viagens.map((e) => e.direction ?? null));
       v = d === "ida" ? "Ida" : d === "volta" ? "Volta" : null;
+    } else if (campo === "local") {
+      const c = unico(viagens.map((e) => e.route_point_code ?? null));
+      const b = unico(viagens.map((e) => e.pickup_neighborhood ?? null));
+      v = [c && nomeDoPonto(c), unico(viagens.map((e) => e.pickup_detail ?? null)), b && `bairro ${b}`].filter(Boolean).join(", ") || null;
     } else if (campo === "embarque") {
       const c = unico(viagens.map((e) => e.route_point_code ?? null));
       v = c ? nomeDoPonto(c) : null;
@@ -77,5 +93,5 @@ export function responderOutraViagem(fala: string, esperado: Gabarito[]): string
   const viagens = esperado.filter((e) => (e.type ?? "passagem") === "passagem");
   const outra = perguntasDe(fala).map((q) => (/\b(volta|ida)\b/i.exec(q) && /\b(reserv|tamb[eé]m)/i.test(q) ? /\b(volta|ida)\b/i.exec(q)![1].toLowerCase() : null)).find(Boolean);
   const dela = outra ? viagens.find((e) => e.direction === outra) : null;
-  return dela?.trip_date ? `Sim, quero a ${outra === "volta" ? "Volta" : "Ida"} dia ${dela.trip_date.slice(8, 10)}/${dela.trip_date.slice(5, 7)} também.` : null;
+  return dela?.trip_date ? `Sim, quero a ${outra === "volta" ? "Volta" : "Ida"} dia ${ddmm(dela.trip_date)} também.` : null;
 }
