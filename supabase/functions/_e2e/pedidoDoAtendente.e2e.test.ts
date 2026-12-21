@@ -15,12 +15,14 @@ Deno.env.set("CHATWOOT_ACCOUNT_ID", "1");
 type Linha = Record<string, any>;
 let chamadas = 0;
 let chatwootFora = false;
+let envios = 0;
 let doModelo: Linha[] = [];
 const banco = globalThis.fetch;
 globalThis.fetch = (async (entrada: Request | URL | string, init?: RequestInit) => {
   const url = String(entrada instanceof Request ? entrada.url : entrada);
   // só o envio ao Chatwoot responde; a leitura falha e a conversa vem de bot_observations
   if (url.includes("/api/v1/accounts/") && init?.method === "POST") {
+    envios++;
     if (chatwootFora) throw new Error("Chatwoot fora do ar");
     return new Response("{}", { headers: { "content-type": "application/json" } });
   }
@@ -37,10 +39,11 @@ const obs = (author: string, content: string, id: number) => ({ chatwoot_convers
 const aberto = { status: "esperando_cliente", itens: [{ acao: "criar", campos: { direction: "ida" }, prova: {} }], faltando: [], perguntas: [], versao: 3, ultima_mensagem_id: 4, atualizado_em: agora() };
 
 /** Um turno de verdade sobre o banco simulado; devolve o que foi mandado gravar. `recusa`: a RPC recusa as N primeiras. */
-async function turno(falas: Linha[], pedido: Linha | null, recusa = 0, salvos: Linha[] = [], tabelas: Record<string, Linha[]> = {}) {
+async function turno(falas: Linha[], pedido: Linha | null, recusa = 0, salvos: Linha[] = [], tabelas: Record<string, Linha[]> = {}, rpcs: Linha = {}) {
   usarBanco({
     tabelas: { ...tabelas, bot_observations: falas, users: [{ id: "bot", name: "Bot WhatsApp" }] },
     rpc: {
+      ...rpcs,
       rpc_pedido_da_conversa: { success: true, pedido },
       rpc_pedido_salvar: (p: Linha) => {
         salvos.push(p);
@@ -94,7 +97,7 @@ Deno.test("erro no envio: o pedido não some, fica com a equipe", async () => {
 
 Deno.test("#674 cancelar só depois do sim: primeiro vai o resumo, sem segunda chamada ao modelo", async () => {
   const reserva = { id: "r1", status: "confirmada", quantity: 1, trip: { trip_date: "2099-01-05", direction: "ida" } };
-  doModelo = [{ type: "tool_use", id: "t1", name: "cancelar_reserva", input: { reserva_id: "r1", cliente_confirmou: true } }];
+  doModelo = [{ type: "tool_use", id: "t1", name: "cancelar_reserva", input: { reserva_id: "r1", evidencia: "não vou mais", cliente_confirmou: true } }];
   chamadas = 0;
   const [s] = await turno([obs("cliente", "não vou mais", 5)], null, 0, [], {
     customers: [{ id: "c1", name: "Fulano", phone: "98900000001" }],
@@ -126,4 +129,11 @@ Deno.test("flag que o código não perguntou não vale; perguntada num turno ant
   assertEquals(perguntou.at(-1)?.p_extra.perguntas?.includes("#BAIRRO_DESCONHECIDO"), true);
   const depois = await turno(falas, { ...aberto, itens: [], perguntas: ["#BAIRRO_DESCONHECIDO"] }, 0, [], tabelas);
   assertEquals(depois.at(-1)?.p_status, "esperando_sim");
+});
+
+Deno.test("#803 a equipe assumiu enquanto o modelo pensava: não envia e o pedido fica com a equipe", async () => {
+  doModelo = [{ type: "text", text: "Certo!" }];
+  envios = 0;
+  const salvos = await turno([obs("cliente", "quero uma passagem", 5)], null, 0, [], {}, { fn_bot_pode_agir: "conversa em atendimento humano" });
+  assertEquals([envios, salvos.at(-1)?.p_status], [0, "com_equipe"]);
 });

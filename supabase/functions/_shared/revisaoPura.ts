@@ -419,7 +419,8 @@ export function decidirRevisao(
 export function duplicadasDaRevisao(reservas: ReservaRevisada[]): { cancelar: string[]; pendentes: string[][] } {
   const ativas = reservas.filter((r) => r.status === "confirmada" || r.status === "pendente");
   const porViagem = new Map<string, ReservaRevisada[]>();
-  for (const r of ativas) porViagem.set(r.trip_id, [...(porViagem.get(r.trip_id) ?? []), r]);
+  // passagem e encomenda na mesma viagem não são repetidas
+  for (const r of ativas) porViagem.set(`${r.trip_id}|${r.tipo}`, [...(porViagem.get(`${r.trip_id}|${r.tipo}`) ?? []), r]);
   const cancelar: string[] = [];
   const pendentes: string[][] = [];
   for (const grupo of porViagem.values()) {
@@ -636,7 +637,7 @@ const RE_PERGUNTA = / (tem como|teria como|posso|podemos|da pra|da para|daria|se
 const RE_TERCEIRO =
   / (comigo|ele|ela|eles|elas|menin[oa]s?|rapaz|moc[oa]|amig[oa]s?|mae|pai|filh[oa]s?|espos[oa]|marido|mulher|irma|irmao|sobrinh[oa]s?|net[oa]s?|prim[oa]s?|ti[oa]|avo) (\w+ ){0,6}(nao (vai|vao|ira|irao|pode|podera|quer)|desist\w*|cancel\w*|desmarc\w*) /;
 /** Desistência da reserva inteira quando ela tem mais de uma passagem. */
-const RE_TODAS = / (todas|todos|toda|tudo|nossas? (passage(?:m|ns)|vagas?|viagem|reserva)|minhas (passagens|vagas)|as passagens|as vagas|ninguem (vai|mais)|nao vamos) /;
+export const RE_TODAS = / (todas|todos|toda|tudo|nossas? (passage(?:m|ns)|vagas?|viagem|reserva)|minhas (passagens|vagas)|as passagens|as vagas|ninguem (vai|mais)|nao vamos) /;
 const SEMANA = ["domingo", "segunda", "terca", "quarta", "quinta", "sexta", "sabado"];
 
 /**

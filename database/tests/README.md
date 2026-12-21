@@ -33,6 +33,7 @@ Rodam como `postgres` (superusuário); os testes de papel usam `set local role a
 | `08-telefone.sql` | `fn_normalizar_telefone`; com e sem nono dígito, com 55, `+`, máscara e zero à esquerda casam o mesmo cliente; reserva por qualquer forma reaproveita o cliente (nenhum duplicado); telefone curto é recusado | `OK: telefone com e sem nono dígito casa o mesmo cliente` |
 | `09-auditor.sql` | Auditor em sombra: chave obrigatória, fila sem nome/telefone, uma tarefa só; erro em viagem futura abre uma pendência no app, dúvida e viagem passada não (179) | `OK: auditor em sombra` |
 | `11-edicao-e-resumo.sql` | As duas `rpc_edit_reservation` recusam quantidade 0 sem gravar nada; `fn_resumo_consulta` deixa a transação somente leitura (179) | `OK: edição atômica e resumo somente leitura` |
+| `12-aviso-e-ficha.sql` | Janela de 2 h (segunda sai antes), aviso "em cima da hora" sem repetir, ficha preenchida pelas reservas e item arquivado não volta (182/183) | `OK: aviso em cima da hora e ficha` |
 
 Rodadas em 15/12/2026 no projeto de produção, todas dentro de transação desfeita. `whatsapp_messages` e
 `avisos_passageiros`: nenhum teste insere nelas; `avisos_passageiros` ficou em 1.041 antes e depois. `whatsapp_messages` subiu 9
