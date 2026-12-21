@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { contextoDaTranscricao, ehEcoDoContexto } from "./transcricaoPura.ts";
+import { bairrosMaisUsados, contextoDaTranscricao, ehEcoDoContexto } from "./transcricaoPura.ts";
 
 Deno.test("#499: a transcrição recebe as ruas conhecidas, sem repetir e com limite", () => {
   const t = contextoDaTranscricao(["Rua Eurico Ribeiro", "rua eurico  ribeiro", null, "", "Rua", "Praça da Cruz"]);
@@ -26,4 +26,8 @@ Deno.test("#520: o vocabulário devolvido no lugar da fala é eco; fala de verda
       "",
     ]
   ) assertEquals(ehEcoDoContexto(fala, contexto), false, fala);
+});
+
+Deno.test("#807: vocabulário leva os bairros mais pedidos, só os da tabela", () => {
+  assertEquals(bairrosMaisUsados(["turu", "Anil", "Turu", "rua x casa 2", null], ["Anil", "Turu", "Centro"]), ["Turu", "Anil"]);
 });
