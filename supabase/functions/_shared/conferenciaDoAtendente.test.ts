@@ -191,19 +191,21 @@ Deno.test("endereços diferentes: uma reserva por endereço, nunca juntos; telef
   const conversa = [cli("são três vagas"), cli("Travessa Alfa, 10"), cli("Rua Beta, 5"), cli("o da Rua Beta é 98 91234-5678")];
   const dois = ["Travessa Alfa, 10", "Rua Beta, 5"];
   assertEquals(conferirUmaReservaPorEndereco(1, undefined, "Rua Beta, 5", conversa).ok, true);
-  assertEquals(conferirUmaReservaPorEndereco(3, ["Travessa Alfa, 10"], "Travessa Alfa, 10", conversa).ok, true);
+  assertEquals(conferirUmaReservaPorEndereco(3, Array(3).fill("Travessa Alfa, 10"), "Travessa Alfa, 10", conversa).ok, true);
+  const curta = conferirUmaReservaPorEndereco(3, ["Travessa Alfa, 10"], "Travessa Alfa, 10", conversa);
+  assertEquals(!curta.ok && curta.codigo, "FALTAM_OS_ENDERECOS");
   // 2+ passagens com endereço e sem a lista: o modelo tem de listar; sem endereço (Rodoviária) nada muda
   const semLista = conferirUmaReservaPorEndereco(3, undefined, "Travessa Alfa, 10", conversa);
   assertEquals(!semLista.ok && semLista.codigo, "FALTAM_OS_ENDERECOS");
   assertEquals(conferirUmaReservaPorEndereco(3, undefined, null, conversa).ok, true);
-  // um endereço só, montado de várias mensagens, não trava
-  assertEquals(conferirUmaReservaPorEndereco(2, ["Travessa Alfa, 10, casa 2"], "Travessa Alfa, 10, casa 2", conversa).ok, true);
+  // mesmo endereço para todos, montado de várias mensagens, não trava
+  assertEquals(conferirUmaReservaPorEndereco(2, ["Travessa Alfa, 10, casa 2", "travessa alfa, 10, Casa 2"], "Travessa Alfa, 10, casa 2", conversa).ok, true);
   const lista = conferirUmaReservaPorEndereco(2, dois, "Travessa Alfa, 10; Rua Beta, 5", conversa);
   assertEquals(!lista.ok && lista.codigo, "UMA_RESERVA_POR_ENDERECO");
-  const junto = conferirUmaReservaPorEndereco(3, undefined, "Travessa Alfa, 10; Rua Beta, 5; Rua Gama", conversa);
+  const junto = conferirUmaReservaPorEndereco(3, [...dois, "Rua Beta, 5"], "Travessa Alfa, 10; Rua Beta, 5", conversa);
   assertEquals(!junto.ok && junto.codigo, "UMA_RESERVA_POR_ENDERECO");
   assertEquals(!junto.ok && junto.erro.includes("telefone de cada pessoa"), true);
-  const inventado = conferirUmaReservaPorEndereco(2, [...dois, "Rua Gama"], null, conversa);
+  const inventado = conferirUmaReservaPorEndereco(3, [...dois, "Rua Gama"], null, conversa);
   assertEquals(!inventado.ok && inventado.codigo, "ENDERECO_FORA_DA_CONVERSA");
   assertEquals(telefoneNaConversa("98912345678", conversa), true);
   assertEquals(telefoneNaConversa("98900000000", conversa), false);
