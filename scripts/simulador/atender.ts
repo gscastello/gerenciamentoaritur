@@ -90,7 +90,7 @@ globalThis.fetch = (async (entrada: Request | URL | string, init?: RequestInit) 
 
 const { simularAtendimento } = await import("../../supabase/functions/_shared/provaDoAtendente.ts");
 const { compararProva } = await import("../../supabase/functions/_shared/provaPura.ts");
-const { diaCivil, bairroDaTabela } = await import("../../supabase/functions/_shared/agentePuro.ts");
+const { diaCivil, bairroDaTabela, bairroPorApelido } = await import("../../supabase/functions/_shared/agentePuro.ts");
 
 const tabelas: Record<string, Linha[]> = {};
 let rpc: Record<string, unknown> = {};
@@ -115,9 +115,16 @@ usarBanco({
 
 let casos = (tabelas.bot_casos ?? []).filter((c) => c.ativo !== false && c.chatwoot_conversation_id && c.mensagem_id);
 if (args.so) casos = casos.filter((c) => args.so!.split(",").some((p) => String(c.id).startsWith(p)));
-casos = casos.slice(0, Number(args.max ?? 5)); // poucos por padrão: cada turno gasta limite do plano
+if (args.max) casos = casos.slice(0, Number(args.max)); // sem --max roda todos os casos pedidos em --so
+const apelidos = (tabelas.bairro_aliases ?? []) as { apelido: string; bairro: string; confirmado?: boolean | null }[];
 const bairros = (tabelas.neighborhood_pricing ?? []) as { neighborhood: string }[];
-const preco = new Map((tabelas.reservations ?? []).map((r) => [r.id, r.unit_price]));
+const reservas = new Map((tabelas.reservations ?? []).map((r) => [r.id, r]));
+const semAcento = (t: unknown) => String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+/** O preço da reserva que ficou só vale para o caso se o bairro dela é o do gabarito: o preço segue o bairro (caso 80ad4dc5: o gabarito diz um bairro, a reserva foi cobrada por outro). */
+const precoDoGabarito = (e: Linha) => {
+  const r = reservas.get(e.reservation_id);
+  return r && e.pickup_neighborhood && r.pickup_neighborhood && semAcento(e.pickup_neighborhood) !== semAcento(r.pickup_neighborhood) ? null : r?.unit_price ?? null;
+};
 
 const nomes = new Map((tabelas.route_points ?? []).map((p) => [String(p.code), String(p.name)]));
 const nomeDoPonto = (c: string) => nomes.get(c) ?? c;
@@ -179,19 +186,22 @@ for (const c of casos) {
       mensagemId: Number(c.mensagem_id),
       telefone: String(c.telefone),
       marcaEm: String(c.marca_em),
-    }, async (fala, voltas) => {
+    }, async (fala, voltas, criadas) => {
+      // já reservou: o cliente só responde se o caso ainda espera outra viagem (senão o fecho "qual o nome?" gastaria o passageiro à toa)
+      const falta = esperadoBruto.some((e) => (e.type ?? "passagem") === "passagem" && !criadas.some((a) => a.tipo === "criar" && a.trip_date === e.trip_date && a.direction === e.direction));
+      if (criadas.length && !falta) return null;
       const x = await cliente(fala);
       if (x) origens.push(x.origem);
       return voltas < MAX_VOLTAS ? x : null;
     });
-    const esperado = esperadoBruto.map((e) => ({ ...e, unit_price: preco.get(e.reservation_id) ?? null }));
+    const esperado = esperadoBruto.map((e) => ({ ...e, unit_price: precoDoGabarito(e) }));
     const cmp = compararProva(esperado as never, r.acoes, {
       ultimaResposta: r.ultimaResposta,
       pendenteOk: c.pendente_ok === true,
       mudouDepois: c.mudou_depois != null && c.verificado !== true,
       diaDaMarca: diaCivil(new Date(c.marca_em)),
       textoDoCliente: r.turnos.flatMap((t) => t.cliente).join("\n"),
-      bairroNaTabela: (b: string) => bairroDaTabela(b, bairros)?.neighborhood ?? null,
+      bairroNaTabela: (b: string) => bairroDaTabela(b, bairros)?.neighborhood ?? bairroPorApelido(b, apelidos),
     });
     placar[cmp.resultado] = (placar[cmp.resultado] ?? 0) + 1;
     const sint = r.turnos.filter((t) => t.sintetico);

@@ -127,7 +127,7 @@ export function conferirPedidoDoAtendente(
     return {
       ok: false,
       codigo: "NAO_BATE_COM_O_CLIENTE",
-      erro: `Não bate com o que o cliente escreveu: ${naoBate.join("; ")}. Pergunte a ele, em uma frase, qual é o certo. Com a resposta, chame de novo com o dado certo (ou com conferido_com_cliente=true se ele confirmar o que está no pedido).`,
+      erro: `Não bate com o que o cliente escreveu: ${naoBate.join("; ")}. Pergunte a ele, em uma frase, qual é o certo. Com a resposta, chame de novo com o dado certo (ou com conferido_com_cliente=true se ele confirmar o que está no pedido).${naoBate.some((n) => n.includes("passagem(ns)")) ? " Se são várias pessoas em endereços de embarque diferentes, grave UMA reserva com a quantidade total e todos os endereços juntos em endereco_embarque (o app tem uma reserva por telefone e viagem)." : ""}`,
     };
   }
   // "dia 14 de Pedrinhas… de Pirapemas outra dia 15": o sentido escrito junto do dia tem de ser o do pedido
@@ -153,7 +153,7 @@ export function conferirPedidoDoAtendente(
     return {
       ok: false,
       codigo: "PONTO_A_CONFERIR",
-      erro: `"${p.endereco}" parece um lugar dentro de São Luís, não um local de Outros (BR, posto, aeroporto). Pergunte o bairro para buscar em casa ou confirme o local.`,
+      erro: `"${p.endereco}" parece um lugar dentro de São Luís, não um local de Outros (BR, posto, aeroporto). Pergunte o bairro para buscar em casa ou confirme o local (se o cliente confirmou, chame de novo com conferido_com_cliente=true).`,
     };
   }
   // bairro que São Luís não conhece ("Rodagem", "Piçarreira" são do interior): pergunta antes de buscar na Ida
@@ -161,7 +161,7 @@ export function conferirPedidoDoAtendente(
     return {
       ok: false,
       codigo: "BAIRRO_DESCONHECIDO",
-      erro: `"${p.bairro}" não é um bairro de São Luís que conhecemos. Confirme com o cliente o bairro onde buscar (e se ele sai mesmo de São Luís, na Ida).`,
+      erro: `"${p.bairro}" não é um bairro de São Luís que conhecemos. Confirme com o cliente o bairro onde buscar (e se ele sai mesmo de São Luís, na Ida). Se ele já confirmou esse nome mais de uma vez (ou não sabe outro), chame de novo com conferido_com_cliente=true: a reserva sai com o valor a confirmar pela equipe, sem pedir mais nada.`,
     };
   }
   // bairro da busca em casa sem prova na conversa nem no costume: pergunta (issue #419)
@@ -202,6 +202,17 @@ export function conferirPedidoDoAtendente(
   return { ok: true };
 }
 
+const MOTIVOS: Record<string, string> = {
+  campo_obrigatorio_ausente: "este campo vai gravado e falta a citação dele em provas",
+  campo_sem_prova: "a frase está vazia",
+  prova_fora_da_fala_do_cliente: "a frase não está, como escrita, numa mensagem do CLIENTE (copie exatamente)",
+  prova_em_contexto: "a frase é de um trecho que você mesmo marcou como contexto",
+  responde_a_nao_e_pergunta_da_empresa: "a pergunta citada não foi feita por nós, copie-a exatamente da mensagem da empresa que o cliente respondeu",
+  data_diferente_da_prova: "a data gravada não é a da frase e da pergunta citadas",
+  mesma_prova_nos_dois_lugares: "a mesma frase não cita os dois lugares; cite uma frase para cada",
+  embarque_igual_ao_desembarque: "embarque e desembarque iguais",
+};
+
 /** O que a IA cita para um campo: a frase literal do cliente e, se ela responde a uma pergunta nossa, a pergunta. */
 type ProvaCitada = { frase?: string | null; pergunta?: string | null };
 
@@ -235,7 +246,7 @@ export function conferirComProva(
   return {
     ok: false,
     codigo: "PROVA_SEM_FRASE",
-    erro: `Não grave ainda: falta prova (${erros.map((e) => `${e.campo}: ${e.motivo}`).join("; ")}). Cite em provas a frase do cliente, copiada como ele escreveu (e em pergunta, a sua pergunta que ela respondeu). Se ele não disse, pergunte a ele.`,
+    erro: `Não grave ainda: falta prova (${erros.map((e) => `${e.campo}: ${MOTIVOS[e.motivo] ?? e.motivo}`).join("; ")}). Cite em provas a frase do cliente, copiada como ele escreveu (e em pergunta, a sua pergunta que ela respondeu). Se ele não disse, pergunte a ele.`,
   };
 }
 

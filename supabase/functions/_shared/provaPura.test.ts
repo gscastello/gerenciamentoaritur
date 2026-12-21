@@ -184,3 +184,25 @@ Deno.test("#759 prova: preço 0 no gabarito não é comparado; dois bairros cita
   assertEquals(compararProva(esperadas, acoes, { textoDoCliente: "aqui é cidade operária/ Santa Efigênia" }).resultado, "certo");
   assertEquals(compararProva(esperadas, acoes, { textoDoCliente: "moro na Cidade Operária, perto da Santa Efigênia" }).resultado, "errado");
 });
+
+Deno.test("prova: 3 passageiros em 3 endereços lançados numa reserva de 3 com os 3 endereços é pendente (dono decide), nunca errado", () => {
+  const trio = ["Rua A, 1", "Rua B", "Bairro C, Rua D"].map((d) => ({ ...esperada, direction: "volta", route_point_code: "pirapemas", pickup_neighborhood: null, unit_price: null, pickup_detail: d }));
+  const uma = criar({ direction: "volta", route_point_code: "pirapemas", pickup_neighborhood: null, quantity: 3, pickup_detail: "Rua A, 1; Rua B; Bairro C, Rua D", unit_price: 60 });
+  const r = compararProva(trio, [uma]);
+  assertEquals(r.resultado, "pendente");
+  assert(r.diferencas[0].startsWith("agrupou"));
+  // um endereço some do detalhe, ou a soma não bate: continua errado
+  assertEquals(compararProva(trio, [{ ...uma, pickup_detail: "Rua A, 1; Rua B" } as AcaoDaProva]).resultado, "errado");
+  assertEquals(compararProva(trio, [{ ...uma, quantity: 2 } as AcaoDaProva]).resultado, "errado");
+});
+
+Deno.test("prova: 'Só 1 passagem, né?' pede confirmação (o 'sim' da prova responde)", () => {
+  assert(pedeConfirmacao("Só 1 passagem, né? Volta terça 01/12, da Farmácia em Cantanhede pra São Luís."));
+  assert(!pedeConfirmacao("Qual o seu nome, né?"));
+});
+
+Deno.test("prova: encomenda passada para a equipe sem reserva é certo; encomenda que o bot lança com reserva não", () => {
+  const enc = { ...esperada, type: "encomenda" };
+  assertEquals(compararProva([enc], [{ tipo: "chamar_atendente", texto: "encomenda", turno: 1 }]).resultado, "certo");
+  assertEquals(compararProva([enc], []).resultado, "faltou");
+});
