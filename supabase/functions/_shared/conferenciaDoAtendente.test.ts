@@ -341,3 +341,10 @@ Deno.test("#809 alteração: só o que muda é conferido", () => {
   const soPonto = { ...ctx, alteracao: { ...nada, ponto: true, quantidadeAntes: 1 } };
   assertEquals(codigo(conferirPedidoDoAtendente(volta, [falou("vou sair de outro lugar", 1)], soPonto)), "CIDADE_DA_VOLTA");
 });
+
+Deno.test("#809 data corrigida depois de perguntarmos o endereço também é pega", () => {
+  const falas = [falou("duas passagens pra sexta-feira à tarde", 1), falou("Qual o endereço?", 2, "equipe"), falou("é pra terça-feira à tarde", 5)];
+  assertEquals(diaCorrigido(falas, "2026-12-11", "2026-12-10"), ["2026-12-15"]);
+  // se fomos nós que falamos de outro dia, é outra conversa
+  assertEquals(diaCorrigido([falou("sexta", 1), falou("E a volta, terça?", 2, "equipe"), falou("terça", 3)], "2026-12-11", "2026-12-10"), null);
+});

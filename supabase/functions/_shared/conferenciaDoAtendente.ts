@@ -231,7 +231,7 @@ const diaMes = (d: string) => d.split("-").reverse().slice(0, 2).join("/");
 
 /**
  * O cliente falou um dia e LOGO DEPOIS outro, sem repetir o primeiro ("sexta à tarde", "terça-feira à tarde"):
- * devolve os dias da fala mais nova. Só em falas dele seguidas (até 10 min, sem resposta nossa no meio): dias
+ * devolve os dias da fala mais nova. Só em até 10 min e sem nós falarmos de dia no meio (no caso real a equipe perguntou o endereço): dias
  * soltos ao longo da conversa são outra viagem ou conversa, e medidos viravam pergunta à toa (issue #809).
  */
 export function diaCorrigido(conversa: FalaDoPedido[], data: string, hoje: string): string[] | null {
@@ -241,7 +241,7 @@ export function diaCorrigido(conversa: FalaDoPedido[], data: string, hoje: strin
   const [antes, ultima] = doCliente.filter((f) => dias(f).length).slice(-2);
   if (!ultima || dias(ultima).includes(data) || !dias(antes).includes(data)) return null;
   const entre = conversa.slice(conversa.indexOf(antes) + 1, conversa.indexOf(ultima));
-  if (entre.some((f) => f.quem !== "cliente") || Date.parse(ultima.em) - Date.parse(antes.em) > 10 * 60_000) return null;
+  if (entre.some((f) => f.quem !== "cliente" && datasEscritas([{ texto: f.texto, em: f.em }]).length) || Date.parse(ultima.em) - Date.parse(antes.em) > 10 * 60_000) return null;
   // confirmado por ele depois ("Então é sexta?" → "isso")
   if (datasConfirmadas(conversa.slice(conversa.indexOf(ultima)), false).includes(data)) return null;
   return dias(ultima);
