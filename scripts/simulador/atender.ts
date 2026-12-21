@@ -15,7 +15,7 @@ import { join } from "jsr:@std/path@1";
 import { faltas, URL_FALSA, usarBanco } from "./stubEspelho.ts";
 import { chaveRpc, type Linha } from "./postgrest.ts";
 import { pseudonimizar } from "./pseudonimo.ts";
-import { type Gabarito, responderOutraViagem, responderPorRegra } from "./clienteSimulado.ts";
+import { esperaResposta, type Gabarito, responderOutraViagem, responderPorRegra } from "./clienteSimulado.ts";
 
 const args = parseArgs(Deno.args, { string: ["espelho", "so", "max", "voltas", "rep"] });
 const CASA = Deno.env.get("USERPROFILE") ?? Deno.env.get("HOME")!;
@@ -193,7 +193,7 @@ for (const c of casos) {
     }, async (fala, voltas, criadas) => {
       // já reservou: o cliente só responde se o caso ainda espera outra viagem (senão o fecho "qual o nome?" gastaria o passageiro à toa)
       const falta = esperadoBruto.some((e) => (e.type ?? "passagem") === "passagem" && !criadas.some((a) => a.tipo === "criar" && a.trip_date === e.trip_date && a.direction === e.direction));
-      if (criadas.length && !falta) return null;
+      if ((criadas.length && !falta) || !esperaResposta(fala)) return null;
       if (criadas.length) {
         const o = responderOutraViagem(fala, esperadoBruto as Gabarito[]);
         if (o) return voltas < MAX_VOLTAS ? { texto: o, origem: "regra" } : null;

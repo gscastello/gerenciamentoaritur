@@ -8,7 +8,7 @@
 
 import { converterMensagensDoChatwoot, converterObservacoes, diaCivil, type MensagemDaConversa } from "./agentePuro.ts";
 import type { AcaoDaProva } from "./provaPura.ts";
-import { historicoDoTurno, MAX_SIM_DA_PROVA, pedeConfirmacao, perguntou, SIM_DA_PROVA, turnosDoCliente } from "./provaPura.ts";
+import { historicoDoTurno, MAX_SIM_DA_PROVA, pedeConfirmacao, SIM_DA_PROVA, turnosDoCliente } from "./provaPura.ts";
 import { montarSistema, rodarAgente } from "./agente.ts";
 import type { ContextoDoAgente, ProvaDoAtendente } from "./agenteFerramentas.ts";
 import { runWithBotContext } from "./botContext.ts";
@@ -123,8 +123,8 @@ export async function simularAtendimento(c: {
           sims++;
           const em = new Date(Date.parse(turnos[i].em) + 60_000).toISOString();
           turnos.push({ mensagens: [{ quem: "cliente", texto: SIM_DA_PROVA, em }], em, sintetico: true });
-        } else if (cliente && i === turnos.length - 1 && voltas < MAX_VOLTAS_DO_CLIENTE && resposta && perguntou(resposta)) {
-          // pergunta nova (dado que falta): o cliente simulado responde pelo gabarito, sem IA paga
+        } else if (cliente && i === turnos.length - 1 && voltas < MAX_VOLTAS_DO_CLIENTE && resposta) {
+          // pergunta nova (dado que falta): o cliente simulado decide se a fala pede resposta e responde pelo gabarito, sem IA paga
           // reservou e ainda pergunta (ex.: "e a outra data?"): quem decide se o cliente responde é ele, pelo que o caso ainda espera
           const r = await cliente(resposta, voltas, acoes.filter((a) => a.tipo === "criar"));
           if (r) {

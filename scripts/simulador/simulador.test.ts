@@ -119,7 +119,7 @@ Deno.test("postgrest: embutido com apelido lê do nome da tabela", () => {
 });
 
 // ---- cliente simulado e atualização do espelho (dados inventados) ----
-import { responderPorRegra } from "./clienteSimulado.ts";
+import { esperaResposta, responderPorRegra } from "./clienteSimulado.ts";
 import { extrairJson, mesclar, SPECS, sqlDaPagina, sqlDasRpcs } from "./atualizar-espelho.ts";
 
 const GAB = [{ type: "passagem", trip_date: "2026-03-12", direction: "volta", route_point_code: "pirapemas", quantity: 2, pickup_neighborhood: null }];
@@ -191,4 +191,30 @@ Deno.test("cliente simulado: datas da Ida e da Volta", () => {
   assertEquals(responderPorRegra(q, g, NOME), "Ida dia 13/03 e Volta dia 15/03");
   assertEquals(responderPorRegra(q, [g[0], g[0]], NOME), "dia 13/03");
   assertEquals(responderPorRegra("Qual é a Ida, 13/03 ou 15/03?", g, NOME), null);
+});
+
+Deno.test("cliente simulado: pedido do sim sem interrogação", () => {
+  const fala = "Aguardo o seu sim para eu agendar as 2 passagens.";
+  assert(esperaResposta(fala));
+  assertEquals(responderPorRegra(fala, GAB, NOME), "Sim, pode confirmar.");
+  assert(!esperaResposta("Anotei, 2 passagens na volta."));
+});
+
+Deno.test("cliente simulado: confere a data citada pelo atendente", () => {
+  const fala = (dia: string) => `Você disse domingo dia 3, mas o próximo domingo é dia ${dia}. É esse domingo, dia ${dia} de março?`;
+  assertEquals(responderPorRegra(fala("12"), GAB, NOME), "Sim");
+  assertEquals(responderPorRegra(fala("15"), GAB, NOME), "Não, dia 12/03");
+});
+
+Deno.test("cliente simulado: outras formas de perguntar a cidade", () => {
+  assertEquals(responderPorRegra("A Travessa Um é em qual cidade?", GAB, NOME), "Pirapemas");
+  assert(esperaResposta("Me diz a cidade."));
+  assertEquals(responderPorRegra("Me diz a cidade.", GAB, NOME), "Pirapemas");
+});
+
+Deno.test("cliente simulado: bairro e terminal respondem com o bairro e o detalhe do gabarito", () => {
+  const g = [{ ...GAB[0], pickup_neighborhood: "Centro", pickup_detail: "Praça Um" }];
+  assertEquals(responderPorRegra("Qual o bairro?", g, NOME), "Praça Um, bairro Centro");
+  assertEquals(responderPorRegra("Esse terminal fica na Cohab Anil?", g, NOME), "Praça Um, bairro Centro");
+  assertEquals(responderPorRegra("Esse terminal fica na Cohab Anil?", GAB, NOME), null);
 });
