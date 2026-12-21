@@ -4,10 +4,12 @@
 //
 //   deno run --allow-env --allow-read --allow-write --allow-run scripts/simulador/atender.ts [--so id,id] [--max 5] [--voltas 4]
 //   SIM_MODELO=eco  -> não chama modelo nenhum (testa só o encanamento)
-//   SIM_MODELO=arquivo -> o modelo (e o passageiro, quando a regra não cobre) é um agente que responde por arquivo
+//   SIM_MODELO=arquivo -> o modelo é um agente que responde por arquivo
+//   SIM_PASSAGEIRO=agente -> quando a regra não cobre, o passageiro é um agente que responde por arquivo
 // Quando o atendente faz uma pergunta nova e as mensagens reais acabaram, o passageiro simulado responde (turno
-// sintético, marcado no relatório): primeiro por regra a partir do gabarito do caso, depois (só no modo arquivo) por
-// um agente com o gabarito como contexto. A nota vem sempre do código (compararProva).
+// sintético, marcado no relatório): primeiro por regra a partir do gabarito do caso; se a regra não cobre, o texto
+// fixo "Não sei agora, depois eu te falo" (o pedido do passageiro-agente contém o gabarito: quem faz o Arion não pode
+// lê-lo, por isso ele só existe com SIM_PASSAGEIRO=agente). A nota vem sempre do código (compararProva).
 import { parseArgs } from "jsr:@std/cli@1/parse-args";
 import { join } from "jsr:@std/path@1";
 import { faltas, URL_FALSA, usarBanco } from "./stubEspelho.ts";
@@ -132,9 +134,9 @@ const nomes = new Map((tabelas.route_points ?? []).map((p) => [String(p.code), S
 const nomeDoPonto = (c: string) => nomes.get(c) ?? c;
 const MAX_VOLTAS = Number(args.voltas ?? 6);
 
-/** Passageiro-agente: só no modo arquivo e só quando a regra não cobre. O gabarito é o único contexto. */
+/** Quando a regra não cobre: texto fixo, ou o passageiro-agente (SIM_PASSAGEIRO=agente), com o gabarito como único contexto. */
 async function passageiroPorAgente(fala: string, gabarito: Gabarito[]): Promise<string | null> {
-  if (Deno.env.get("SIM_MODELO") !== "arquivo") return null;
+  if (Deno.env.get("SIM_PASSAGEIRO") !== "agente") return "Não sei agora, depois eu te falo";
   const pedido = JSON.stringify({
     instrucoes: "Você é o PASSAGEIRO de uma conversa de WhatsApp com o atendente de uma empresa de transporte. Responda à última fala do atendente em UMA mensagem curta, em português informal de cliente, " +
       "usando SÓ o gabarito abaixo (a viagem que você quer). Responda só o que foi perguntado. Se o gabarito não tem a informação, responda que não sabe/não lembra, ou use texto null para não responder. Nunca invente dado. " +
@@ -180,7 +182,7 @@ for (const c of casos) {
       const regra = responderPorRegra(fala, esperadoBruto as Gabarito[], nomeDoPonto);
       if (regra) return { texto: regra, origem: "regra" };
       const agente = await passageiroPorAgente(fala, esperadoBruto as Gabarito[]);
-      return agente ? { texto: agente, origem: "agente" } : null;
+      return agente ? { texto: agente, origem: Deno.env.get("SIM_PASSAGEIRO") === "agente" ? "agente" : "fixo" } : null;
     };
     const r = await simularAtendimento({
       conversationId: c.conversation_id,
@@ -212,7 +214,7 @@ for (const c of casos) {
     placar[cmp.resultado] = (placar[cmp.resultado] ?? 0) + 1;
     const sint = r.turnos.filter((t) => t.sintetico);
     const porOrigem = (o: string) => sint.filter((t) => t.origem === o).length;
-    linha = `${String(c.id).slice(0, 8)} ${cmp.resultado} turnos=${r.turnos.length} sinteticos=${sint.length}(sim:${sint.filter((t) => !t.origem).length} regra:${porOrigem("regra")} agente:${porOrigem("agente")}) ${JSON.stringify(cmp.diferencas)}`;
+    linha = `${String(c.id).slice(0, 8)} ${cmp.resultado} turnos=${r.turnos.length} sinteticos=${sint.length}(sim:${sint.filter((t) => !t.origem).length} regra:${porOrigem("regra")} agente:${porOrigem("agente")} fixo:${porOrigem("fixo")}) ${JSON.stringify(cmp.diferencas)}`;
     relatorio.push({ caso: String(c.id).slice(0, 8), resultado: cmp.resultado, diferencas: cmp.diferencas, turnos: r.turnos, acoes: r.acoes });
   } catch (e) {
     const pendente = (e as Error).message === "PENDENTE";

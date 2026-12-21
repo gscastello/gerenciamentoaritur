@@ -3,7 +3,7 @@
 // O PASSAGEIRO do simulador: quando o atendente faz uma pergunta nova e acabaram as mensagens reais do caso, responde
 // SEM IA paga e SEM inventar: só o que o gabarito do caso (bot_casos.esperado) sabe e só o que foi perguntado, em
 // linguagem curta de cliente. Se a pergunta toca algo que o gabarito não cobre (ou é ambígua, com várias viagens
-// diferentes), devolve null e o atendente do simulador cai no passageiro-agente (arquivo, ver atender.ts).
+// diferentes), devolve null e o atendente do simulador responde o texto fixo (ou o passageiro-agente, ver atender.ts).
 // Puro: sem rede, sem Deno.env. A nota do caso continua vindo de provaPura.compararProva, nunca daqui.
 
 export type Gabarito = {
