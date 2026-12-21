@@ -31,6 +31,7 @@ Rodam como `postgres` (superusuário); os testes de papel usam `set local role a
 | `07-permissoes.sql` | `anon` sem EXECUTE em nenhuma `rpc_bot_*`/`rpc_tarefa*`/`rpc_licao*`/`rpc_arion*`/`rpc_operacao*`/`fn_*` interna (lista por query); `authenticated` só no conjunto exato de RPCs de painel; escrita do bot só `service_role`; admin passa e não-admin é barrado | `OK: anon sem EXECUTE, authenticated só nas RPCs de painel, admin passa, não-admin barrado` |
 | `07b-papel-sem-cadastro.sql` | Login válido que não está em `users` (`fn_has_role` = NULL) é barrado nas RPCs de painel (issue #727). A migração 167 já está aplicada para tarefas, lições e Arion; faltou `rpc_bot_acerto` | **FALHA (ACHADO 4)**: `ACHADO: login sem cadastro passa a guarda em: {rpc_bot_acerto}` |
 | `08-telefone.sql` | `fn_normalizar_telefone`; com e sem nono dígito, com 55, `+`, máscara e zero à esquerda casam o mesmo cliente; reserva por qualquer forma reaproveita o cliente (nenhum duplicado); telefone curto é recusado | `OK: telefone com e sem nono dígito casa o mesmo cliente` |
+| `12-aviso-e-ficha.sql` | Janela de 2 h (segunda sai antes), aviso "em cima da hora" sem repetir, ficha preenchida pelas reservas e item arquivado não volta (182/183) | `OK: aviso em cima da hora e ficha` |
 
 Rodadas em 15/12/2026 no projeto de produção, todas dentro de transação desfeita. `whatsapp_messages` e
 `avisos_passageiros`: nenhum teste insere nelas; `avisos_passageiros` ficou em 1.041 antes e depois. `whatsapp_messages` subiu 9

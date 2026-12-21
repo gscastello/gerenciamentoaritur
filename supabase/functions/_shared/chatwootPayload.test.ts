@@ -6,6 +6,7 @@ import {
   extrairPedidoDeTeste,
   audiosTranscritos,
   textoComContatos,
+  coordenadasDoTexto,
   textoDosAnexos,
 } from "./chatwootPayload.ts";
 
@@ -285,4 +286,10 @@ Deno.test("#482 transcrição feita pelo bot: o que baixar, onde pôr o texto e 
   assertEquals(transcricaoRepetida("[áudio: Quero ir amanhã]", [{ file_type: "audio", transcribed_text: "Quero ir amanhã" }]), true);
   assertEquals(transcricaoRepetida("Quero ir amanhã", [{ file_type: "audio" }]), false);
   assertEquals(transcricaoRepetida("[áudio: Quero ir amanhã]", []), false);
+});
+
+Deno.test("#807: coordenadas saem do texto da localização", () => {
+  const texto = textoDosAnexos([{ file_type: "location", coordinates_lat: -2.53, coordinates_long: -44.28 }]);
+  assertEquals(coordenadasDoTexto(texto), { lat: -2.53, lng: -44.28 });
+  assertEquals(coordenadasDoTexto("Rua das Flores"), null);
 });
