@@ -10,6 +10,8 @@
 import { acharPonto, valorDoPedido } from "./agenteFerramentas.ts";
 import { areaDoDesembarque, diaCivil } from "./agentePuro.ts";
 import { custoUsd, MODELOS } from "./assistentePuro.ts";
+import { registrarCustoDaIa } from "./custoDaIa.ts";
+import type { UsoComPesquisa } from "./custoDaIaPuro.ts";
 import { chatwootClient } from "./chatwootClient.ts";
 import { embarqueNoCaminhoDe } from "./embarqueNoCaminho.ts";
 import { enderecoTrocado, mensagemDeConfirmacao, mensagemDeSoma, type ReservaParaConfirmar } from "./confirmacaoAoCliente.ts";
@@ -188,9 +190,10 @@ async function chamarRevisor(
   conteudo: string,
   modelo = MODELO,
   ferramenta: { name: string } = FERRAMENTA_DA_REVISAO,
-): Promise<{ entrada: Linha | null; custo: number }> {
+): Promise<{ entrada: Linha | null; custo: number; uso?: UsoComPesquisa; latenciaMs?: number }> {
   const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
   if (!apiKey) throw new Error("Falta ANTHROPIC_API_KEY nos secrets da função.");
+  const inicio = Date.now();
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
@@ -208,7 +211,7 @@ async function chamarRevisor(
   if (!res.ok) throw new Error(`revisor: ${res.status} ${(await res.text()).slice(0, 200)}`);
   const corpo = await res.json();
   const bloco = (corpo.content ?? []).find((b: Linha) => b.type === "tool_use" && b.name === ferramenta.name);
-  return { entrada: bloco?.input ?? null, custo: custoUsd(modelo, corpo.usage) };
+  return { entrada: bloco?.input ?? null, custo: custoUsd(modelo, corpo.usage), uso: corpo.usage, latenciaMs: Date.now() - inicio };
 }
 
 /**
@@ -933,6 +936,12 @@ export async function tratarReservaDeOutro(
       TRIAGEM || MODELOS.rapido,
       FERRAMENTA_TRIAGEM,
     );
+    // fora de revisoes_reservas: o custo desta chamada só fica em ia_custos (a revisão abaixo grava o dela lá)
+    await registrarCustoDaIa("revisor", TRIAGEM || MODELOS.rapido, lida.uso, {
+      conversationId: entrada.chatwootConversationId,
+      operacaoId: crypto.randomUUID(),
+      latenciaMs: lida.latenciaMs,
+    });
     const triagem = triagemValida(lida.entrada);
     evento("reserva_de_outro_triagem", { conversa: entrada.chatwootConversationId, acao: triagem?.acao ?? null, custo: lida.custo });
     if (!triagem || triagem.acao === "outro") return { resultado: "nao_e", custo: lida.custo };
@@ -1088,6 +1097,11 @@ export async function responderPedidoAoDono(chatwoot: number): Promise<boolean> 
       TRIAGEM || MODELOS.rapido,
       FERRAMENTA_RESPOSTA,
     );
+    await registrarCustoDaIa("revisor", TRIAGEM || MODELOS.rapido, lida.uso, {
+      conversationId: chatwoot,
+      operacaoId: crypto.randomUUID(),
+      latenciaMs: lida.latenciaMs,
+    });
     const resposta = lida.entrada?.resposta;
     evento("reserva_de_outro_resposta", { conversa: chatwoot, resposta: resposta ?? null, custo: lida.custo });
     if (resposta === "nao") return await paraEquipe("Quem marcou NÃO autorizou: a reserva fica como está. Avise quem pediu.");

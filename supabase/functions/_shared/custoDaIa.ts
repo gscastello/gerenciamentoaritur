@@ -1,7 +1,7 @@
 // supabase/functions/_shared/custoDaIa.ts
 //
 // Custo de cada chamada à IA que ainda não tinha registro no banco (issue #566): Agendado, atendente,
-// bairro pela internet, comprovante e aprendizado. O revisor (revisoes_reservas) e o assistente
+// bairro pela internet, comprovante, aprendizado e a reserva de outro do revisor. O resto do revisor (revisoes_reservas) e o assistente
 // (assistente_uso) já gravavam o seu; a aba Sistema soma tudo (rpc_custo_da_ia).
 // Melhor esforço: falha aqui nunca derruba o atendimento.
 // Desde a #739 grava também tokens e metadados (migração 170); se as colunas novas ainda não
@@ -11,7 +11,7 @@ import { linhaBasica, linhaCompleta, type ExtraDoCusto, type UsoComPesquisa } fr
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 
 export async function registrarCustoDaIa(
-  origem: "agendado" | "atendente" | "bairro" | "comprovante" | "aprendizado",
+  origem: "agendado" | "atendente" | "bairro" | "comprovante" | "aprendizado" | "revisor",
   modelo: string,
   uso: UsoComPesquisa | null | undefined,
   extra?: ExtraDoCusto,
