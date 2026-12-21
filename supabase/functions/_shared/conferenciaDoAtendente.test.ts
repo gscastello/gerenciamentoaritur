@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { telefoneNaConversa, bairroRepetidoPeloCliente, cidadeDeCostumeDaVolta, conferirComProva, conferirUmaReservaPorEndereco, conferirPedidoDoAtendente, diasAindaSemReserva, trechoDoPedidoAtual } from "./conferenciaDoAtendente.ts";
+import { soFlagsPerguntadas, telefoneNaConversa, bairroRepetidoPeloCliente, cidadeDeCostumeDaVolta, conferirComProva, conferirUmaReservaPorEndereco, conferirPedidoDoAtendente, diasAindaSemReserva, trechoDoPedidoAtual } from "./conferenciaDoAtendente.ts";
 import { PERGUNTA_ILEGIVEL } from "./pedidoPuro.ts";
 
 // 10/12/2026 (quinta) às 10h de São Luís = 13h UTC; dados inventados
@@ -227,4 +227,21 @@ Deno.test("mesmo endereço com 2+ telefones de outras pessoas é recusado até o
   assertEquals(conferir(dois, true).ok, true);
   assertEquals(conferir("Rua Beta, 5, o outro é 98 91111-1111, casa 1234, R$ 150,00").ok, true);
   assertEquals(conferir("Rua Beta, 5. Meu número 98 90000-0000 e o dela 91111-1111").ok, true);
+});
+
+Deno.test("flag do modelo só vale depois da pergunta do código, num turno seguinte", () => {
+  const args = { conferido_com_cliente: true, em_pe: true };
+  const salvo = { perguntas: ["#QUANTIDADE_SEM_PROVA"], ultima_mensagem_id: 5 };
+  assertEquals(soFlagsPerguntadas(args, salvo, 6), { conferido_com_cliente: true } as typeof args);
+  assertEquals(soFlagsPerguntadas(args, salvo, 5), {} as typeof args);
+  assertEquals(soFlagsPerguntadas(args, null, 6), {} as typeof args);
+});
+
+Deno.test("ponto escrito na Ida diferente do lido vira pergunta", () => {
+  const r = conferirPedidoDoAtendente(
+    { data: "2026-12-11", direcao: "ida", ponto: "retorno", quantidade: 1 },
+    [{ quem: "cliente", texto: "amanhã, espero na rodoviária", em: "2026-12-10T11:00:00-03:00" }],
+    { hoje: "2026-12-10" },
+  );
+  assertEquals(!r.ok && r.codigo, "PONTO_A_CONFERIR");
 });

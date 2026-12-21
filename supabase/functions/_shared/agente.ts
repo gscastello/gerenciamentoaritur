@@ -225,8 +225,9 @@ async function contextoDoCliente(
     // na prova, ficha e pedido de hoje podem ter nascido da própria conversa: ficam de fora
     if (!ctx.prova && ctx.conversationId) {
       const pedido = await carregarPedido(ctx.conversationId);
-      if (pedido && (pedido.itens.length || pedido.perguntas.length)) {
-        const { status, itens, faltando, perguntas } = pedido;
+      const perguntas = pedido?.perguntas.filter((p) => !p.startsWith("#")) ?? [];
+      if (pedido && (pedido.itens.length || perguntas.length)) {
+        const { status, itens, faltando } = pedido;
         juntar(
           `PEDIDO EM ANDAMENTO NESTA CONVERSA (sua memória; não pergunte de novo o que já está aqui. Se uma mensagem mais nova do cliente disser outra coisa, vale a mensagem; para gravar, a prova continua sendo a conversa): ${JSON.stringify({ status, itens, faltando, perguntas_ja_feitas: perguntas })}`,
           doTurno,
@@ -538,7 +539,7 @@ export async function responderComAgente(
       content: { text: texto, agente: true },
     });
 
-  const doPedido = () => ({ itens: ctx.anotado?.itens, desistiu: ctx.anotado?.desistiu, feitos: ctx.feitos });
+  const doPedido = () => ({ itens: ctx.anotado?.itens, desistiu: ctx.anotado?.desistiu, feitos: ctx.feitos, codigos: ctx.perguntasDoCodigo });
 
   try {
     const { system, fontes: fontesBase } = await montarSistema(agora, entrada.telefone, { ctx, historico });

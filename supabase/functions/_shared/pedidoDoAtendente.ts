@@ -37,6 +37,12 @@ export async function carregarPedido(conversationId: string): Promise<PedidoSalv
   }
 }
 
+/** As 5 últimas perguntas ao cliente mais os códigos das que o código mandou fazer (não se empurram). */
+function perguntasDoPedido(antes: string[], pergunta: string | null, codigos: string[]) {
+  const texto = [...antes.filter((p) => !p.startsWith("#")), ...(pergunta ? [pergunta] : [])].slice(-5);
+  return [...texto, ...new Set([...antes.filter((p) => p.startsWith("#")), ...codigos.map((c) => `#${c}`)])];
+}
+
 export async function salvarFimDoTurno(
   conversationId: string,
   mensagemId: number,
@@ -49,6 +55,8 @@ export async function salvarFimDoTurno(
     resposta?: string;
     /** o resumo que acabou de ir ao cliente: o pedido fica esperando o sim */
     resumo?: ItemDoPedido[];
+    /** perguntas que o código mandou fazer (guardadas como "#CODIGO" em perguntas) */
+    codigos?: string[];
     /** abrir um pedido se não houver nenhum aberto */
     abrir: boolean;
   },
@@ -73,7 +81,7 @@ export async function salvarFimDoTurno(
         p_status: status,
         p_versao: atual?.versao ?? 0,
         p_extra: {
-          ...(fim.resposta != null ? { perguntas: [...(atual?.perguntas ?? []), ...(pergunta ? [pergunta] : [])].slice(-5) } : {}),
+          ...(fim.resposta != null || fim.codigos?.length ? { perguntas: perguntasDoPedido(atual?.perguntas ?? [], pergunta, fim.codigos ?? []) } : {}),
           ...(ids.length ? { reservation_ids: [...new Set([...(atual?.reservation_ids ?? []), ...ids])] } : {}),
           ...(resumo ? { resumo_enviado: resumo } : {}),
           ...(fim.equipe ? { motivo_equipe: fim.equipe.slice(0, 300) } : {}),
