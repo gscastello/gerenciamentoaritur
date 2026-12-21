@@ -50,6 +50,7 @@ async function lerComOModelo(bytes: Uint8Array, tipo: string, hoje: string): Pro
   const anexo = tipo === "application/pdf"
     ? { type: "document", source: { type: "base64", media_type: "application/pdf", data: base64(bytes) } }
     : { type: "image", source: { type: "base64", media_type: tipo, data: base64(bytes) } };
+  const inicio = Date.now();
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
@@ -65,7 +66,7 @@ async function lerComOModelo(bytes: Uint8Array, tipo: string, hoje: string): Pro
   });
   if (!res.ok) throw new Error(`API ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const r = await res.json();
-  await registrarCustoDaIa("comprovante", MODELO, r.usage);
+  await registrarCustoDaIa("comprovante", MODELO, r.usage, { operacaoId: crypto.randomUUID(), latenciaMs: Date.now() - inicio });
   evento("bot_comprovante_lido", { entrada: r.usage?.input_tokens ?? null, saida: r.usage?.output_tokens ?? null });
   // biome-ignore lint/suspicious/noExplicitAny: blocos da API
   const bloco = (r.content ?? []).find((c: any) => c.type === "tool_use");

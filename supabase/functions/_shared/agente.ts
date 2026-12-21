@@ -398,12 +398,15 @@ export async function rodarAgente(
 
   let resposta = "";
   let modelo = MODELO_RAPIDO || MODELO;
+  const operacaoId = crypto.randomUUID(); // junta em ia_custos as chamadas desta resposta
   for (let volta = 0; volta < MAX_VOLTAS; volta++) {
+    const inicio = Date.now();
     const res = await chamarModelo(system, messages, modelo);
+    const latenciaMs = Date.now() - inicio;
     uso = somarUso(uso, res.usage);
     // o fallback pode ter respondido com outro modelo: o preço é o de quem respondeu
     custo += custoUsd(String(res.model ?? modelo), res.usage);
-    await registrarCustoDaIa("atendente", String(res.model ?? modelo), res.usage);
+    await registrarCustoDaIa("atendente", String(res.model ?? modelo), res.usage, { operacaoId, latenciaMs });
     // recusa (sem modelo de reserva que aceite): sem resposta segura, a equipe assume
     if (res.stop_reason === "refusal") {
       evento("bot_agente_recusa", { conversa, categoria: res.stop_details?.category ?? null });
