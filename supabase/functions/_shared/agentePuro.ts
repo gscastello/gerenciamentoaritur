@@ -892,6 +892,11 @@ export type LugarDeSaoLuis = {
  * equipe vence; senão, o bairro com mais evidência, se for pelo menos o dobro do
  * segundo (empate ou dúvida não chuta). Devolve também o lugar que decidiu.
  */
+/** Bairro achado por pesquisa na internet ou só por localização enviada: o bot pergunta "é X?" em vez de afirmar (issue #823). */
+export function bairroDeFonteIncerta(fonte: string | null | undefined): boolean {
+  return fonte === "internet" || fonte === "localizacao";
+}
+
 export function bairroPelosLugares(
   lugares: LugarDeSaoLuis[],
 ): { bairro: string; lugar: string; vezes: number; confirmado: boolean } | null {

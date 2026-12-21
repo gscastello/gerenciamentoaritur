@@ -39,6 +39,7 @@ import {
   perguntaSemResposta,
   diaPorExtenso,
   pontosDoDia,
+  bairroDeFonteIncerta,
 } from "./agentePuro.ts";
 import { detalhesDaAlteracao, lugaresAMais, montarAlteracao, mudaOValor, type ReservaAtual } from "./alteracaoPura.ts";
 import { resolverBairro } from "./bairroResolver.ts";
@@ -636,7 +637,7 @@ async function precoDaVoltaPeloDesembarque(
   if (!achado) {
     const deduzido = await resolverBairro(como.texto).catch(() => null);
     // a pesquisa na internet acha numa hora e não acha na outra: não mexe em valor já gravado (issue #525)
-    incerto = deduzido?.fonte === "internet";
+    incerto = bairroDeFonteIncerta(deduzido?.fonte);
     if (deduzido) achado = (data ?? []).find((b: Linha) => b.neighborhood === deduzido.bairro) ?? null;
   }
   // lugar que não deu para ligar a um bairro: fica o valor base (a equipe confere)

@@ -15,7 +15,7 @@
 // Melhor esforço: falha aqui nunca derruba o atendimento.
 
 import { apelidosOrfaos, bairroDaTabela, bairroPelosLugares, bairroPorApelido, type LugarDeSaoLuis } from "./agentePuro.ts";
-import { coordenadasDoTexto } from "./chatwootPayload.ts";
+import { coordenadasDoTexto, ultimaLocalizacaoDaConversa } from "./chatwootPayload.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 
 function evento(nome: string, dados: Record<string, unknown>) {
@@ -31,7 +31,7 @@ type Bloco = Record<string, any>;
  * Bairro da tabela para um endereço que não bate com nenhum bairro dela.
  * `texto`: o que o cliente disse (residencial, condomínio, rua…).
  */
-export async function resolverBairro(texto: string | null | undefined, conversa?: number): Promise<BairroDeduzido | null> {
+export async function resolverBairro(texto: string | null | undefined, conversa?: number, textosDaConversa: string[] = []): Promise<BairroDeduzido | null> {
   const t = String(texto ?? "").trim();
   if (t.length < 4) return null;
   try {
@@ -65,7 +65,7 @@ export async function resolverBairro(texto: string | null | undefined, conversa?
       };
     }
 
-    const gps = coordenadasDoTexto(t);
+    const gps = coordenadasDoTexto(t) ?? ultimaLocalizacaoDaConversa(textosDaConversa);
     if (gps) {
       const { data: perto } = await supabaseAdmin.rpc("fn_bairro_pela_localizacao", { p_lat: gps.lat, p_lng: gps.lng });
       if (typeof perto === "string" && bairros.includes(perto)) {

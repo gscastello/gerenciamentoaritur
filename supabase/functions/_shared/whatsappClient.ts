@@ -21,7 +21,7 @@ import { formatarOpcoes, type Opcao } from "./opcoes.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 import { PREFIXO_DO_TESTE } from "./agentePuro.ts";
 
-async function enviar(texto: string, opcoes: Opcao[] | null) {
+async function enviar(texto: string, opcoes: Opcao[] | null, comBotoes = false) {
   const ctx = getBotContext();
   if (!ctx) throw new Error("Envio fora do contexto de uma conversa do Chatwoot.");
 
@@ -49,14 +49,22 @@ async function enviar(texto: string, opcoes: Opcao[] | null) {
       { private: true },
     );
   }
+  // botões só no envio real; se a API recusar, vai o texto simples (o "sim" por escrito sempre vale)
+  if (comBotoes) {
+    try {
+      return await chatwootClient.postBotoes(ctx.chatwootConversationId, texto);
+    } catch (err) {
+      console.log(JSON.stringify({ evento: "bot_aviso", aviso: "botoes_recusados", erro: String(err).slice(0, 200) }));
+    }
+  }
   return chatwootClient.postMessage(ctx.chatwootConversationId, texto);
 }
 
 export const whatsappClient = {
   // `to` (telefone) ficou na assinatura por compatibilidade; o destino vem
   // do contexto da conversa do Chatwoot.
-  sendText(_to: string, body: string) {
-    return enviar(body, null);
+  sendText(_to: string, body: string, comBotoes = false) {
+    return enviar(body, null, comBotoes);
   },
 
   /** Lista de opções (até 10 itens) — menu, pontos de embarque, reservas. */
