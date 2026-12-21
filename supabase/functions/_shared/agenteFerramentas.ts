@@ -221,7 +221,7 @@ export const FERRAMENTAS: Ferramenta[] = [
         bairro: { type: "string", description: "Bairro (busca em casa)." },
         endereco_embarque: { type: "string", description: "Rua/ponto de referência onde buscar, ou detalhe do local de embarque." },
         desembarque: { type: "string", description: "Onde ele desce: a cidade (São Luís, Pirapemas, Cantanhede ou cidade do caminho) e, se ele disse, o lugar. Opcional." },
-        enderecos_dos_passageiros: { type: "array", items: { type: "string" }, description: "Não use para gravar: se o cliente deu endereços de embarque DIFERENTES para várias pessoas, cada endereço é uma reserva (quantidade 1, o telefone da pessoa em telefone_passageiro). Chame uma vez por endereço." },
+        enderecos_dos_passageiros: { type: "array", items: { type: "string" }, description: "Obrigatório quando quantidade >= 2 e há endereco_embarque: TODOS os endereços de embarque que o cliente escreveu (um só, se todos sobem no mesmo). Se o cliente deu endereços de embarque DIFERENTES para várias pessoas, cada endereço é uma reserva (quantidade 1, o telefone da pessoa em telefone_passageiro). Chame uma vez por endereço." },
         forma_pagamento: { type: "string", enum: ["dinheiro", "pix", "cartao"] },
         cliente_confirmou: { type: "boolean", description: "true só se o cliente confirmou o resumo com um sim claro nesta conversa; senão false, e o sistema manda o resumo." },
         provas: PROVAS,
@@ -982,7 +982,7 @@ async function esperaOSim(
   ponto: string | null,
 ) {
   if (ctx.prova || getBotContext()?.shadow === true) {
-    return args.cliente_confirmou === true ? null : { ok: false, codigo: "FALTA_CONFIRMACAO", erro: "O cliente ainda não confirmou." };
+    return args.cliente_confirmou === true ? null : { ok: false, codigo: "FALTA_CONFIRMACAO", erro: "O cliente ainda não confirmou. Mostre o resumo ao cliente, espere o \"sim\" e chame de novo com os mesmos dados e cliente_confirmou=true." };
   }
   const salvo = await carregarPedido(ctx.conversationId);
   const mensagens = ctx.conversa.map((m: { id?: number; quem: string; texto: string }) => ({ id: m.id ?? 0, quem: m.quem, texto: m.texto }));
