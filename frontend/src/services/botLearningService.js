@@ -108,6 +108,8 @@ export const botLearningService = {
       .select(
         "id, customer_id, notes, status, evidence_count, last_seen_at, customer:customers(name)",
       )
+      // linha sem texto só guarda a ficha do cliente (183)
+      .neq("notes", "")
       .order("last_seen_at", { ascending: false })
       .limit(300);
     if (error) {

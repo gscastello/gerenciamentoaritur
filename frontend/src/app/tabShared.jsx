@@ -542,6 +542,7 @@ export function BuscaChip({ r, onCycle, dense = false }) {
 
 export const NOTIF_META = {
   lotacao: { label: "Lotação", Icon: Users },
+  em_cima_da_hora: { label: "Em cima da hora", Icon: CalendarClock },
   cancelamento: { label: "Cancelamento", Icon: X },
   mudanca_embarque: { label: "Mudança de embarque", Icon: MapPin },
   mudanca_desembarque: { label: "Mudança de desembarque", Icon: MapPin },

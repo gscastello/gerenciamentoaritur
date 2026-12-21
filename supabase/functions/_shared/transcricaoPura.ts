@@ -6,7 +6,8 @@
 const CONTEXTO =
   "Mensagem de WhatsApp de um passageiro da AriTur, vans e ônibus entre São Luís, Pirapemas e Cantanhede (Maranhão). " +
   "Palavras comuns: passagem, vaga, ida, volta, amanhã, hoje, Rodoviária, Retorno, Pirapemas, Cantanhede, São Luís, " +
-  "Bacabeira, Santa Rita, Miranda, Matões, Palmeiral, Povoado Sozinho, Campestre, Seu Ari.";
+  "Bacabeira, Santa Rita, Miranda, Matões, Palmeiral, Povoado Sozinho, Campestre, Seu Ari, " +
+  "Posto Carone, Aeroporto, Terminal do Maracanã, BR.";
 
 /** Até `maximo` nomes de lugares, sem repetir (maiúscula e acento não contam). */
 export function contextoDaTranscricao(lugares: (string | null | undefined)[], maximo = 60): string {
@@ -21,6 +22,17 @@ export function contextoDaTranscricao(lugares: (string | null | undefined)[], ma
     if (nomes.length >= maximo) break;
   }
   return nomes.length ? `${CONTEXTO} Ruas e lugares daqui (escreva assim quando forem ditos): ${nomes.join(", ")}.` : CONTEXTO;
+}
+
+/** Os bairros da tabela mais citados nas buscas (só nomes da tabela saem: texto livre nunca vai). */
+export function bairrosMaisUsados(citados: (string | null)[], tabela: string[], maximo = 30): string[] {
+  const chave = (t: string) => t.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim();
+  const vezes = new Map(tabela.map((b) => [chave(b), { nome: b, n: 0 }]));
+  for (const c of citados) {
+    const b = vezes.get(chave(c ?? ""));
+    if (b) b.n++;
+  }
+  return [...vezes.values()].filter((b) => b.n > 0).sort((a, b) => b.n - a.n).slice(0, maximo).map((b) => b.nome);
 }
 
 /**
