@@ -1,7 +1,8 @@
-import { Check, MessageCircle, PhoneCall, Plus, Sparkles, X } from "lucide-react";
+import { Check, ClipboardList, MessageCircle, PhoneCall, Plus, Sparkles, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { mensagemAmigavel } from "../../lib/erros.js";
 import { Skeleton, useReducedMotion } from "../../ui/motion/index.js";
+import { useAbrirPedido } from "../pedido/contexto.jsx";
 import { C, Card, ErrorBanner, Header, TextInput, digitos, tempoRelativo } from "../tabShared.jsx";
 
 /* ===================== PENDÊNCIAS (fila de atendimento) ===================== */
@@ -9,6 +10,7 @@ import { C, Card, ErrorBanner, Header, TextInput, digitos, tempoRelativo } from 
 // alguém abriu à mão ("ligar de volta para o cliente X"). Cada pendência
 // nova também toca o sino (database/32).
 export default function PendenciasTab({ pend, deepLink = null, onAssistente = null }) {
+  const abrirPedido = useAbrirPedido();
   const [novo, setNovo] = useState({ subject: "", detail: "", phone: "" });
   // tocar num passageiro da faixa vermelha abre aqui, na pendência dele (issue #476)
   const destacada = deepLink?.kind === "pendencia" ? deepLink.id : null;
@@ -228,6 +230,16 @@ export default function PendenciasTab({ pend, deepLink = null, onAssistente = nu
                   </button>
                 )}
                 <div className="mt-2 flex items-center gap-2 flex-wrap">
+                  {abrirPedido && (p.phone || p.meta?.reservation_id) && (
+                    <button
+                      type="button"
+                      onClick={() => abrirPedido({ pendenciaId: p.id })}
+                      className="btn-press flex items-center gap-1.5 text-[13px] px-3 min-h-[44px] rounded-xl font-semibold"
+                      style={{ background: C.panel2, color: C.ink }}
+                    >
+                      <ClipboardList size={14} /> Ver pedido
+                    </button>
+                  )}
                   {tel && (
                     <a
                       href={`https://wa.me/55${tel}`}
