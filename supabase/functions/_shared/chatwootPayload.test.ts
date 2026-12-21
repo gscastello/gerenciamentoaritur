@@ -293,3 +293,10 @@ Deno.test("#807: coordenadas saem do texto da localização", () => {
   assertEquals(coordenadasDoTexto(texto), { lat: -2.53, lng: -44.28 });
   assertEquals(coordenadasDoTexto("Rua das Flores"), null);
 });
+
+Deno.test("ultimaLocalizacaoDaConversa: pega a última localização enviada, mesmo fora do endereço (#823)", async () => {
+  const { ultimaLocalizacaoDaConversa } = await import("./chatwootPayload.ts");
+  const msgs = ["[localização — https://maps.google.com/?q=-2.5,-44.2]", "rua tal", "[localização — https://maps.google.com/?q=-2.53,-44.28]", "ok"];
+  assertEquals(ultimaLocalizacaoDaConversa(msgs), { lat: -2.53, lng: -44.28 });
+  assertEquals(ultimaLocalizacaoDaConversa(["oi"]), null);
+});

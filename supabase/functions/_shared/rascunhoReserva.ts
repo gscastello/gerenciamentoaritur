@@ -995,7 +995,7 @@ async function lerEGravar(
     // busca em casa com condomínio/residencial fora da tabela: descobre o bairro (issue #270)
     if (r.route_point_code === "busca" && !bairroDaTabela(r.pickup_neighborhood, ctx.bairrosTabela)) {
       const original = [r.pickup_neighborhood, r.pickup_detail].filter(Boolean).join(", ");
-      const deduzido = await resolverBairro(original, entrada.chatwootConversationId);
+      const deduzido = await resolverBairro(original, entrada.chatwootConversationId, textosDaConversa);
       if (deduzido) {
         r.pickup_detail = original || null;
         r.pickup_neighborhood = deduzido.bairro;
@@ -1033,7 +1033,7 @@ async function lerEGravar(
       } else if (pontoEscrito(falasDoDia(mensagensDoCliente, r.trip_date).map((m) => m.texto), ["busca"]) === "busca") {
         // o cliente pediu "buscar em casa": é busca, com o bairro a achar pelo endereço
         r.route_point_code = "busca";
-        const deduzido = await resolverBairro(String(r.pickup_detail), entrada.chatwootConversationId);
+        const deduzido = await resolverBairro(String(r.pickup_detail), entrada.chatwootConversationId, textosDaConversa);
         r.pickup_neighborhood = deduzido?.bairro ?? null;
         r.notes = [r.notes, "O cliente pediu buscar em casa: busca, não Outros.", deduzido ? avisoDoBairro(String(r.pickup_detail), deduzido) : "Bairro a confirmar."]
           .filter(Boolean)

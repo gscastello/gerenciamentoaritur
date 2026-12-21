@@ -8,6 +8,7 @@
 //   CHATWOOT_ACCOUNT_ID  número da conta (ex.: 188239)
 //   CHATWOOT_BASE_URL    opcional; padrão https://app.chatwoot.com
 
+import { corpoDeBotoes } from "./botoesPuro.ts";
 import { conversaInterna } from "./contatosInternos.ts";
 
 function config() {
@@ -70,6 +71,12 @@ export const chatwootClient = {
       message_type: "outgoing",
       private: opts.private === true,
     });
+  },
+
+  /** Mensagem com botões de resposta (input_select; issue #823). O clique volta como texto igual ao título. */
+  async postBotoes(conversationId: number, content: string, itens?: { title: string; value: string }[]) {
+    if (await conversaInterna(conversationId)) return null;
+    return await chamar(`/conversations/${conversationId}/messages`, corpoDeBotoes(content, itens));
   },
 
   /**
