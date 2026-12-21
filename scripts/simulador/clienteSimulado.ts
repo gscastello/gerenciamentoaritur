@@ -39,10 +39,6 @@ export function responderPorRegra(fala: string, esperado: Gabarito[], nomeDoPont
   const viagens = esperado.filter((e) => (e.type ?? "passagem") === "passagem");
   const qs = perguntasDe(fala);
   if (!viagens.length || !qs.length) return null;
-  // o atendente pergunta se quer reservar também a outra viagem que o caso espera ("e a volta de quinta, quer reservar?")
-  const outra = qs.map((q) => /\b(volta|ida)\b/i.exec(q) && /\b(reserv|tamb[eé]m|quer)/i.test(q) ? /\b(volta|ida)\b/i.exec(q)![1].toLowerCase() : null).find(Boolean);
-  const dela = outra ? viagens.find((e) => e.direction === outra) : null;
-  if (dela?.trip_date) return `Sim, quero a ${outra === "volta" ? "Volta" : "Ida"} dia ${dela.trip_date.slice(8, 10)}/${dela.trip_date.slice(5, 7)} também.`;
   const campos = new Set(PERGUNTAS.filter((p) => qs.some((q) => p.re.test(q))).map((p) => p.campo));
   if (!campos.size) return null;
   const partes: string[] = [];
@@ -68,4 +64,12 @@ export function responderPorRegra(fala: string, esperado: Gabarito[], nomeDoPont
     partes.push(v);
   }
   return partes.join(", ");
+}
+
+/** Já reservou uma viagem e o atendente pergunta se quer a outra que o caso espera ("e a volta de quinta, quer reservar?"). */
+export function responderOutraViagem(fala: string, esperado: Gabarito[]): string | null {
+  const viagens = esperado.filter((e) => (e.type ?? "passagem") === "passagem");
+  const outra = perguntasDe(fala).map((q) => (/\b(volta|ida)\b/i.exec(q) && /\b(reserv|tamb[eé]m)/i.test(q) ? /\b(volta|ida)\b/i.exec(q)![1].toLowerCase() : null)).find(Boolean);
+  const dela = outra ? viagens.find((e) => e.direction === outra) : null;
+  return dela?.trip_date ? `Sim, quero a ${outra === "volta" ? "Volta" : "Ida"} dia ${dela.trip_date.slice(8, 10)}/${dela.trip_date.slice(5, 7)} também.` : null;
 }
