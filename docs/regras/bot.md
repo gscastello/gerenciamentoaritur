@@ -535,6 +535,14 @@ sem frases fixas; cada leva de mensagens pode ser triada, até 6 em 2 h por conv
 - Aviso desligado (`agendado_confirmacao`) ou envio com falha: a pendência diz que NÃO foi enviado e o texto a mandar.
 - Testar sem gravar nem enviar (gasta IA): `revisor-reservas` com `{"simular": true, "outro": {"conversa": <id>}}`.
 
+## Vários passageiros em endereços diferentes (dono, 21/12)
+
+Passageiros que embarcam em endereços diferentes são **uma reserva por endereço**, cada uma no telefone da pessoa que viaja
+dali (telefones diferentes não colidem com a trava de duplicada). O Arion pede o telefone de cada uma, nunca inventa nem usa
+o de quem conversa para outra pessoa, e cria `criar_reserva` uma vez por endereço. O código recusa juntar
+(`UMA_RESERVA_POR_ENDERECO`) e recusa telefone que o cliente não escreveu (`TELEFONE_FORA_DA_CONVERSA`); a chave de
+idempotência leva o telefone do passageiro. Vale só para o embarque: desembarques diferentes continuam numa reserva (#345).
+
 ## Gravação do Arion: idempotência, trava e deploy (15/12/2026)
 
 - **Chave de reserva por viagem**: `chaveDaReservaDoAgente` = mensagem + sufixo + data + sentido. Mesma mensagem e mesma

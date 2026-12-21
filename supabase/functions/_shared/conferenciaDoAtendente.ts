@@ -127,7 +127,7 @@ export function conferirPedidoDoAtendente(
     return {
       ok: false,
       codigo: "NAO_BATE_COM_O_CLIENTE",
-      erro: `Não bate com o que o cliente escreveu: ${naoBate.join("; ")}. Pergunte a ele, em uma frase, qual é o certo. Com a resposta, chame de novo com o dado certo (ou com conferido_com_cliente=true se ele confirmar o que está no pedido).${naoBate.some((n) => n.includes("passagem(ns)")) ? " Se são várias pessoas em endereços de embarque diferentes, grave UMA reserva com a quantidade total e todos os endereços juntos em endereco_embarque, listando-os também em enderecos_dos_passageiros (o app tem uma reserva por telefone e viagem)." : ""}`,
+      erro: `Não bate com o que o cliente escreveu: ${naoBate.join("; ")}. Pergunte a ele, em uma frase, qual é o certo. Com a resposta, chame de novo com o dado certo (ou com conferido_com_cliente=true se ele confirmar o que está no pedido).${naoBate.some((n) => n.includes("passagem(ns)")) ? " Se são várias pessoas em endereços de embarque diferentes, é uma reserva por endereço, com o telefone de cada pessoa (peça-os ao cliente)." : ""}`,
     };
   }
   // "dia 14 de Pedrinhas… de Pirapemas outra dia 15": o sentido escrito junto do dia tem de ser o do pedido
@@ -263,30 +263,33 @@ export function diasAindaSemReserva(conversa: FalaDoPedido[], datasReservadas: s
 }
 
 /**
- * Várias passagens com endereços de embarque diferentes são UMA reserva (o app tem uma por telefone e viagem) com TODOS os
- * endereços no detalhe. A IA lista os endereços que o cliente deu (`enderecos`); o código confere: cada um foi escrito pelo
- * cliente, a quantidade cobre todos e nenhum ficou de fora do detalhe gravado.
+ * Passageiros em endereços de embarque DIFERENTES não cabem numa reserva só (dono, 21/12): é uma reserva por endereço, cada
+ * uma no telefone da pessoa que viaja dali. A IA lista os endereços que o cliente deu (`enderecos`); o código confere que
+ * foram escritos por ele e recusa juntar vários endereços numa reserva (lista, ou detalhe com mais de um trecho separado por ";").
  */
-export function conferirEnderecosDosPassageiros(
+export function conferirUmaReservaPorEndereco(
   quantidade: number,
   enderecos: unknown,
   detalhe: string | null | undefined,
   conversa: { quem: string; texto: string }[],
 ): Conferido {
   const lista = (Array.isArray(enderecos) ? enderecos : []).map((e) => String(e ?? "").trim()).filter(Boolean);
-  if (lista.length < 2) return { ok: true };
   const doCliente = normalizarTexto(conversa.filter((f) => f.quem === "cliente").map((f) => f.texto).join("\n"));
   const fora = lista.filter((e) => !doCliente.includes(normalizarTexto(e)));
   if (fora.length) return { ok: false, codigo: "ENDERECO_FORA_DA_CONVERSA", erro: `O cliente não escreveu, assim, o endereço: ${fora.join("; ")}. Copie cada endereço como ele escreveu, ou pergunte.` };
-  if (quantidade < lista.length) {
-    return { ok: false, codigo: "QUANTIDADE_MENOR_QUE_ENDERECOS", erro: `Há ${lista.length} endereços de embarque e só ${quantidade} passagem(ns). Pergunte ao cliente quantas passagens são e quem embarca em cada endereço.` };
-  }
-  const d = normalizarTexto(detalhe ?? "");
-  const faltam = lista.filter((e) => !d.includes(normalizarTexto(e)));
-  if (faltam.length) {
-    return { ok: false, codigo: "ENDERECO_FALTANDO", erro: `O endereco_embarque tem de trazer todos os endereços (a equipe busca cada passageiro). Faltam: ${faltam.join("; ")}. Chame de novo com endereco_embarque = ${lista.join("; ")}.` };
-  }
-  return { ok: true };
+  const juntos = String(detalhe ?? "").split(";").map((t) => t.trim()).filter(Boolean).length > 1;
+  if (lista.length < 2 && !(quantidade > 1 && juntos)) return { ok: true };
+  return {
+    ok: false,
+    codigo: "UMA_RESERVA_POR_ENDERECO",
+    erro: "Passageiros em endereços diferentes são uma reserva por endereço, cada uma com o telefone da pessoa que viaja dali. Pergunte ao cliente o telefone de cada pessoa (e o nome, se ele disser); nunca invente nem use o telefone do próprio cliente para outra pessoa. Depois chame criar_reserva uma vez por endereço: quantidade 1, endereco_embarque daquele endereço e telefone_passageiro/nome_passageiro dessa pessoa (a que fala com você, se for uma delas, sem telefone_passageiro).",
+  };
+}
+
+/** O telefone do passageiro foi escrito pelo cliente (ou veio no contato compartilhado): compara os 9 últimos dígitos. */
+export function telefoneNaConversa(telefone: string, conversa: { quem: string; texto: string }[]): boolean {
+  const fim = telefone.replace(/\D/g, "").slice(-9);
+  return fim.length === 9 && conversa.some((f) => f.quem === "cliente" && f.texto.replace(/\D/g, "").includes(fim));
 }
 
 /** O cliente escreveu o mesmo bairro em duas mensagens ou mais: já confirmou o nome, não há mais o que perguntar (valor fica a confirmar). */

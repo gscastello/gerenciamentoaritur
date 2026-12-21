@@ -32,3 +32,9 @@ Deno.test("JA_TEM_RESERVA: o próprio cliente continua vendo a reserva dele", ()
   assertEquals(r.erro, "msg");
   assertEquals(r.reserva_existente, { reserva_id: "r1", quantidade: 2, status: "pendente", ponto: "P" });
 });
+
+Deno.test("chave: passageiros diferentes na mesma mensagem e viagem não viram reenvio", () => {
+  const a = chaveDaReservaDoAgente(10, "agente", "2026-12-20", "volta", "98911111111");
+  const b = chaveDaReservaDoAgente(10, "agente", "2026-12-20", "volta", "98922222222");
+  if (a === b || a === chaveDaReservaDoAgente(10, "agente", "2026-12-20", "volta")) throw new Error("chaves iguais");
+});

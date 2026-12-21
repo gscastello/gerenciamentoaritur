@@ -13,6 +13,7 @@ export type Gabarito = {
   route_point_code?: string | null;
   quantity?: number | null;
   pickup_neighborhood?: string | null;
+  pickup_detail?: string | null;
 };
 
 // shortcut: o assunto da pergunta sai de palavras da fala DO ATENDENTE (não do cliente); se errar, vira null/agente.
@@ -39,6 +40,11 @@ export function responderPorRegra(fala: string, esperado: Gabarito[], nomeDoPont
   const viagens = esperado.filter((e) => (e.type ?? "passagem") === "passagem");
   const qs = perguntasDe(fala);
   if (!viagens.length || !qs.length) return null;
+  // telefone de cada passageiro (uma reserva por endereço): números INVENTADOS, só existem no simulador
+  const enderecos = [...new Set(viagens.map((e) => e.pickup_detail).filter(Boolean))];
+  if (enderecos.length > 1 && qs.some((q) => /telefone|n[uú]mero|contato/i.test(q))) {
+    return enderecos.map((e, i) => `${e}: 98 90000-000${i + 1}`).join("; ");
+  }
   const campos = new Set(PERGUNTAS.filter((p) => qs.some((q) => p.re.test(q))).map((p) => p.campo));
   if (!campos.size) return null;
   const partes: string[] = [];

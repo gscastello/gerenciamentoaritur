@@ -8,7 +8,6 @@
 
 import { compararCaso, MUDOU_DEPOIS, type ResultadoDoCaso, type ViagemDoCaso, type ViagemPlanejada } from "./avaliacaoPura.ts";
 import type { MensagemDaConversa } from "./agentePuro.ts";
-import { normalizarTexto } from "./grafia.ts";
 
 /** Mensagens seguidas do cliente com até este intervalo entre elas são um turno só (o bot junta). */
 export const JANELA_DO_TURNO_MS = 3 * 60 * 1000;
@@ -91,29 +90,6 @@ export type AcaoDaProva =
 
 export type EsperadaComPreco = ViagemDoCaso & { unit_price?: number | null; pickup_detail?: string | null };
 
-export const AGRUPADA = "agrupou passageiros de endereços diferentes em UMA reserva (todos os endereços estão nela): o dono confere se é assim ou uma por endereço";
-
-/**
- * A equipe separou N passageiros em N reservas (um endereço de embarque cada) e o atendente lançou UMA reserva de N com
- * todos os endereços no detalhe (o app só aceita uma reserva por telefone e viagem). Mesma viagem, mesma soma, nenhum
- * endereço perdido: não é erro, mas também não é igual ao caso; vira "pendente" para o dono decidir (regra de negócio).
- */
-export function agruparEsperadas(esperadas: EsperadaComPreco[], criadas: { trip_date: string; direction: string; route_point_code: string | null; quantity: number; pickup_detail: string | null }[]): { esperadas: EsperadaComPreco[]; agrupou: boolean } {
-  const chave = (x: { trip_date: string; direction: string; route_point_code: string | null }) => `${x.trip_date}|${x.direction}|${x.route_point_code}`;
-  const grupos = new Map<string, EsperadaComPreco[]>();
-  for (const e of esperadas) if ((e.type ?? "passagem") === "passagem") grupos.set(chave(e), [...(grupos.get(chave(e)) ?? []), e]);
-  const sai = new Set<EsperadaComPreco>();
-  const entra: EsperadaComPreco[] = [];
-  for (const [k, g] of grupos) {
-    const c = criadas.filter((x) => chave(x) === k);
-    const soma = g.reduce((n, e) => n + e.quantity, 0);
-    const detalhe = normalizarTexto(c[0]?.pickup_detail ?? "");
-    if (g.length < 2 || c.length !== 1 || c[0].quantity !== soma || !g.every((e) => e.pickup_detail && detalhe.includes(normalizarTexto(e.pickup_detail)))) continue;
-    g.forEach((e) => sai.add(e));
-    entra.push({ ...g[0], quantity: soma, unit_price: null, pickup_detail: c[0].pickup_detail });
-  }
-  return { esperadas: sai.size ? [...esperadas.filter((e) => !sai.has(e)), ...entra] : esperadas, agrupou: sai.size > 0 };
-}
 
 /**
  * Resultado da prova: as reservas que ficariam (criadas e não canceladas na própria prova) contra as
@@ -142,7 +118,7 @@ export function compararProva(
   if (esperadasDoCaso.length && esperadasDoCaso.every((e) => e.type === "encomenda") && !criadas.length && acoes.some((a) => a.tipo === "chamar_atendente")) {
     return { resultado: "certo", diferencas: [] };
   }
-  const { esperadas, agrupou } = agruparEsperadas(esperadasDoCaso, criadas);
+  const esperadas = esperadasDoCaso;
   const planejadas: ViagemPlanejada[] = criadas.map((c) => ({
     trip_date: c.trip_date,
     direction: c.direction,
@@ -189,8 +165,7 @@ export function compararProva(
     }
   }
   // remarcar/cancelar uma reserva que já existia é erro mesmo num caso que mudou depois da marca
-  if (agrupou && !errado && base.resultado === "certo") diferencas.unshift(AGRUPADA);
-  const resultado = errado ? "errado" : agrupou && diferencas[0] === AGRUPADA ? "pendente" : diferencas[0] === MUDOU_DEPOIS ? "pendente" : base.resultado;
+  const resultado = errado ? "errado" : diferencas[0] === MUDOU_DEPOIS ? "pendente" : base.resultado;
   return { resultado, diferencas };
 }
 
