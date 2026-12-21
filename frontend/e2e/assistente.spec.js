@@ -39,7 +39,7 @@ test("Assistente: propõe a reserva e só grava depois do Confirmar", async ({ p
             id: "acao-1",
             tipo: "criar",
             descricao:
-              "Volta 11/11 · Zequinha (9884101897)\n1 × Cantanhede, Rua do Cajueiro → Rodoviária\nR$ 60,00 cada · dinheiro",
+              "Volta 11/11 · Zequinha (9880000008)\n1 × Cantanhede, Rua do Cajueiro → Rodoviária\nR$ 60,00 cada · dinheiro",
             aviso: null,
           },
         ],
@@ -56,7 +56,7 @@ test("Assistente: propõe a reserva e só grava depois do Confirmar", async ({ p
   await page.getByRole("button", { name: "Enviar" }).click();
 
   await expect(page.getByText("Preparei a reserva. Confira o cartão.")).toBeVisible();
-  await expect(page.getByText(/Zequinha \(9884101897\)/)).toBeVisible();
+  await expect(page.getByText(/Zequinha \(9880000008\)/)).toBeVisible();
   // ainda não gravou nada
   expect(pedidos.filter((p) => p.modo === "executar")).toHaveLength(0);
   expect(pedidos[0].mensagens.at(-1)).toEqual({

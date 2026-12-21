@@ -12,6 +12,9 @@ begin
   assert v_s = 'ativa', 'reforço não derruba';
   update bot_learnings set content = 'outro texto da licao', needs_review = true where id = v_id returning status into v_s;
   assert v_s = 'proposta', 'texto novo pede aprovação';
+  insert into bot_learnings (kind, title, content, status, needs_review)
+  values ('dito_pelo_cliente', 'zz teste 180', 'conteudo de teste da trava', 'ativa', true) returning status into v_s;
+  assert v_s = 'proposta', 'dito pelo cliente também pede aprovação';
   update bot_casos set criado_em = now() - interval '181 days' where id = (select id from bot_casos limit 1);
   r := fn_bot_anonimizar_antigos();
   assert (r ->> 'casos')::int >= 1, 'anonimiza o caso velho';

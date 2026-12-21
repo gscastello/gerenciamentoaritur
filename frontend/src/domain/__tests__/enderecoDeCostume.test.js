@@ -86,7 +86,7 @@ describe("sentidoDestacado", () => {
 });
 
 describe("inicialDoAgendamento", () => {
-  const cliente = { nome: "Adriely Luce", telefone: "98987115317", pagamento_padrao: "pix" };
+  const cliente = { nome: "Cliente Teste", telefone: "98900000009", pagamento_padrao: "pix" };
 
   it("preenche o modal com o costume (busca em casa)", () => {
     const i = inicialDoAgendamento({
@@ -97,8 +97,8 @@ describe("inicialDoAgendamento", () => {
       data: "2026-11-04",
     });
     expect(i).toMatchObject({
-      nome: "Adriely Luce",
-      telefone: "98987115317",
+      nome: "Cliente Teste",
+      telefone: "98900000009",
       data: "2026-11-04",
       direcao: "ida",
       pontoId: "busca",

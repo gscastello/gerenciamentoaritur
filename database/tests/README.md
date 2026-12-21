@@ -24,27 +24,27 @@ Rodam como `postgres` (superusuário); os testes de papel usam `set local role a
 | `02-idempotencia.sql` | Mesma chave 2x = 1 reserva (`idempotent_replay`); chaves Ida/Volta = 2 reservas; chave nova sem autorização = `RESERVA_DUPLICADA`; compra adicional com `permitir_duplicada` passa; `rpc_operacao_registrar` 1 linha por chave e `concluida` não volta atrás | `OK: idempotência de criação e de operação` |
 | `03-trava-na-viagem.sql` | A soma que passa da capacidade é recusada com a ocupação real do banco (`CAPACIDADE_EXCEDIDA`), sem reserva órfã; a última vaga ainda é vendida; viagem cheia = 0 vaga; a trava é `for update` na linha da viagem | `OK: trava na viagem impede passar da capacidade` |
 | `04-autorizacao-do-bot.sql` | `fn_bot_pode_agir`: ia libera; conversa humano, modo geral `manual`, equipe há menos de 10 min, piloto ligado e fora da lista, conversa inexistente/apagada recusam; criar, alterar e cancelar devolvem `BOT_NAO_PODE_AGIR` sem mudar nada; humano assumindo entre a checagem e a gravação é recusado | `OK: autorização do bot por modo, equipe, piloto e troca no meio` |
-| `04b-achado-sombra-sem-trava-no-banco.sql` | Com o modo geral `sombra` (o que está em produção), `fn_bot_pode_agir` deveria recusar | **FALHA de propósito (ACHADO 2, NÃO corrigido de propósito)**: `ACHADO: modo geral sombra não é barrado por fn_bot_pode_agir` |
+| `04b-achado-sombra-sem-trava-no-banco.sql` | No modo geral `sombra`, `fn_bot_pode_agir` recusa fora do piloto (migração 180) | `OK: modo sombra barrado pelo banco` |
 | `05-cancelamento-nao-apaga.sql` | Cancelar = UPDATE de status (linha e passageiros continuam, sem `deleted_at`); `anon`/`authenticated` sem DELETE/UPDATE em reservas; DELETE real como `authenticated` e `anon` dá `insufficient_privilege` | `OK: cancelamento é UPDATE de status e DELETE é negado a anon/authenticated` |
 | `05b-achado-truncate-authenticated.sql` | Nenhuma tabela de `public` aceita TRUNCATE de `authenticated` | `OK: nenhuma tabela de public aceita TRUNCATE de authenticated` (corrigido pela migração 169, 15/12/2026) |
 | `06-tarefas-e-recuperacao.sql` | `bot_tarefas`: iniciar idempotente; em_execucao antiga é retomada sem duplicar; backoff 2 min, 4 min e teto de 60; escalada gera UMA pendência e UMA notificação (165), repetir não duplica; `fn_vigiar_tarefas` cria UMA tarefa para operação parada e a 2ª rodada cria 0; transição inválida, concluída mutável, mudar chave e DELETE recusados; `bot_transicoes` sem UPDATE/DELETE e com o histórico completo | `OK: tarefas, backoff, escalada única, vigia idempotente e histórico imutável` |
 | `07-permissoes.sql` | `anon` sem EXECUTE em nenhuma `rpc_bot_*`/`rpc_tarefa*`/`rpc_licao*`/`rpc_arion*`/`rpc_operacao*`/`fn_*` interna (lista por query); `authenticated` só no conjunto exato de RPCs de painel; escrita do bot só `service_role`; admin passa e não-admin é barrado | `OK: anon sem EXECUTE, authenticated só nas RPCs de painel, admin passa, não-admin barrado` |
 | `07b-papel-sem-cadastro.sql` | Login válido que não está em `users` (`fn_has_role` = NULL) é barrado nas RPCs de painel (issue #727). A migração 167 já está aplicada para tarefas, lições e Arion; faltou `rpc_bot_acerto` | **FALHA (ACHADO 4)**: `ACHADO: login sem cadastro passa a guarda em: {rpc_bot_acerto}` |
 | `08-telefone.sql` | `fn_normalizar_telefone`; com e sem nono dígito, com 55, `+`, máscara e zero à esquerda casam o mesmo cliente; reserva por qualquer forma reaproveita o cliente (nenhum duplicado); telefone curto é recusado | `OK: telefone com e sem nono dígito casa o mesmo cliente` |
+| `09-auditor.sql` | Auditor em sombra: chave obrigatória, fila sem nome/telefone, uma tarefa só; erro em viagem futura abre uma pendência no app, dúvida e viagem passada não (179) | `OK: auditor em sombra` |
+| `11-edicao-e-resumo.sql` | As duas `rpc_edit_reservation` recusam quantidade 0 sem gravar nada; `fn_resumo_consulta` deixa a transação somente leitura (179) | `OK: edição atômica e resumo somente leitura` |
 
 Rodadas em 15/12/2026 no projeto de produção, todas dentro de transação desfeita. `whatsapp_messages` e
 `avisos_passageiros`: nenhum teste insere nelas; `avisos_passageiros` ficou em 1.041 antes e depois. `whatsapp_messages` subiu 9
 linhas durante a sessão, todas `inbound` de passageiros reais chegando ao vivo (conferido: nenhuma `outbound`, nenhuma chave `teste-`).
 Depois das rodadas: 0 reservas, tarefas ou conversas de teste restantes.
 
-## Achados (1 e 3 corrigidos pela migração 169 em 15/12/2026; 2 e 4 abertos)
+## Achados (1 e 3 corrigidos pela migração 169 em 15/12/2026; 2 pela 180; 4 pela 168-papel)
 
 1. **BUG 1 (01b)**: `rpc_bot_alterar_reserva` aceita mover a reserva para uma viagem com `trips.status = 'cancelada'` (que não
    esteja com `deleted_at`). Prova: o teste devolve `{"success": true, "message": "edited"}` e a reserva muda de `trip_id`. A checagem
    de vagas olha só ocupação e `sales_closed_at`; nem `fn_vagas_para_o_bot` nem o gatilho de capacidade olham o status da viagem.
-2. **ACHADO 2 (04b)**: `fn_effective_attendance_mode` só trata `manual` como humano. Com `settings.attendance_mode = {"mode":"sombra"}`
-   (valor de hoje em produção) `fn_bot_pode_agir` devolve NULL e `rpc_bot_criar/alterar/cancelar` gravam. A recusa em sombra depende só do
-   TS (a 156 diz isso). Falta defesa em profundidade no banco.
+2. **ACHADO 2 (04b)**, corrigido pela migração 180: em `sombra` o banco só deixa o Arion gravar para passageiro do piloto. O Agendado, o revisor, o painel e o assistente não passam pelas `rpc_bot_*`.
 3. **ACHADO 3 (05b)**: a role `authenticated` tem TRUNCATE em 55 de 77 tabelas de `public` (inclui `reservations`). RLS não cobre
    TRUNCATE; a API do Supabase não o expõe, então só serve a quem tiver conexão direta com essa role. Sugestão:
    `revoke truncate on all tables in schema public from anon, authenticated`.
@@ -61,5 +61,5 @@ Depois das rodadas: 0 reservas, tarefas ou conversas de teste restantes.
 - O teste 06 depende de `pg_cron`/`pg_net` existirem (o vigia os lê) e de o vigia não estourar o teto de 50 avisos por rodada; a operação de teste
   tem 10 anos de atraso para ser a primeira da fila.
 - Os testes de papel usam `set local role` e `request.jwt.claims`; o `auth.uid()` do Supabase lê essas configurações.
-- `01b` e `05b` passam desde a migração 169. `04b` e `07b` seguem falhando de propósito até o banco ser corrigido (04b: ver abaixo; 07b: `rpc_bot_acerto`).
-- **04b não foi corrigido**: no modo geral `sombra` o piloto (`bot_autonomia.piloto`, `noPiloto` em `chatwoot-bot/index.ts`) e o Agendado gravam de propósito pelas mesmas `rpc_bot_criar/alterar/cancelar_reserva`, que chamam `fn_bot_pode_agir`. Recusar sombra no banco as quebraria. Alternativa: parâmetro `p_origem` (agente_autonomo x piloto/agendado), decisão do dono.
+- `01b` e `05b` passam desde a migração 169.
+- `04b` passa desde a migração 180.

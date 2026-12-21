@@ -5,7 +5,7 @@ do $$
 declare
   v_admin uuid := (select id from users where role = 'admin' and active and deleted_at is null order by created_at limit 1);
   v_veic  uuid := (select id from vehicles where is_default and active and deleted_at is null limit 1);
-  v_conv uuid; v_r jsonb; v_res uuid; v_antes jsonb; v_args jsonb;
+  v_conv uuid; v_outra uuid; v_r jsonb; v_res uuid; v_antes jsonb; v_args jsonb;
 begin
   update settings set value = '{"mode":"ia"}' where key = 'attendance_mode';
   update settings set value = '{"grupos":[],"piloto":{"ligado":false,"teto_usd_dia":1},"teto_usd_mes":120,"lugares_sem_confirmacao":31}' where key = 'bot_autonomia';
@@ -61,6 +61,15 @@ begin
   update settings set value = '{"grupos":[],"piloto":{"ligado":true,"teto_usd_dia":1},"teto_usd_mes":120,"lugares_sem_confirmacao":31}' where key = 'bot_autonomia';
   assert fn_bot_pode_agir(v_conv) like '%fora do piloto%', '6: fora do piloto recusa';
   update settings set value = '{"grupos":[],"piloto":{"ligado":false,"teto_usd_dia":1},"teto_usd_mes":120,"lugares_sem_confirmacao":31}' where key = 'bot_autonomia';
+
+  -- 6b) conversa de outro telefone não altera nem cancela a reserva
+  v_antes := (select to_jsonb(r) from reservations r where id = v_res);
+  insert into whatsapp_conversations (phone) values ('98900000035') returning id into v_outra;
+  v_r := rpc_bot_alterar_reserva(v_outra, v_res, null, null, 3, null, '[]'::jsonb, v_admin);
+  assert v_r->>'code' = 'RESERVA_NAO_E_DO_CLIENTE', '6b: alterar de outro: ' || v_r::text;
+  v_r := rpc_bot_cancelar_reserva(v_outra, v_res, v_admin);
+  assert v_r->>'code' = 'RESERVA_NAO_E_DO_CLIENTE', '6b: cancelar de outro: ' || v_r::text;
+  assert (select to_jsonb(r) from reservations r where id = v_res) = v_antes, '6b: reserva idêntica';
 
   -- 7) conversa inexistente ou apagada
   assert fn_bot_pode_agir(gen_random_uuid()) = 'conversa não encontrada', '7: inexistente';

@@ -704,7 +704,7 @@ Deno.test("perguntaSemResposta: só a dúvida que faltou conhecimento entra na l
   assertEquals(perguntaSemResposta(undefined), null); // transferência por regra: nada
   assertEquals(perguntaSemResposta(""), null);
   assertEquals(perguntaSemResposta("???"), null);
-  assertEquals(perguntaSemResposta("98981874457"), null);
+  assertEquals(perguntaSemResposta("98900000002"), null);
   assertEquals(perguntaSemResposta("x".repeat(600))?.length, 500);
 });
 

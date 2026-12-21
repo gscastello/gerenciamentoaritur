@@ -35,12 +35,12 @@ export const TIPOS_DE_LICAO = {
   dito_pelo_cliente: {
     rotulo: "O que os clientes contam",
     ajuda:
-      "Lugares, referências, necessidades e dúvidas que os clientes trazem. Ajuda o bot a entender e confirmar; nunca vira preço, horário ou regra.",
+      "Lugares, referências, necessidades e dúvidas que os clientes trazem. Ajuda o bot a entender e confirmar; nunca vira preço, horário ou regra. Só vale depois de aprovada.",
   },
 };
 
 /** Tipos que mudam o que o bot afirma: só valem depois de aprovados. */
-export const TIPOS_QUE_EXIGEM_APROVACAO = ["fato", "negocio"];
+export const TIPOS_QUE_EXIGEM_APROVACAO = ["fato", "negocio", "dito_pelo_cliente"];
 
 /** Divide as lições pelo que o dono precisa fazer com elas. */
 export function separarLicoes(licoes = []) {
