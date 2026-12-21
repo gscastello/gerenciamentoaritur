@@ -8,19 +8,21 @@
 //      descobertos antes) — sem custo;
 //   1b) a base de lugares de São Luís (sao_luis_lugares: aprende com cada busca em
 //      casa confirmada, como cidade_lugares em Pirapemas/Cantanhede) — sem custo;
+//   1c) a localização enviada, pelas localizações de buscas já confirmadas (#807);
 //   2) o que a antiga pesquisa na internet já respondeu (bot_leituras_memo). A
 //      pesquisa em si saiu para não gastar API: sem achado, segue sem bairro.
 // Nada aqui inventa preço: o valor continua sendo o do bairro na tabela.
 // Melhor esforço: falha aqui nunca derruba o atendimento.
 
 import { apelidosOrfaos, bairroDaTabela, bairroPelosLugares, bairroPorApelido, type LugarDeSaoLuis } from "./agentePuro.ts";
+import { coordenadasDoTexto } from "./chatwootPayload.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 
 function evento(nome: string, dados: Record<string, unknown>) {
   console.log(JSON.stringify({ evento: nome, ...dados }));
 }
 
-export type BairroDeduzido = { bairro: string; fonte: "texto" | "memoria" | "lugares" | "internet"; evidencia: string | null };
+export type BairroDeduzido = { bairro: string; fonte: "texto" | "memoria" | "lugares" | "localizacao" | "internet"; evidencia: string | null };
 
 // biome-ignore lint/suspicious/noExplicitAny: resposta externa da API
 type Bloco = Record<string, any>;
@@ -63,6 +65,15 @@ export async function resolverBairro(texto: string | null | undefined, conversa?
       };
     }
 
+    const gps = coordenadasDoTexto(t);
+    if (gps) {
+      const { data: perto } = await supabaseAdmin.rpc("fn_bairro_pela_localizacao", { p_lat: gps.lat, p_lng: gps.lng });
+      if (typeof perto === "string" && bairros.includes(perto)) {
+        evento("bot_bairro_deduzido", { conversa: conversa ?? null, fonte: "localizacao", bairro: perto });
+        return { bairro: perto, fonte: "localizacao", evidencia: null };
+      }
+    }
+
     // respostas já pagas da antiga pesquisa na internet (issue #537)
     const chave = `bairro:${t.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().slice(0, 200)}`;
     const { data: guardada } = await supabaseAdmin.from("bot_leituras_memo").select("pedidos").eq("chave", chave).maybeSingle();
@@ -79,5 +90,6 @@ export function avisoDoBairro(original: string, d: BairroDeduzido): string {
   if (d.fonte === "texto") return `Bairro escrito no endereço: ${d.bairro}.`;
   if (d.fonte === "memoria") return `Bairro pela memória de endereços: ${original} fica no ${d.bairro}.`;
   if (d.fonte === "lugares") return `Bairro pelos lugares de São Luís: ${d.evidencia} fica no ${d.bairro}. Confira.`;
+  if (d.fonte === "localizacao") return `Bairro pela localização enviada: ${d.bairro}, por buscas já feitas ali perto. Confira.`;
   return `Bairro deduzido pela internet: ${original} fica no ${d.bairro}. Confira.`;
 }

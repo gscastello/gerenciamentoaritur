@@ -7,13 +7,22 @@
 
 import { comTranscricoesDoBot } from "./chatwootPayload.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
-import { contextoDaTranscricao, ehEcoDoContexto } from "./transcricaoPura.ts";
+import { bairrosMaisUsados, contextoDaTranscricao, ehEcoDoContexto } from "./transcricaoPura.ts";
 
 const MODELO = Deno.env.get("TRANSCRICAO_MODELO") ?? "gpt-4o-mini-transcribe";
-/** Ruas conhecidas (mapa, ou citadas em 2+ reservas: o que veio de um áudio só não entra), guardadas 1 h. */
+/** Bairros mais pedidos e ruas conhecidas (mapa, ou em 2+ reservas: o que veio de um áudio só não entra), por 1 h. */
 let vocabulario: { em: number; texto: string } | null = null;
 async function contexto(): Promise<string> {
   if (vocabulario && Date.now() - vocabulario.em < 3600_000) return vocabulario.texto;
+  const [{ data: tabela }, { data: buscas }] = await Promise.all([
+    supabaseAdmin.from("neighborhood_pricing").select("neighborhood").order("neighborhood"),
+    supabaseAdmin.from("reservations").select("pickup_neighborhood").not("pickup_neighborhood", "is", null)
+      .order("created_at", { ascending: false }).limit(1000),
+  ]);
+  const bairros = bairrosMaisUsados(
+    ((buscas ?? []) as { pickup_neighborhood: string }[]).map((r) => r.pickup_neighborhood),
+    ((tabela ?? []) as { neighborhood: string }[]).map((b) => b.neighborhood),
+  );
   const { data } = await supabaseAdmin
     .from("cidade_lugares")
     .select("nome")
@@ -22,7 +31,7 @@ async function contexto(): Promise<string> {
     .order("ocorrencias", { ascending: false })
     .order("nome")
     .limit(80);
-  const texto = contextoDaTranscricao(((data ?? []) as { nome: string }[]).map((l) => l.nome));
+  const texto = contextoDaTranscricao([...bairros, ...((data ?? []) as { nome: string }[]).map((l) => l.nome)], 90);
   if (data?.length) vocabulario = { em: Date.now(), texto };
   return texto;
 }
