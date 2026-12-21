@@ -224,12 +224,14 @@ async function lerPedidos(
   system: Instrucoes,
   conversa: string,
   modelo = MODELO,
+  operacaoId: string = crypto.randomUUID(),
 ): Promise<{ pedidos: PedidoExtraido[]; uso?: Bloco }> {
   if (semCusto()) throw new SemLeituraGuardada(modelo);
   // os modelos 5.5 maiores não aceitam ferramenta forçada: pede pelo texto (tool_choice auto)
   const forcado = modelo === MODELO;
   const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
   if (!apiKey) throw new Error("Falta ANTHROPIC_API_KEY nos secrets da função.");
+  const inicio = Date.now();
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
@@ -253,7 +255,7 @@ async function lerPedidos(
   const corpo = await res.json();
   if (corpo.stop_reason === "max_tokens") throw new Error("Leitura do pedido cortada (max_tokens).");
   const uso = corpo.usage;
-  await registrarCustoDaIa("agendado", modelo, uso);
+  await registrarCustoDaIa("agendado", modelo, uso, { operacaoId, latenciaMs: Date.now() - inicio });
   const bloco = (corpo.content ?? []).find((b: Bloco) => b.type === "tool_use" && b.name === FERRAMENTA_PEDIDOS.name);
   const pedidos = Array.isArray(bloco?.input?.pedidos) ? (bloco.input.pedidos as PedidoExtraido[]) : [];
   // até 4: ida e volta de duas pessoas (cortar em 2 perdia passageiro)
@@ -281,11 +283,13 @@ async function lerPedidosComConsenso(
   modelo?: string,
 ): Promise<{ pedidos: PedidoExtraido[]; uso?: Bloco; divergente: boolean }> {
   if (modelo && modelo !== MODELO) return { ...(await lerPedidos(system, conversa, modelo)), divergente: false };
-  const [a, b] = await Promise.all([lerPedidos(system, conversa), lerPedidos(system, conversa)]);
+  const operacaoId = crypto.randomUUID(); // as 2 ou 3 leituras do consenso são uma operação só
+  const ler = () => lerPedidos(system, conversa, undefined, operacaoId);
+  const [a, b] = await Promise.all([ler(), ler()]);
   if (assinaturaDaLeitura(a.pedidos) === assinaturaDaLeitura(b.pedidos)) {
     return { pedidos: a.pedidos, uso: somarUso([a.uso, b.uso]), divergente: false };
   }
-  const c = await lerPedidos(system, conversa);
+  const c = await ler();
   const leituras = [a, b, c];
   const i = leituraDaMaioria(leituras.map((l) => l.pedidos));
   const uso = somarUso(leituras.map((l) => l.uso));
@@ -1838,6 +1842,7 @@ export async function atualizarReservasAConfirmar(entrada: Omit<Entrada, "mensag
 async function chamarFerramenta(system: string, conteudo: string, ferramenta: { name: string }): Promise<Bloco | null> {
   const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
   if (!apiKey) throw new Error("Falta ANTHROPIC_API_KEY nos secrets da função.");
+  const inicio = Date.now();
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
@@ -1853,7 +1858,7 @@ async function chamarFerramenta(system: string, conteudo: string, ferramenta: { 
   });
   if (!res.ok) throw new Error(`Falha na leitura: ${res.status} ${(await res.text()).slice(0, 200)}`);
   const corpo = await res.json();
-  await registrarCustoDaIa("agendado", MODELO, corpo.usage);
+  await registrarCustoDaIa("agendado", MODELO, corpo.usage, { operacaoId: crypto.randomUUID(), latenciaMs: Date.now() - inicio });
   const bloco = (corpo.content ?? []).find((b: Bloco) => b.type === "tool_use" && b.name === ferramenta.name);
   return bloco?.input ?? null;
 }
