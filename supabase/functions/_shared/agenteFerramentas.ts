@@ -44,7 +44,7 @@ import { detalhesDaAlteracao, lugaresAMais, montarAlteracao, mudaOValor, type Re
 import { resolverBairro } from "./bairroResolver.ts";
 import { getBotContext } from "./botContext.ts";
 import { ehPostoCarone, horaCivil, type LugarNasCidades, lugarDeOutraCidade, PONTO_POSTO_CARONE, telefoneDoPassageiro } from "./rascunhoPuro.ts";
-import { bairroRepetidoPeloCliente, conferirBairro, PERGUNTA_QUE_LIBERA, soFlagsPerguntadas, telefoneNaConversa, cidadeDeCostumeDaVolta, conferirComProva, conferirUmaReservaPorEndereco, conferirPedidoDoAtendente, diasAindaSemReserva, type PedidoAConferir } from "./conferenciaDoAtendente.ts";
+import { bairroRepetidoPeloCliente, conferirBairro, conferirOutroEmBairro, PERGUNTA_QUE_LIBERA, soFlagsPerguntadas, telefoneNaConversa, cidadeDeCostumeDaVolta, conferirComProva, conferirUmaReservaPorEndereco, conferirPedidoDoAtendente, diasAindaSemReserva, type PedidoAConferir } from "./conferenciaDoAtendente.ts";
 import { variantesTelefone } from "./telefone.ts";
 import { type Feito, type ItemDoPedido, itensAnotados, oQueFalta, temSim } from "./pedidoPuro.ts";
 import { carregarPedido } from "./pedidoDoAtendente.ts";
@@ -276,7 +276,7 @@ export const FERRAMENTAS: Ferramenta[] = [
         contexto: CONTEXTO,
         cidade_confirmada: { type: "boolean", description: "Só depois de um CIDADE_A_CONFIRMAR, se o cliente confirmou a cidade." },
         sentido_confirmado: { type: "boolean", description: "Só depois de um SENTIDO_NAO_COMBINA ou SENTIDO_A_CONFIRMAR, se o cliente respondeu e confirmou o sentido." },
-        conferido_com_cliente: { type: "boolean", description: "Só depois de um BAIRRO_DESCONHECIDO ou UMA_RESERVA_POR_ENDERECO: true se você perguntou e o cliente confirmou o que está no pedido." },
+        conferido_com_cliente: { type: "boolean", description: "Só depois de um BAIRRO_DESCONHECIDO, PONTO_A_CONFERIR ou UMA_RESERVA_POR_ENDERECO: true se você perguntou e o cliente confirmou o que está no pedido." },
       },
       required: ["reserva_id", "cliente_confirmou", "provas", "contexto"],
     },
@@ -945,6 +945,16 @@ async function bairroDeSaoLuis(bairro: string): Promise<string | null> {
     bairroParecido(bairro, bairros)?.bairro.neighborhood ?? null;
 }
 
+/** Ida em "Outros" num bairro da tabela é busca em casa (conferirOutroEmBairro). */
+async function outroEmBairro(p: Parameters<typeof conferirOutroEmBairro>[0], args: Linha) {
+  if (p.direcao !== "ida" || p.ponto !== "outro") return null;
+  const [{ data: bairros }, { data: locais }] = await Promise.all([
+    supabaseAdmin.from("neighborhood_pricing").select("neighborhood"),
+    supabaseAdmin.from("boarding_spot_prices").select("local"),
+  ]);
+  return conferirOutroEmBairro(p, (bairros ?? []) as { neighborhood: string }[], ((locais ?? []) as Linha[]).map((l) => String(l.local)), args.conferido_com_cliente === true);
+}
+
 /**
  * Sem a marca da equipe, o código confere o que a IA leu contra a conversa antes de gravar (issue #649).
  * `soLegivel`: só o que vale para qualquer gravação (mensagem ilegível, só áudio, viagem que já saiu).
@@ -1035,6 +1045,8 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
   if (String(ponto.code) === "busca" && pedido.bairro) pedido.bairro = (await bairroDeSaoLuis(pedido.bairro)) ?? pedido.bairro;
   const enderecosErrados = conferirUmaReservaPorEndereco(pedido.quantidade, args.enderecos_dos_passageiros, pedido.enderecoEmbarque, ctx.conversa, ctx.telefone, args.conferido_com_cliente === true);
   if (!enderecosErrados.ok) return enderecosErrados;
+  const ehBusca = await outroEmBairro({ direcao: pedido.direcao, ponto: String(ponto.code), endereco: pedido.enderecoEmbarque, bairro: bairroLido }, args);
+  if (ehBusca) return ehBusca;
   const naConversa = await conferirComAConversa(
     ctx,
     {
@@ -1366,6 +1378,10 @@ async function alterarReserva(args: Linha, ctx: ContextoDoAgente) {
   };
   const naConversa = await conferirComAConversa(ctx, { data: a.data, direcao: a.direcao, ponto: a.ponto, quantidade: a.quantidade }, args, mudados, true);
   if (naConversa) return naConversa;
+  if (a.mudou.ponto || a.mudou.embarque) {
+    const ehBusca = await outroEmBairro(a, args);
+    if (ehBusca) return ehBusca;
+  }
   // bairro novo passa pela mesma conferência de quem reserva (nome da tabela, conhecido e escrito)
   if (a.ponto === "busca" && a.bairro && a.bairro !== atual.bairro) {
     const conhecido = await bairroDeSaoLuis(a.bairro);
