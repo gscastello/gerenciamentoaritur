@@ -43,7 +43,8 @@ import { registrarPresencaSePedida } from "../_shared/presenca.ts";
 import { aprenderSePreciso } from "../_shared/aprendizadoRun.ts";
 import { runWithBotContext } from "../_shared/botContext.ts";
 import { chatwootClient } from "../_shared/chatwootClient.ts";
-import { mensagemJaProcessada, umaVezPorEvento } from "../_shared/eventoProcessado.ts";
+import { bancoResponde, mensagemJaProcessada } from "../_shared/eventoProcessado.ts";
+import { tratarMarcaDaEquipe } from "../_shared/fluxoDaMarca.ts";
 import {
   AUDIO_SEM_TRANSCRICAO,
   anexosComTranscricao,
@@ -305,49 +306,8 @@ async function processar(body: any, opcoes: { transcricao?: boolean } = {}) {
     observou = true;
   }
 
-  // a equipe confirmou com "Agendado ☑️": lança a reserva preparada (a marca é a confirmação manual)
-  if (
-    atividade?.autor === "equipe" &&
-    atividade.texto &&
-    atividade.mensagemId &&
-    conversaEspelhada &&
-    ehMarcaDeAgendado(atividade.texto) &&
-    // pedido que é da reserva de outro telefone não vira reserva nova (issue #608)
-    !(await marcaEhDeOutro(atividade.chatwootConversationId))
-  ) {
-    // em qualquer modo, inclusive no sombra: a marca da equipe é a confirmação (dono, 10/11)
-    const entrada = {
-      conversationId: conversaEspelhada,
-      chatwootConversationId: atividade.chatwootConversationId,
-      mensagemId: atividade.mensagemId,
-      telefone: atividade.telefone,
-    };
-    // reenvio do Chatwoot de uma marca já tratada não lê tudo de novo
-    await umaVezPorEvento(`agendado-${entrada.mensagemId}`, () => lancarPeloAgendado(entrada));
-  }
-
-  // a equipe pediu "Atualizado ☑️": as reservas do cliente ficam como a conversa combinou, NA HORA (issue #410).
-  // Sem reserva futura, a marca vale como Agendado ☑️ (lança o que foi pedido).
-  if (
-    atividade?.autor === "equipe" &&
-    atividade.texto &&
-    atividade.mensagemId &&
-    conversaEspelhada &&
-    ehMarcaDeCorrecao(atividade.texto) &&
-    !(await marcaEhDeOutro(atividade.chatwootConversationId))
-  ) {
-    const entrada = {
-      conversationId: conversaEspelhada,
-      chatwootConversationId: atividade.chatwootConversationId,
-      mensagemId: atividade.mensagemId,
-      telefone: atividade.telefone,
-    };
-    await umaVezPorEvento(`atualizado-${entrada.mensagemId}`, async () => {
-      const r = await revisarPelaMarca({ telefone: entrada.telefone, chatwootConversationId: entrada.chatwootConversationId });
-      if (r.semReserva) await lancarPeloAgendado(entrada);
-      return r.resultado !== "erro";
-    });
-  }
+  // a equipe confirmou com "Agendado ☑️" ou pediu "Atualizado ☑️"
+  await tratarMarcaDaEquipe(atividade, conversaEspelhada, { lancar: lancarPeloAgendado, revisar: revisarPelaMarca, ehDeOutro: marcaEhDeOutro });
 
   // quem marcou respondendo ao "posso fazer?" (issue #608); a mensagem já foi observada
   if (atividade?.autor === "cliente" && atividade.texto && (await responderPedidoAoDono(atividade.chatwootConversationId))) return;
@@ -490,6 +450,13 @@ Deno.serve(async (req: Request) => {
     body = JSON.parse(raw);
   } catch {
     return new Response("Bad Request", { status: 400 });
+  }
+
+  // Banco fora do ar (nada foi processado ainda): 500 faz o Chatwoot reenviar o webhook do Agent Bot (só 429/500,
+  // 3 tentativas com 3 s; depois ele abre a conversa pendente para a equipe).
+  if (!(await bancoResponde())) {
+    evento("bot_erro", { etapa: "banco_fora" });
+    return new Response("banco indisponível", { status: 500 });
   }
 
   // NUNCA devolver 5xx por problema de negócio: o Chatwoot reenvia e pode

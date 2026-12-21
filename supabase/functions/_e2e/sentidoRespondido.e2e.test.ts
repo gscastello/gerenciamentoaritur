@@ -13,10 +13,12 @@ travarCusto(true);
 
 const em = (hora: string) => new Date(`2026-03-12T${hora}:00-03:00`).toISOString(); // quinta; sábado = 14/03
 
-async function lancaria(leitura: Record<string, unknown>) {
-  const falas = [["cliente", "Quero uma vaga"], ["equipe", "Agendado ☑️"], ["bot", "É Ida ou Volta?"], ["cliente", "Em Pirapemas de volta pra São Luís"], ["cliente", "a viagem é pra sábado"]];
+const DA_CONVERSA = [["cliente", "Quero uma vaga"], ["equipe", "Agendado ☑️"], ["bot", "É Ida ou Volta?"], ["cliente", "Em Pirapemas de volta pra São Luís"], ["cliente", "a viagem é pra sábado"]];
+
+async function lancaria(leitura: Record<string, unknown>, falas = DA_CONVERSA, tabelas: Record<string, Record<string, unknown>[]> = {}) {
   usarBanco({
     tabelas: {
+      ...tabelas,
       route_points: [["busca", "ida"], ["outro", "ida"], ["pirapemas", "volta"]].map(([code, direction], i) => ({ id: code, code, name: code, direction, active: true, display_order: i })),
       bot_observations: falas.map(([author, content], i) => ({ author, content, created_at: em(`09:0${i}`), chatwoot_message_id: 100 + i })),
       bot_leituras_memo: [{ pedidos: [{ tipo: "passagem", quantidade: 1, ...leitura }], divergente: false }],
@@ -34,4 +36,15 @@ Deno.test("sentido respondido depois do Agendado: Ida de domingo não lança; a 
   assertEquals(await lancaria({ ...ida, ponto: "busca", endereco: "Rua Exemplo", desembarque: "Pirapemas" }), []);
   assertEquals(await lancaria({ ...ida, ponto: "outro", endereco: "Em Pirapemas", desembarque: "São Luís" }), []);
   assertEquals(await lancaria({ data: "2026-03-14", direcao: "volta", ponto: "pirapemas", cidade_dita: "pirapemas", endereco: "Rua Exemplo", desembarque: "São Luís" }), ["volta 2026-03-14"]);
+});
+
+Deno.test("#808 IA lê o sentido sem nada na conversa que confirme: só com a chave ligada deixa de lançar", async () => {
+  const falas = [["cliente", "quero uma vaga sábado"]];
+  for (const [ativo, esperado] of [[false, ["ida 2026-03-14"]], [true, []]] as [boolean, string[]][]) {
+    assertEquals(await lancaria({ data: "2026-03-14", direcao: "ida", ponto: "busca" }, falas, { settings: [{ key: "sentido_sem_prova", value: { ativo } }] }), esperado);
+  }
+  const ligada = { settings: [{ key: "sentido_sem_prova", value: { ativo: true } }] };
+  const comDestino = { data: "2026-03-14", direcao: "ida", ponto: "busca", desembarque: "Pirapemas" };
+  assertEquals(await lancaria(comDestino, [["cliente", "uma vaga sábado, fico em Pirapemas"]], ligada), ["ida 2026-03-14"]);
+  assertEquals(await lancaria({ data: "2026-03-14", direcao: "ida", ponto: "busca" }, [["cliente", "quero uma vaga sábado"], ["cliente", "Ida"]], ligada), ["ida 2026-03-14"]);
 });
