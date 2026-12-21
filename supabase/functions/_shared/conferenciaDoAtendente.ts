@@ -15,6 +15,7 @@ import {
   falasConfirmadas,
   diasSoPerguntados,
   embarqueNoInteriorEscrito,
+  falouDasDuasViagens,
   type FalaDoPedido,
   origemDoPedido,
   passagensComCrianca,
@@ -29,6 +30,7 @@ import { PERGUNTA_ILEGIVEL } from "./pedidoPuro.ts";
 import { bairroDaTabela, bairroPorApelido } from "./agentePuro.ts";
 import { normalizarTexto, povoadoDoCaminho } from "./grafia.ts";
 import { conferirProvas, type TrechoDeContexto } from "./provaPorCampoPura.ts";
+import { decidirCancelamentos, RE_TODAS, reservasCitadas, type ReservaRevisada } from "./revisaoPura.ts";
 
 export type PedidoAConferir = {
   data: string;
@@ -85,8 +87,12 @@ export function conferirPedidoDoAtendente(
     /** os locais de "Outros" cadastrados (BR, aeroporto…) */
     locaisDeOutros?: string[];
     telefoneDoCliente?: string;
+    /** alteração: o que muda (issue #809). Só isso é conferido; o resto vem da reserva. Ausente = reserva nova. */
+    alteracao?: { dia: boolean; sentido: boolean; ponto: boolean; embarque: boolean; quantidade: boolean; quantidadeAntes: number };
   },
 ): Conferido {
+  const alt = ctx.alteracao;
+  const mudou = (campo: "dia" | "sentido" | "ponto" | "embarque" | "quantidade") => !alt || alt[campo];
   // a pergunta do atendente vale como a da equipe ("A ida é sábado, certo?" → "Isso")
   const todas = conversa.map((f) => (f.quem === "cliente" ? f : { ...f, quem: "equipe" }));
   conversa = trechoDoPedidoAtual(todas);
@@ -109,15 +115,23 @@ export function conferirPedidoDoAtendente(
   // o dia que o atendente disse ("Então pra sábado") e o cliente confirmou ("ok") também prova
   const confirmadas = datasConfirmadas(conversa, false);
   const datas = [...datasEscritas(semFalaDeEncomenda(legiveis)), ...confirmadas].filter((d) => d >= ctx.hoje);
-  if (!datas.length) {
+  if (mudou("dia") && !datas.length) {
     const antes = [...datasEscritas(semFalaDeEncomenda(recentesDoCliente)), ...datasConfirmadas(recentes, false)].filter((d) => d >= ctx.hoje);
     if (antes.length && !antes.includes(p.data)) {
       return { ok: false, codigo: "NAO_BATE_COM_O_CLIENTE", erro: `O dia combinado na conversa foi ${antes.join(" ou ")} e o pedido está em ${p.data}. Pergunte o dia antes de gravar.` };
     }
     datas.push(...antes);
   }
-  if (!datas.length) {
+  if (mudou("dia") && !datas.length) {
     return { ok: false, codigo: "DIA_SEM_PROVA", erro: "O cliente não escreveu o dia da viagem. Pergunte o dia (com o dia da semana) antes de gravar." };
+  }
+  const corrigido = mudou("dia") ? diaCorrigido(conversa, p.data, ctx.hoje) : null;
+  if (corrigido) {
+    return {
+      ok: false,
+      codigo: "NAO_BATE_COM_O_CLIENTE",
+      erro: `Depois de falar o dia ${diaMes(p.data)}, o cliente escreveu ${corrigido.map(diaMes).join(" ou ")}. Pergunte qual é o dia certo antes de gravar (ou chame de novo com conferido_com_cliente=true se ele confirmar ${diaMes(p.data)}).`,
+    };
   }
   const origem = origemDoPedido(conversa);
   const cidadeEscrita = cidadeEscritaPeloCliente(textos);
@@ -127,9 +141,18 @@ export function conferirPedidoDoAtendente(
   let naoBate = conferenciaFinal(
     { trip_date: p.data, direction: p.direcao, quantity: p.quantidade, route_point_code: p.ponto, dropoff_location: p.desembarque ?? null },
     legiveis,
-    { hoje: ctx.hoje, pedidosLidos: 1, cidadeEscrita, datasConfirmadas: confirmadas, origem },
+    {
+      hoje: ctx.hoje,
+      pedidosLidos: 1,
+      cidadeEscrita,
+      datasConfirmadas: confirmadas,
+      origem,
+      campos: { dia: mudou("dia"), sentido: mudou("sentido"), quantidade: mudou("quantidade"), ponto: mudou("ponto") },
+    },
   );
-  if (separada) naoBate = naoBate.filter((n) => !n.includes("passagem(ns)"));
+  // "quero mais uma" numa reserva de 2: o número escrito é o que entra ou sai, não o total
+  const acrescimo = !!alt && quantidadeEscrita(textos) === Math.abs(p.quantidade - alt.quantidadeAntes);
+  if (separada || acrescimo) naoBate = naoBate.filter((n) => !n.includes("passagem(ns)"));
   if (naoBate.length) {
     return {
       ok: false,
@@ -138,7 +161,7 @@ export function conferirPedidoDoAtendente(
     };
   }
   // "dia 14 de Pedrinhas… de Pirapemas outra dia 15": o sentido escrito junto do dia tem de ser o do pedido
-  const doDia = sentidoDoDiaEscrito(legiveis, p.data);
+  const doDia = mudou("dia") || mudou("sentido") ? sentidoDoDiaEscrito(legiveis, p.data) : null;
   if (doDia && doDia !== p.direcao && !ctx.sentidoConfirmado) {
     return {
       ok: false,
@@ -148,7 +171,7 @@ export function conferirPedidoDoAtendente(
   }
   // o cliente escreveu o endereço de onde sai no interior: é Volta (ordem das paradas, AGENTS §8)
   // ...ou o próprio endereço de embarque lido cita Pirapemas/Cantanhede: na dúvida pergunta (nunca decide pela rua)
-  if (p.direcao === "ida" && !ctx.sentidoConfirmado && (embarqueNoInteriorEscrito(textos) || cidadeEscritaPeloCliente([p.endereco]))) {
+  if (p.direcao === "ida" && !ctx.sentidoConfirmado && (mudou("sentido") || mudou("embarque")) && (embarqueNoInteriorEscrito(textos) || cidadeEscritaPeloCliente([p.endereco]))) {
     return {
       ok: false,
       codigo: "SENTIDO_NAO_COMBINA",
@@ -156,14 +179,14 @@ export function conferirPedidoDoAtendente(
     };
   }
   // "Outros" num lugar da cidade (shopping, praça): é busca em casa, pelo bairro (issue #419)
-  if (ctx.locaisDeOutros && outroPodeSerBusca({ direction: p.direcao, route_point_code: p.ponto, pickup_detail: p.endereco ?? null }, ctx.locaisDeOutros)) {
+  if ((mudou("ponto") || mudou("embarque")) && ctx.locaisDeOutros && outroPodeSerBusca({ direction: p.direcao, route_point_code: p.ponto, pickup_detail: p.endereco ?? null }, ctx.locaisDeOutros)) {
     return {
       ok: false,
       codigo: "PONTO_A_CONFERIR",
       erro: `"${p.endereco}" parece um lugar dentro de São Luís, não um local de Outros (BR, posto, aeroporto). Pergunte o bairro para buscar em casa ou confirme o local (se o cliente confirmou, chame de novo com conferido_com_cliente=true).`,
     };
   }
-  const ponto = p.direcao === "ida" ? pontoEscrito(textos, PONTOS_ESCRITOS) : null;
+  const ponto = p.direcao === "ida" && mudou("ponto") ? pontoEscrito(textos, PONTOS_ESCRITOS) : null;
   if (ponto && ponto !== p.ponto) {
     return {
       ok: false,
@@ -171,7 +194,8 @@ export function conferirPedidoDoAtendente(
       erro: `O cliente escreveu o embarque "${ponto}" e o pedido está em "${p.ponto}". Pergunte onde ele embarca e chame de novo com o ponto certo (ou com conferido_com_cliente=true se ele confirmar o do pedido).`,
     };
   }
-  const bairroErrado = conferirBairro(p, conversa, ctx);
+  // na alteração o bairro novo é conferido por quem altera (alterarReserva)
+  const bairroErrado = alt ? null : conferirBairro(p, conversa, ctx);
   if (bairroErrado) return bairroErrado;
   // cada número que o cliente escreveu com "passagem/pessoa/vaga" (mensagem a mensagem: a correção conta)
   const escritas = new Set(textos.map((t) => quantidadeEscrita([t])).filter((q): q is number => q != null));
@@ -179,14 +203,14 @@ export function conferirPedidoDoAtendente(
   if (comCrianca) escritas.add(comCrianca.total);
   // um número só (ou a correção dele) já foi conferido pela conferenciaFinal; aqui, o que ela não decide
   const decidida = quantidadeEscrita(textos) != null || comCrianca != null;
-  if (!decidida && (escritas.size ? !escritas.has(p.quantidade) : p.quantidade > 1)) {
+  if (mudou("quantidade") && !acrescimo && !decidida && (escritas.size ? !escritas.has(p.quantidade) : p.quantidade > 1)) {
     return {
       ok: false,
       codigo: "QUANTIDADE_SEM_PROVA",
       erro: `O pedido tem ${p.quantidade} passagem(ns) e ${escritas.size ? `o cliente escreveu ${[...escritas].join(" ou ")}` : "o cliente não escreveu quantas são"}. Pergunte quantas antes de gravar (ou chame de novo com conferido_com_cliente=true se ele confirmar ${p.quantidade}).`,
     };
   }
-  if (p.direcao === "volta" && ehCidadeDaVolta(p.ponto) && !ctx.cidadeConfirmada) {
+  if (mudou("ponto") && p.direcao === "volta" && ehCidadeDaVolta(p.ponto) && !ctx.cidadeConfirmada) {
     const dita = (origem?.sentido === "volta" ? pontoDaVoltaPelaOrigem(origem.de) : cidadeEscrita) ??
       cidadeNaRespostaDoEndereco(conversa) ?? cidadeDoEnderecoEscrito(textos)?.cidade ?? null;
     // o que a pausa de 6 h cortou (48 h) só conta se concordar com o ponto
@@ -201,6 +225,119 @@ export function conferirPedidoDoAtendente(
     }
   }
   return { ok: true };
+}
+
+const diaMes = (d: string) => d.split("-").reverse().slice(0, 2).join("/");
+
+/**
+ * O cliente falou um dia e LOGO DEPOIS outro, sem repetir o primeiro ("sexta à tarde", "terça-feira à tarde"):
+ * devolve os dias da fala mais nova. Só em falas dele seguidas (até 10 min, sem resposta nossa no meio): dias
+ * soltos ao longo da conversa são outra viagem ou conversa, e medidos viravam pergunta à toa (issue #809).
+ */
+export function diaCorrigido(conversa: FalaDoPedido[], data: string, hoje: string): string[] | null {
+  const doCliente = conversa.filter((f) => f.quem === "cliente" && !ilegivel(f.texto));
+  if (falouDasDuasViagens(doCliente.map((f) => f.texto))) return null;
+  const dias = (f: FalaDoPedido) => datasEscritas(semFalaDeEncomenda([{ texto: f.texto, em: f.em }])).filter((d) => d >= hoje);
+  const [antes, ultima] = doCliente.filter((f) => dias(f).length).slice(-2);
+  if (!ultima || dias(ultima).includes(data) || !dias(antes).includes(data)) return null;
+  const entre = conversa.slice(conversa.indexOf(antes) + 1, conversa.indexOf(ultima));
+  if (entre.some((f) => f.quem !== "cliente") || Date.parse(ultima.em) - Date.parse(antes.em) > 10 * 60_000) return null;
+  // confirmado por ele depois ("Então é sexta?" → "isso")
+  if (datasConfirmadas(conversa.slice(conversa.indexOf(ultima)), false).includes(data)) return null;
+  return dias(ultima);
+}
+
+/** "Pátio Nortr" não é "Pátio Norte" calado: quando o bairro só PARECE um da tabela, pergunta "é X?" (issue #809). */
+export function perguntaDoBairro(lido: string, parecido: string): Conferido & { ok: false } {
+  return {
+    ok: false,
+    codigo: "BAIRRO_PARECIDO",
+    erro: `O cliente escreveu "${lido}", que não é um bairro da tabela mas parece "${parecido}". Pergunte: é "${parecido}"? Com o sim, chame de novo com o bairro "${parecido}" (ou com conferido_com_cliente=true).`,
+  };
+}
+
+type ReservaDoCliente = { id: string; data: string; direcao: "ida" | "volta"; quantidade: number; tipo?: string; criada_em?: string | null };
+
+const rotulo = (r: ReservaDoCliente) => `${r.direcao === "ida" ? "Ida" : "Volta"} ${diaMes(r.data)}`;
+
+/**
+ * QUAL reserva o cliente quer mexer (issue #809): vale a fala mais nova dele (ou nossa pergunta que ele confirmou)
+ * que cita alguma ("a ida", "a de sexta", "dia 23"). Zero ou mais de uma candidata = pergunta. `evidencia`: só no
+ * cancelamento, onde citar um dia sem reserva também é pergunta.
+ */
+export function conferirQualReserva(
+  reservaId: string,
+  reservas: ReservaDoCliente[],
+  conversa: FalaDoPedido[],
+  evidencia?: string | null,
+): Conferido {
+  const cancelando = evidencia != null;
+  // "as duas", "cancela tudo" na frase da desistência: vale qualquer uma delas
+  if (cancelando && RE_TODAS.test(` ${normalizarTexto(evidencia)} `)) return { ok: true };
+  // o que foi dito antes de as reservas existirem era o pedido delas, não a escolha
+  const desde = reservas.map((r) => Date.parse(r.criada_em ?? "")).filter(Number.isFinite);
+  const inicio = desde.length ? Math.max(...desde) : 0;
+  const trecho = trechoDoPedidoAtual(conversa.map((f) => (f.quem === "cliente" ? f : { ...f, quem: "equipe" })))
+    .filter((f) => !(Date.parse(f.em) <= inicio));
+  const confirmadas = new Set(falasConfirmadas(trecho));
+  let candidatas = reservas;
+  for (let i = trecho.length - 1; i >= 0; i--) {
+    const f = trecho[i];
+    if (ilegivel(f.texto) || (f.quem !== "cliente" && !confirmadas.has(f.texto))) continue;
+    const n = ` ${normalizarTexto(f.texto)} `;
+    if (cancelando && n.includes(" ida ") && n.includes(" volta ")) return { ok: true };
+    const citadas = reservasCitadas(f.texto, reservas, f.em);
+    if (citadas.length === reservas.length || (!citadas.length && !cancelando)) continue;
+    candidatas = citadas;
+    break;
+  }
+  if (candidatas.length === 1 && candidatas[0].id === reservaId) return { ok: true };
+  return {
+    ok: false,
+    codigo: "QUAL_RESERVA",
+    erro: `Não grave ainda: a conversa não aponta só para essa reserva. Reservas ativas dele: ${reservas.map(rotulo).join("; ")}. Pergunte em uma frase qual delas (ex.: "é a ${rotulo(reservas.find((r) => r.id === reservaId) ?? reservas[0])}?") e, com a resposta, chame de novo.`,
+  };
+}
+
+/**
+ * Cancelamento do atendente: as travas do revisor (`decidirCancelamentos`) sobre a frase que a IA citou. A IA diz que
+ * é desistência (por isso "julgada"); o código confere que a frase é do cliente, posterior à reserva, não é pergunta,
+ * não é troca de dia, não é de outra pessoa e que a reserva não foi paga.
+ */
+export function conferirCancelamento(
+  reservaId: string,
+  reservas: ReservaDoCliente[],
+  conversa: FalaDoPedido[],
+  evidencia: string,
+  paga: boolean,
+): Conferido {
+  const alvo = reservas.find((r) => r.id === reservaId);
+  if (!alvo) return { ok: false, codigo: "RESERVA_NAO_E_DESTE_CLIENTE", erro: "Reserva não encontrada entre as reservas ativas deste cliente." };
+  if (paga) {
+    return { ok: false, codigo: "RESERVA_PAGA", erro: "Essa reserva já está paga: não cancele. Use chamar_atendente (reembolso é com a equipe) e avise o cliente." };
+  }
+  const qual = conferirQualReserva(reservaId, reservas, conversa, evidencia);
+  if (!qual.ok) return qual;
+  const pergunta = (motivo: string): Conferido => ({
+    ok: false,
+    codigo: "CANCELAMENTO_A_CONFERIR",
+    erro: `Não cancele ainda (${motivo}). Pergunte se ele quer mesmo cancelar a ${rotulo(alvo)} e chame de novo com a resposta dele em evidencia.`,
+  });
+  const quantas = quantidadeEscrita([evidencia]);
+  if (quantas != null && quantas < alvo.quantidade) {
+    return pergunta(`ele falou em ${quantas} e a reserva tem ${alvo.quantidade}; para tirar só parte, use alterar_reserva`);
+  }
+  const falas = conversa.map((f) => ({ quem: f.quem === "cliente" ? "cliente" as const : "equipe" as const, texto: f.texto, em: f.em }));
+  const r = decidirCancelamentos(
+    [{ reserva_id: reservaId, evidencia, certeza: "alta", intencao: "cancelar_tudo" }],
+    {
+      reservas: [{ ...alvo, tipo: alvo.tipo === "encomenda" ? "encomenda" : "passagem", criada_em: alvo.criada_em ?? "1970-01-01T00:00:00Z" } as ReservaRevisada],
+      conversa: falas.map((f) => f.texto).join("\n"),
+      falas,
+    },
+  );
+  if (r.cancelar.length) return { ok: true };
+  return pergunta(r.pendencias[0]?.match(/— (.*)\. Confira/)?.[1] ?? "a frase citada não está na conversa como o cliente escreveu");
 }
 
 /**
@@ -262,7 +399,7 @@ const PONTOS_ESCRITOS = ["rodoviaria", "retorno", "postocarone", "busca"];
 export const PERGUNTA_QUE_LIBERA: Record<string, string[]> = {
   cidade_confirmada: ["CIDADE_A_CONFIRMAR", "CIDADE_DA_VOLTA"],
   sentido_confirmado: ["SENTIDO_NAO_COMBINA", "SENTIDO_A_CONFIRMAR", "NAO_BATE_COM_O_CLIENTE"],
-  conferido_com_cliente: ["NAO_BATE_COM_O_CLIENTE", "QUANTIDADE_SEM_PROVA", "BAIRRO_DESCONHECIDO", "PONTO_A_CONFERIR", "UMA_RESERVA_POR_ENDERECO"],
+  conferido_com_cliente: ["NAO_BATE_COM_O_CLIENTE", "QUANTIDADE_SEM_PROVA", "BAIRRO_DESCONHECIDO", "BAIRRO_PARECIDO", "PONTO_A_CONFERIR", "UMA_RESERVA_POR_ENDERECO", "RESERVA_PARECIDA"],
   em_pe: ["SO_EM_PE"],
 };
 

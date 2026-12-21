@@ -97,7 +97,7 @@ Deno.test("erro no envio: o pedido não some, fica com a equipe", async () => {
 
 Deno.test("#674 cancelar só depois do sim: primeiro vai o resumo, sem segunda chamada ao modelo", async () => {
   const reserva = { id: "r1", status: "confirmada", quantity: 1, trip: { trip_date: "2099-01-05", direction: "ida" } };
-  doModelo = [{ type: "tool_use", id: "t1", name: "cancelar_reserva", input: { reserva_id: "r1", cliente_confirmou: true } }];
+  doModelo = [{ type: "tool_use", id: "t1", name: "cancelar_reserva", input: { reserva_id: "r1", evidencia: "não vou mais", cliente_confirmou: true } }];
   chamadas = 0;
   const [s] = await turno([obs("cliente", "não vou mais", 5)], null, 0, [], {
     customers: [{ id: "c1", name: "Fulano", phone: "98900000001" }],
