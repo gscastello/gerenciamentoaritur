@@ -262,3 +262,12 @@ Deno.test("Outros num bairro da tabela é busca; BR, aeroporto, fora da tabela e
   assertEquals(ver("terminal da Cohab", true), "ok");
   assertEquals(ver("terminal da Cohab", false, "volta"), "ok");
 });
+
+Deno.test("apelido confirmado vale como o bairro da tabela; não confirmado não", () => {
+  const ver = (confirmado: boolean) =>
+    conferirOutroEmBairro({ direcao: "ida", ponto: "outro", endereco: "frente do terminal, na Vila X" }, [{ neighborhood: "Vila Exemplo I" }], [], false, [
+      { apelido: "Vila X", bairro: "Vila Exemplo I", confirmado },
+    ]);
+  assertEquals(ver(true)?.erro.includes('o bairro "Vila Exemplo I"'), true);
+  assertEquals(ver(false), null);
+});
