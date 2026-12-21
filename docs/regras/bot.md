@@ -120,7 +120,9 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   do pedido (depois da última pausa de 6 h) prova o dia, a quantidade e a cidade da Volta (dita, resposta ao endereço ou costume) e não
   contradiz o sentido (`conferenciaFinal`, embarque escrito no interior). Última mensagem ilegível ou áudio sem transcrição: pergunta com o
   texto do dono de 08/12. Reprovou = o atendente pergunta; `conferido_com_cliente`, `cidade_confirmada` e `sentido_confirmado` liberam
-  só depois da resposta. Resolve sozinho com o contexto: dia e cidade escritos antes da pausa (48 h) se concordarem, dia/cidade
+  só depois da resposta (o código confere: o pedido guarda a pergunta que a conferência mandou fazer, e a flag só vale num turno seguinte, com
+  mensagem nova; vale também para `em_pe`). Ponto escrito na Ida diferente do lido vira pergunta, e bairro novo no `alterar_reserva` passa
+  pela mesma conferência. Resolve sozinho com o contexto: dia e cidade escritos antes da pausa (48 h) se concordarem, dia/cidade
   ditos pelo atendente e confirmados ("ok"), costume da Volta, bairro gravado como a tabela chama. Pergunta também: sentido escrito
   junto do dia diferente, bairro que São Luís não conhece, "Outros" dentro da cidade; dia escrito sem reserva volta no resultado.
   Medido no simulador: `simular.ts --atendente --projetar`.

@@ -105,3 +105,25 @@ Deno.test("#674 cancelar só depois do sim: primeiro vai o resumo, sem segunda c
   assertEquals(s.p_extra.resumo_enviado, s.p_itens);
   assertEquals(s.p_extra.perguntas?.[0].includes("Posso confirmar?"), true);
 });
+
+Deno.test("flag que o código não perguntou não vale; perguntada num turno anterior, vale (alterar com bairro novo)", async () => {
+  const reserva = {
+    id: "r1", status: "confirmada", quantity: 1, pickup_neighborhood: "Turu",
+    trip: { trip_date: "2099-01-05", direction: "ida" }, route_point: { code: "busca", name: "Em casa" },
+  };
+  const tabelas = {
+    customers: [{ id: "c1", name: "Fulano", phone: "98900000001" }],
+    reservations: [reserva],
+    route_points: [{ id: "p1", code: "busca", name: "Em casa", direction: "ida", price: 90 }],
+    neighborhood_pricing: [{ neighborhood: "Turu" }],
+  };
+  doModelo = [{
+    type: "tool_use", id: "t1", name: "alterar_reserva",
+    input: { reserva_id: "r1", novo_bairro: "Lugar Inventado", cliente_confirmou: false, conferido_com_cliente: true, contexto: [], provas: { embarque: { frase: "Lugar Inventado" } } },
+  }];
+  const falas = [obs("cliente", "agora me pega no Lugar Inventado", 5)];
+  const perguntou = await turno(falas, null, 0, [], tabelas);
+  assertEquals(perguntou.at(-1)?.p_extra.perguntas?.includes("#BAIRRO_DESCONHECIDO"), true);
+  const depois = await turno(falas, { ...aberto, itens: [], perguntas: ["#BAIRRO_DESCONHECIDO"] }, 0, [], tabelas);
+  assertEquals(depois.at(-1)?.p_status, "esperando_sim");
+});

@@ -18,6 +18,7 @@ import {
   type FalaDoPedido,
   origemDoPedido,
   passagensComCrianca,
+  pontoEscrito,
   pontoDaVoltaPelaOrigem,
   quantidadeEscrita,
   semFalaDeEncomenda,
@@ -161,22 +162,16 @@ export function conferirPedidoDoAtendente(
       erro: `"${p.endereco}" parece um lugar dentro de São Luís, não um local de Outros (BR, posto, aeroporto). Pergunte o bairro para buscar em casa ou confirme o local (se o cliente confirmou, chame de novo com conferido_com_cliente=true).`,
     };
   }
-  // bairro que São Luís não conhece ("Rodagem", "Piçarreira" são do interior): pergunta antes de buscar na Ida
-  if (p.ponto === "busca" && p.bairro && ctx.bairroConhecido === false) {
+  const ponto = p.direcao === "ida" ? pontoEscrito(textos, PONTOS_ESCRITOS) : null;
+  if (ponto && ponto !== p.ponto) {
     return {
       ok: false,
-      codigo: "BAIRRO_DESCONHECIDO",
-      erro: `"${p.bairro}" não é um bairro de São Luís que conhecemos. Confirme com o cliente o bairro onde buscar (e se ele sai mesmo de São Luís, na Ida). Se ele já confirmou esse nome mais de uma vez (ou não sabe outro), chame de novo com conferido_com_cliente=true: a reserva sai com o valor a confirmar pela equipe (avise a equipe com avisar_equipe para confirmar o bairro e o valor), sem pedir mais nada.`,
+      codigo: "PONTO_A_CONFERIR",
+      erro: `O cliente escreveu o embarque "${ponto}" e o pedido está em "${p.ponto}". Pergunte onde ele embarca e chame de novo com o ponto certo (ou com conferido_com_cliente=true se ele confirmar o do pedido).`,
     };
   }
-  // bairro da busca em casa sem prova na conversa nem no costume: pergunta (issue #419)
-  if (p.bairro && !bairroTemProva(p.bairro, { textos: conversa.map((f) => f.texto), costume: ctx.costumeDoBairro })) {
-    return {
-      ok: false,
-      codigo: "BAIRRO_SEM_PROVA",
-      erro: `Ninguém escreveu o bairro "${p.bairro}" na conversa. Pergunte ao cliente o bairro onde buscar e chame de novo com o que ele disser.`,
-    };
-  }
+  const bairroErrado = conferirBairro(p, conversa, ctx);
+  if (bairroErrado) return bairroErrado;
   // cada número que o cliente escreveu com "passagem/pessoa/vaga" (mensagem a mensagem: a correção conta)
   const escritas = new Set(textos.map((t) => quantidadeEscrita([t])).filter((q): q is number => q != null));
   const comCrianca = passagensComCrianca(textos);
@@ -205,6 +200,59 @@ export function conferirPedidoDoAtendente(
     }
   }
   return { ok: true };
+}
+
+/** Bairro da busca: conhecido em São Luís e escrito na conversa (ou de costume). Vale para reservar e para alterar. */
+export function conferirBairro(
+  p: { ponto: string; bairro?: string | null },
+  conversa: { texto: string }[],
+  ctx: { bairroConhecido?: boolean; costumeDoBairro?: string | null },
+): (Conferido & { ok: false }) | null {
+  // bairro que São Luís não conhece ("Rodagem", "Piçarreira" são do interior): pergunta antes de buscar na Ida
+  if (p.ponto === "busca" && p.bairro && ctx.bairroConhecido === false) {
+    return {
+      ok: false,
+      codigo: "BAIRRO_DESCONHECIDO",
+      erro: `"${p.bairro}" não é um bairro de São Luís que conhecemos. Confirme com o cliente o bairro onde buscar (e se ele sai mesmo de São Luís, na Ida). Se ele já confirmou esse nome mais de uma vez (ou não sabe outro), chame de novo com conferido_com_cliente=true: a reserva sai com o valor a confirmar pela equipe (avise a equipe com avisar_equipe para confirmar o bairro e o valor), sem pedir mais nada.`,
+    };
+  }
+  // bairro da busca em casa sem prova na conversa nem no costume: pergunta (issue #419)
+  if (p.bairro && !bairroTemProva(p.bairro, { textos: conversa.map((f) => f.texto), costume: ctx.costumeDoBairro })) {
+    return {
+      ok: false,
+      codigo: "BAIRRO_SEM_PROVA",
+      erro: `Ninguém escreveu o bairro "${p.bairro}" na conversa. Pergunte ao cliente o bairro onde buscar e chame de novo com o que ele disser.`,
+    };
+  }
+  return null;
+}
+
+// ponto de embarque que o cliente escreveu na Ida ("outro" fica de fora: "BR" aparece em endereço de busca)
+const PONTOS_ESCRITOS = ["rodoviaria", "retorno", "postocarone", "busca"];
+
+/** Pergunta que o código mandou fazer -> flag que o modelo pode marcar depois que o cliente responder (issue #674). */
+export const PERGUNTA_QUE_LIBERA: Record<string, string[]> = {
+  cidade_confirmada: ["CIDADE_A_CONFIRMAR", "CIDADE_DA_VOLTA"],
+  sentido_confirmado: ["SENTIDO_NAO_COMBINA", "SENTIDO_A_CONFIRMAR", "NAO_BATE_COM_O_CLIENTE"],
+  conferido_com_cliente: ["NAO_BATE_COM_O_CLIENTE", "QUANTIDADE_SEM_PROVA", "BAIRRO_DESCONHECIDO", "PONTO_A_CONFERIR", "UMA_RESERVA_POR_ENDERECO"],
+  em_pe: ["SO_EM_PE"],
+};
+
+/**
+ * O modelo não se dá o sim sozinho: a flag só vale se o código fez aquela pergunta num turno ANTERIOR (o pedido
+ * guarda os códigos) e há mensagem nova do cliente desde então. Senão é como se não tivesse vindo: pergunta de novo.
+ */
+export function soFlagsPerguntadas<T extends Record<string, unknown>>(
+  args: T,
+  salvo: { perguntas?: string[]; ultima_mensagem_id?: number | null } | null,
+  mensagemId: number,
+): T {
+  const feitas = mensagemId > (salvo?.ultima_mensagem_id ?? 0) ? salvo?.perguntas ?? [] : [];
+  const limpo = { ...args };
+  for (const [flag, codigos] of Object.entries(PERGUNTA_QUE_LIBERA)) {
+    if (flag in limpo && !codigos.some((c) => feitas.includes(`#${c}`))) delete limpo[flag];
+  }
+  return limpo;
 }
 
 const MOTIVOS: Record<string, string> = {

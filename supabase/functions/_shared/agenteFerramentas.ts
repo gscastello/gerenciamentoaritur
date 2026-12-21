@@ -44,7 +44,7 @@ import { detalhesDaAlteracao, lugaresAMais, montarAlteracao, mudaOValor, type Re
 import { resolverBairro } from "./bairroResolver.ts";
 import { getBotContext } from "./botContext.ts";
 import { ehPostoCarone, horaCivil, type LugarNasCidades, lugarDeOutraCidade, PONTO_POSTO_CARONE, telefoneDoPassageiro } from "./rascunhoPuro.ts";
-import { bairroRepetidoPeloCliente, telefoneNaConversa, cidadeDeCostumeDaVolta, conferirComProva, conferirUmaReservaPorEndereco, conferirPedidoDoAtendente, diasAindaSemReserva, type PedidoAConferir } from "./conferenciaDoAtendente.ts";
+import { bairroRepetidoPeloCliente, conferirBairro, PERGUNTA_QUE_LIBERA, soFlagsPerguntadas, telefoneNaConversa, cidadeDeCostumeDaVolta, conferirComProva, conferirUmaReservaPorEndereco, conferirPedidoDoAtendente, diasAindaSemReserva, type PedidoAConferir } from "./conferenciaDoAtendente.ts";
 import { variantesTelefone } from "./telefone.ts";
 import { type Feito, type ItemDoPedido, itensAnotados, oQueFalta, temSim } from "./pedidoPuro.ts";
 import { carregarPedido } from "./pedidoDoAtendente.ts";
@@ -92,6 +92,8 @@ export type ContextoDoAgente = {
   reservasCache?: any[];
   /** prova com uma conversa real: nada é gravado nem enviado (issue #501) */
   prova?: ProvaDoAtendente;
+  /** perguntas que o código mandou fazer neste turno: liberam a flag no turno seguinte */
+  perguntasDoCodigo?: string[];
   /** só o simulador: não há IA para citar as frases (mede o teto do que as outras conferências deixam gravar) */
   semProvaPorCampo?: boolean;
   /** as falas do pedido (cliente e atendente/equipe), mais antigas primeiro: a conferência antes de gravar (issue #649) */
@@ -245,7 +247,7 @@ export const FERRAMENTAS: Ferramenta[] = [
         },
         conferido_com_cliente: {
           type: "boolean",
-          description: "Só depois de um NAO_BATE_COM_O_CLIENTE, QUANTIDADE_SEM_PROVA ou BAIRRO_DESCONHECIDO: true se você perguntou aquele dado e o cliente confirmou o que está no pedido.",
+          description: "Só depois de um NAO_BATE_COM_O_CLIENTE, QUANTIDADE_SEM_PROVA, PONTO_A_CONFERIR ou BAIRRO_DESCONHECIDO: true se você perguntou aquele dado e o cliente confirmou o que está no pedido.",
         },
       },
       required: ["data", "direcao", "ponto", "quantidade", "cliente_confirmou", "provas", "contexto"],
@@ -274,6 +276,7 @@ export const FERRAMENTAS: Ferramenta[] = [
         contexto: CONTEXTO,
         cidade_confirmada: { type: "boolean", description: "Só depois de um CIDADE_A_CONFIRMAR, se o cliente confirmou a cidade." },
         sentido_confirmado: { type: "boolean", description: "Só depois de um SENTIDO_NAO_COMBINA ou SENTIDO_A_CONFIRMAR, se o cliente respondeu e confirmou o sentido." },
+        conferido_com_cliente: { type: "boolean", description: "Só depois de um BAIRRO_DESCONHECIDO ou UMA_RESERVA_POR_ENDERECO: true se você perguntou e o cliente confirmou o que está no pedido." },
       },
       required: ["reserva_id", "cliente_confirmou", "provas", "contexto"],
     },
@@ -997,6 +1000,20 @@ async function esperaOSim(
   };
 }
 
+/** Na gravação de verdade, a flag do modelo só vale se o código perguntou antes (a prova e a sombra não têm resposta). */
+async function comFlagsPerguntadas(args: Linha, ctx: ContextoDoAgente): Promise<Linha> {
+  if (ctx.prova || getBotContext()?.shadow === true) return args;
+  if (!Object.keys(PERGUNTA_QUE_LIBERA).some((f) => args[f] === true)) return args;
+  return soFlagsPerguntadas(args, await carregarPedido(ctx.conversationId), ctx.mensagemId);
+}
+
+/** Guarda o código da pergunta que a conferência mandou fazer. */
+function anotarPergunta(ctx: ContextoDoAgente, r: unknown) {
+  const codigo = String((r as { codigo?: unknown } | null)?.codigo ?? "");
+  if (Object.values(PERGUNTA_QUE_LIBERA).some((c) => c.includes(codigo))) (ctx.perguntasDoCodigo ??= []).push(codigo);
+  return r;
+}
+
 async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
   // o sim é conferido no fim (esperaOSim); aqui os dados são validados mesmo antes dele
   const valido = validarPedidoDeReserva({ ...args, cliente_confirmou: true }, ctx.hoje);
@@ -1349,6 +1366,17 @@ async function alterarReserva(args: Linha, ctx: ContextoDoAgente) {
   };
   const naConversa = await conferirComAConversa(ctx, { data: a.data, direcao: a.direcao, ponto: a.ponto, quantidade: a.quantidade }, args, mudados, true);
   if (naConversa) return naConversa;
+  // bairro novo passa pela mesma conferência de quem reserva (nome da tabela, conhecido e escrito)
+  if (a.ponto === "busca" && a.bairro && a.bairro !== atual.bairro) {
+    const conhecido = await bairroDeSaoLuis(a.bairro);
+    const errado = args.conferido_com_cliente === true ? null : conferirBairro(
+      { ponto: a.ponto, bairro: a.bairro },
+      ctx.conversa,
+      { bairroConhecido: conhecido != null || bairroRepetidoPeloCliente(a.bairro, ctx.conversa) },
+    );
+    if (errado) return errado;
+    a.bairro = conhecido ?? a.bairro;
+  }
   if (a.quantidade > atual.quantidade) {
     const enderecosErrados = conferirUmaReservaPorEndereco(a.quantidade, args.enderecos_dos_passageiros, a.endereco, ctx.conversa, ctx.telefone, args.conferido_com_cliente === true);
     if (!enderecosErrados.ok) return enderecosErrados;
@@ -1600,9 +1628,9 @@ export async function executarFerramenta(nome: string, args: Linha, ctx: Context
       case "onde_fica":
         return await ondeFica(args);
       case "criar_reserva":
-        return await criarReserva(args, ctx);
+        return anotarPergunta(ctx, await criarReserva(await comFlagsPerguntadas(args, ctx), ctx));
       case "alterar_reserva":
-        return await alterarReserva(args, ctx);
+        return anotarPergunta(ctx, await alterarReserva(await comFlagsPerguntadas(args, ctx), ctx));
       case "cancelar_reserva":
         return await cancelarReserva(args, ctx);
       case "entrar_na_lista_de_espera":
