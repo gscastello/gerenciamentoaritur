@@ -1270,7 +1270,7 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
     // nome completo dado pelo cliente completa o cadastro que tinha só um nome/apelido
     if (!outro && cliente && nomeDeveSerCompletado(cliente.name, pedido.nomeCliente)) {
       await whatsappService
-        .completarNomeDoCliente(r.reservation_id, cliente.id, pedido.nomeCliente as string)
+        .completarNomeDoCliente(ctx.conversationId, r.reservation_id, cliente.id, pedido.nomeCliente as string)
         .catch((e) => console.error("Falha ao completar o nome do cliente:", String(e).slice(0, 200)));
     }
     if (r.status === "pendente") {
@@ -1534,7 +1534,7 @@ async function alterarReserva(args: Linha, ctx: ContextoDoAgente) {
       const cliente = await clienteDaConversa(ctx);
       if (cliente) {
         await whatsappService
-          .completarNomeDoCliente(reserva.id, cliente.id, a.nome)
+          .completarNomeDoCliente(ctx.conversationId, reserva.id, cliente.id, a.nome)
           .catch((e) => console.error("Falha ao mudar o nome do cliente:", String(e).slice(0, 200)));
       }
     }
@@ -1615,17 +1615,26 @@ async function entrarNaListaDeEspera(args: Linha, ctx: ContextoDoAgente) {
     (ctx.feitos ??= []).push({ acao: "criar", trip_date: data, direction: direcao });
     return { ok: true, na_lista_de_espera: true };
   }
-  await whatsappService.createReservation(ctx.conversationId, {
-    tripDate: data,
-    direction: direcao,
-    customerName: nome,
-    customerPhone: ctx.telefone,
-    routePointCode: null,
-    quantity: quantidade,
-    unitPrice: 0,
-    status: "espera",
-    waMessageId: chaveDaReservaDoAgente(ctx.mensagemId, "espera", data, direcao),
-  });
+  try {
+    await whatsappService.createReservation(ctx.conversationId, {
+      tripDate: data,
+      direction: direcao,
+      customerName: nome,
+      customerPhone: ctx.telefone,
+      routePointCode: null,
+      quantity: quantidade,
+      unitPrice: 0,
+      status: "espera",
+      // mesma trava do criar; quem já tem reserva na viagem ainda pode esperar por mais lugares
+      extraData: { origem: "agente", permitir_duplicada: "true" },
+      waMessageId: chaveDaReservaDoAgente(ctx.mensagemId, "espera", data, direcao),
+    });
+  } catch (err) {
+    if (err instanceof WhatsappServiceError && err.code === "BOT_BLOQUEADO") {
+      return { ok: false, codigo: "BOT_BLOQUEADO", erro: "Nada foi gravado: a equipe está atendendo esta conversa. NÃO diga que entrou na lista de espera; diga que a equipe confirma em instantes." };
+    }
+    throw err;
+  }
   ctx.escrita.esperou = true;
   (ctx.feitos ??= []).push({ acao: "criar", trip_date: data, direction: direcao });
   ctx.reservasCache = undefined;

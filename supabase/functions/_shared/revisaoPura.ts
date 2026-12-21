@@ -419,7 +419,8 @@ export function decidirRevisao(
 export function duplicadasDaRevisao(reservas: ReservaRevisada[]): { cancelar: string[]; pendentes: string[][] } {
   const ativas = reservas.filter((r) => r.status === "confirmada" || r.status === "pendente");
   const porViagem = new Map<string, ReservaRevisada[]>();
-  for (const r of ativas) porViagem.set(r.trip_id, [...(porViagem.get(r.trip_id) ?? []), r]);
+  // passagem e encomenda na mesma viagem não são repetidas
+  for (const r of ativas) porViagem.set(`${r.trip_id}|${r.tipo}`, [...(porViagem.get(`${r.trip_id}|${r.tipo}`) ?? []), r]);
   const cancelar: string[] = [];
   const pendentes: string[][] = [];
   for (const grupo of porViagem.values()) {

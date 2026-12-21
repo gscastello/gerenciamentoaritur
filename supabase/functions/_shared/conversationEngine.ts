@@ -61,6 +61,7 @@ export async function handleIncomingMessage(recebida: IncomingMessage) {
   if (estado === "processado") return;
   if (estado === "desconhecido") {
     console.error(JSON.stringify({ evento: "bot_erro", etapa: "idempotencia", conversa: conversation.id }));
+    await whatsappService.avisarMensagemNaoProcessada(conversation.id, recebida.from);
     return;
   }
 

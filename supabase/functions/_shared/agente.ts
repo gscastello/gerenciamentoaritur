@@ -554,6 +554,17 @@ export async function responderComAgente(
       return;
     }
 
+    // a equipe pode ter assumido enquanto o modelo pensava (quando foi o próprio atendente que chamou, envia)
+    if (grava && resposta && !ctx.silencio && !ctx.transferiu) {
+      const { data: motivo, error } = await supabaseAdmin.rpc("fn_bot_pode_agir", { p_conversation_id: entrada.conversationId });
+      if (error) throw new Error(`Falha ao conferir se o bot pode responder: ${error.message}`);
+      if (motivo) {
+        evento("bot_agente_silencio", { conversa: bot.chatwootConversationId, motivo: String(motivo) });
+        await fimDoTurno({ ...doPedido(), equipe: "A equipe assumiu antes da resposta.", abrir: true });
+        return;
+      }
+    }
+
     if (ctx.transferiu && ctx.perguntaSemResposta) {
       // a equipe assume e faltou conhecimento: a dúvida vai para "perguntas sem resposta" do
       // painel. Transferência por regra (encomenda, negociação…) não entra (issue #358).

@@ -131,7 +131,7 @@ async function reservasDoCliente(customerId: string, hoje: string, botId: string
 }
 
 /** Conversa do passageiro (14 dias): o texto todo para o modelo e só cliente+equipe para a prova. */
-async function conversaDoCliente(telefone: string, aPartirDe?: string, ate?: string) {
+export async function conversaDoCliente(telefone: string, aPartirDe?: string, ate?: string) {
   const { data: variantes } = await supabaseAdmin.rpc("fn_variantes_telefone", { p_telefone: telefone });
   const formas = ((variantes as string[] | null) ?? [telefone]).flatMap((v) => [v, `55${v}`]);
   const { data: convs } = await supabaseAdmin
@@ -147,11 +147,13 @@ async function conversaDoCliente(telefone: string, aPartirDe?: string, ate?: str
     .select("author, content, created_at")
     .in("conversation_id", ids)
     .gte("created_at", desde);
-  const { data: obs } = await (ate ? q.lte("created_at", ate) : q)
-    .order("created_at")
+  // as 200 MAIS RECENTES, devolvidas em ordem cronológica
+  const { data } = await (ate ? q.lte("created_at", ate) : q)
+    .order("created_at", { ascending: false })
     .limit(200);
+  const obs = ((data ?? []) as Linha[]).reverse();
   const rotulo: Record<string, string> = { cliente: "CLIENTE", equipe: "EQUIPE", bot: "BOT", bot_rascunho: "BOT" };
-  const linhas = ((obs ?? []) as Linha[]).map((o) => ({
+  const linhas = obs.map((o) => ({
     quem: o.author as string,
     linha: `[${fmtHora.format(new Date(o.created_at))}] ${rotulo[o.author] ?? o.author}: ${String(o.content ?? "").replace(/\s+/g, " ").slice(0, 600)}`,
   }));
@@ -159,7 +161,7 @@ async function conversaDoCliente(telefone: string, aPartirDe?: string, ate?: str
   return {
     texto: linhas.map((l) => l.linha).join("\n"),
     prova: linhas.filter((l) => l.quem === "cliente" || l.quem === "equipe").map((l) => l.linha).join("\n"),
-    falas: ((obs ?? []) as Linha[])
+    falas: obs
       .filter((o) => o.author === "cliente" || o.author === "equipe")
       .map((o): FalaDaRevisao => ({ em: new Date(o.created_at).toISOString(), texto: String(o.content ?? ""), quem: o.author === "equipe" ? "equipe" : "cliente" })),
     chatwoot: chatwoot as number | null,
