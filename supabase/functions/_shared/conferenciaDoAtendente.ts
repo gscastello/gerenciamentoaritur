@@ -276,9 +276,17 @@ export function conferirUmaReservaPorEndereco(
   const lista = (Array.isArray(enderecos) ? enderecos : []).map((e) => String(e ?? "").trim()).filter(Boolean);
   const doCliente = normalizarTexto(conversa.filter((f) => f.quem === "cliente").map((f) => f.texto).join("\n"));
   const fora = lista.filter((e) => !doCliente.includes(normalizarTexto(e)));
-  if (fora.length) return { ok: false, codigo: "ENDERECO_FORA_DA_CONVERSA", erro: `O cliente não escreveu, assim, o endereço: ${fora.join("; ")}. Copie cada endereço como ele escreveu, ou pergunte.` };
+  // com 1 só, o endereço pode ter sido montado de várias mensagens: não trava
+  if (lista.length > 1 && fora.length) return { ok: false, codigo: "ENDERECO_FORA_DA_CONVERSA", erro: `O cliente não escreveu, assim, o endereço: ${fora.join("; ")}. Copie cada endereço como ele escreveu, ou pergunte.` };
   const juntos = String(detalhe ?? "").split(";").map((t) => t.trim()).filter(Boolean).length > 1;
-  if (lista.length < 2 && !(quantidade > 1 && juntos)) return { ok: true };
+  if (lista.length < 2 && !(quantidade > 1 && juntos)) {
+    if (quantidade < 2 || !detalhe?.trim() || lista.length) return { ok: true };
+    return {
+      ok: false,
+      codigo: "FALTAM_OS_ENDERECOS",
+      erro: "Antes de gravar, liste em enderecos_dos_passageiros TODOS os endereços de embarque que o cliente escreveu (um só, se todos sobem no mesmo) e chame de novo.",
+    };
+  }
   return {
     ok: false,
     codigo: "UMA_RESERVA_POR_ENDERECO",
