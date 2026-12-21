@@ -88,6 +88,8 @@ export function mudancaDaRevisao(
       return { ...revisada, status: "recusada" };
     case "arquivar":
       return { ...revisada, status: "arquivada" };
+    case "desatualizar": // saiu de uso por estar velha; não é recusa
+      return { ...revisada, status: "desatualizada" };
     case "restaurar": // volta para a fila de revisão, nunca direto para valer
       return { status: "proposta", needs_review: true, reviewed_at: null, reviewed_by: null };
     default:
@@ -122,4 +124,137 @@ export function mensagemDoAprendizado(r) {
   if (r.precos) partes.push(`${r.precos} preço(s) para você aprovar`);
   const lido = `Li ${r.observacoes} mensagem(ns).`;
   return partes.length ? `${lido} ${partes.join(", ")}.` : `${lido} Nada de novo para registrar.`;
+}
+
+/** Estado explícito da lição (ciclo do Arion 2.0). Só o status "ativa" chega ao prompt do atendente. */
+export function estadoDaLicao(l) {
+  switch (l?.status) {
+    case "ativa":
+      return "ativo";
+    case "recusada":
+      return "rejeitado";
+    case "arquivada":
+      return "desativado";
+    case "desatualizada":
+      return "desatualizada";
+    case "proposta":
+      if (l.reviewed_by) return "aprovado";
+      if (l.teste?.aprovado) return "testado";
+      if (!l.origem || l.origem === "aprendizado_ia")
+        return (l.evidence_count ?? 1) >= 2 ? "hipotese" : "observacao";
+      return "proposto";
+    default:
+      return "desconhecido";
+  }
+}
+
+const ROTULOS_DE_ESTADO = {
+  observacao: "Observação",
+  hipotese: "Hipótese",
+  proposto: "Proposta",
+  testado: "Testada",
+  aprovado: "Aprovada",
+  ativo: "Em uso",
+  desatualizada: "Desatualizada",
+  desativado: "Desativada",
+  rejeitado: "Recusada",
+  desconhecido: "Sem estado",
+};
+
+/** Rótulo claro, em português, do estado da lição. */
+export function rotuloDoEstado(l) {
+  const e = estadoDaLicao(l);
+  return ROTULOS_DE_ESTADO[e] ?? ROTULOS_DE_ESTADO.desconhecido;
+}
+
+const ROTULOS_DE_ORIGEM = {
+  aprendizado_ia: "Aprendida pela IA",
+  equipe: "Ensinada pela equipe",
+  dono: "Ensinada pelo dono",
+};
+
+export function rotuloDaOrigem(origem) {
+  return ROTULOS_DE_ORIGEM[origem ?? "aprendizado_ia"] ?? ROTULOS_DE_ORIGEM.aprendizado_ia;
+}
+
+/** Resultado do teste offline gravado na lição: {ok, texto, motivos}. */
+export function resumoDoTeste(l) {
+  if (!l?.teste || typeof l.teste !== "object") {
+    return { ok: null, texto: "Ainda não testada", motivos: [] };
+  }
+  const motivos = Array.isArray(l.teste.motivos) ? l.teste.motivos.filter(Boolean) : [];
+  return l.teste.aprovado
+    ? { ok: true, texto: "Teste: aprovada", motivos }
+    : { ok: false, texto: "Teste: reprovada", motivos };
+}
+
+export function rotuloDoRisco(risco) {
+  return risco === "critico"
+    ? "Risco crítico"
+    : risco === "baixo"
+      ? "Risco baixo"
+      : "Risco não avaliado";
+}
+
+export const FILTROS_DE_LICAO = [
+  { id: "todas", rotulo: "Todas" },
+  { id: "nunca_revisadas", rotulo: "Ativas nunca revisadas" },
+  { id: "ativo", rotulo: "Em uso" },
+  { id: "proposto", rotulo: "Propostas" },
+  { id: "desatualizada", rotulo: "Desatualizadas" },
+  { id: "desativado", rotulo: "Desativadas" },
+  { id: "rejeitado", rotulo: "Recusadas" },
+];
+
+/** Ativa que ninguém conferiu ainda. */
+const nuncaRevisada = (l) => l.status === "ativa" && !!l.needs_review;
+
+/** O filtro 'proposto' junta todas as propostas ainda não aprovadas (observação, hipótese, testada, proposta). */
+function licaoCombinaComFiltro(l, filtro) {
+  if (!filtro || filtro === "todas") return true;
+  if (filtro === "nunca_revisadas") return nuncaRevisada(l);
+  const e = estadoDaLicao(l);
+  if (filtro === "proposto") return ["observacao", "hipotese", "proposto", "testado"].includes(e);
+  return e === filtro;
+}
+
+export const filtrarLicoes = (licoes, filtro) =>
+  licoes.filter((l) => licaoCombinaComFiltro(l, filtro));
+
+export function contagensPorFiltro(licoes = []) {
+  return Object.fromEntries(
+    FILTROS_DE_LICAO.map((f) => [f.id, filtrarLicoes(licoes, f.id).length]),
+  );
+}
+
+const ROTULOS_DE_STATUS = {
+  ativa: ROTULOS_DE_ESTADO.ativo,
+  proposta: ROTULOS_DE_ESTADO.proposto,
+  recusada: ROTULOS_DE_ESTADO.rejeitado,
+  arquivada: ROTULOS_DE_ESTADO.desativado,
+  desatualizada: ROTULOS_DE_ESTADO.desatualizada,
+};
+
+const MOTIVOS_DE_TRANSICAO = {
+  reversao: "Reversão feita pelo dono",
+};
+
+/** Uma linha do histórico: "Em uso → Desatualizada · motivo". */
+export function descricaoDaTransicao(t) {
+  // o histórico guarda só o status do banco: sem hipótese/observação, que dependem de evidência
+  const nome = (s) => ROTULOS_DE_STATUS[s] ?? ROTULOS_DE_ESTADO.desconhecido;
+  const de = t.de ? nome(t.de) : "Criada";
+  const motivo = t.motivo ? (MOTIVOS_DE_TRANSICAO[t.motivo] ?? t.motivo) : "";
+  const mudouTexto = t.dados && t.dados.content_antes !== t.dados.content_depois;
+  const extra = motivo || (mudouTexto && t.de ? "Texto alterado" : "");
+  return { de, para: nome(t.para), motivo: extra };
+}
+
+/** Só dá para reverter transição que tem estado e texto anteriores (a criação não tem). */
+export const podeReverter = (t) => !!t?.de && typeof t?.dados?.content_antes === "string";
+
+/** Resultado do "Testar todas" em uma frase. */
+export function mensagemDoTesteGeral(r) {
+  if (!r || !r.testadas) return "Nenhuma lição em teste (só ativas e propostas são testadas).";
+  return `${r.testadas} lição(ões) testada(s): ${r.aprovadas} aprovada(s), ${r.reprovadas} reprovada(s), ${r.criticas} de risco crítico.`;
 }

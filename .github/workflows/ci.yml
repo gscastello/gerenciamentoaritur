@@ -67,6 +67,9 @@ jobs:
           deno-version: v2.x
       - run: deno check supabase/functions/chatwoot-bot/index.ts supabase/functions/bot-aprender/index.ts supabase/functions/assistente/index.ts supabase/functions/assistente-voz/index.ts supabase/functions/ler-documento/index.ts supabase/functions/lembrete-viagem/index.ts supabase/functions/sentinela-pedidos/index.ts supabase/functions/revisor-reservas/index.ts supabase/functions/avaliar-bot/index.ts
       - run: deno test supabase/functions/_shared
+      # cadeia async do Agendado ponta a ponta, com banco simulado e sem rede (issue #640)
+      - run: deno test --allow-env supabase/functions/_e2e
+      - run: deno test scripts/simulador
 
   test:
     name: Unit · Integração (Vitest + Codecov)
@@ -87,8 +90,31 @@ jobs:
           fail_ci_if_error: false
           token: ${{ secrets.CODECOV_TOKEN }}
 
+  # Stryker só roda se o PR mexe no domínio, na config dele, nas dependências ou no CI;
+  # na main roda sempre. Job pulado conta como sucesso no check obrigatório.
+  mutation-changes:
+    name: Mutação necessária?
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: diff
+        working-directory: .
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if git diff --name-only "origin/${{ github.base_ref }}...HEAD" | grep -qE '^(frontend/src/domain/|frontend/stryker\.config\.json$|frontend/package(-lock)?\.json$|\.github/workflows/ci\.yml$)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
   mutation:
     name: Mutation testing (Stryker)
+    needs: mutation-changes
+    if: needs.mutation-changes.outputs.run == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

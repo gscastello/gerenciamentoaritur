@@ -120,6 +120,31 @@ export function inicioDoPedidoAtual(
   return corte;
 }
 
+/**
+ * Reserva lançada (por qualquer caminho, mesmo sem "Agendado ☑️") cuja viagem JÁ SAIU fecha o pedido de antes,
+ * como a marca (issue #640, caso 45a4e9c0: "pra São Luís, aqui de Pirapemas" era da Volta de ontem, já viajada).
+ * Vale com mensagem do cliente mais de 6 h depois da reserva. Só para as regras do código: a leitura da IA vê a
+ * conversa como sempre. Mensagem que cita um dia de hoje em diante fica (pode ser de um pedido ainda aberto).
+ * A IA leu um pedido SEM dia: pode ser o pedido antigo ainda aberto (sem reserva), e as regras que o conferem
+ * precisam do texto dele: nada sai.
+ */
+export function semPedidoJaAtendido<F extends { quem: string; em: string }>(
+  falas: F[],
+  reservas: { criadaEm: string; data: string; direcao: string }[],
+  ctx: { hoje: string; horaAgora: string | null; diasDe: (f: F) => string[]; pedidosLidos: { data?: string | null }[] },
+): F[] {
+  if (ctx.pedidosLidos.some((p) => !p.data)) return falas;
+  let corte = Number.NEGATIVE_INFINITY;
+  for (const r of reservas) {
+    const saiu = r.data < ctx.hoje || (r.data === ctx.hoje && (r.direcao === "ida" || r.direcao === "volta") && viagemDeHojeJaSaiu(r.direcao, ctx.horaAgora));
+    const criada = Date.parse(r.criadaEm);
+    if (!saiu || !(criada > corte)) continue;
+    if (falas.some((f) => f.quem === "cliente" && Date.parse(f.em) - criada > SEPARA_PEDIDOS_MS)) corte = criada;
+  }
+  if (corte === Number.NEGATIVE_INFINITY) return falas;
+  return falas.filter((f) => Date.parse(f.em) >= corte || ctx.diasDe(f).some((d) => d >= ctx.hoje));
+}
+
 /** Um pedido como o modelo devolve (ferramenta registrar_pedidos). */
 export type PedidoExtraido = {
   tipo?: string;
@@ -158,12 +183,6 @@ export function telefoneDoPassageiro(bruto: unknown): string | null {
   let d = String(bruto ?? "").replace(/\D/g, "");
   if (d.startsWith("55") && d.length > 11) d = d.slice(2);
   return d.length === 10 || d.length === 11 ? d : null;
-}
-
-/** Nome de passageiro que é endereço ("Rua do Sol 12", "Travessa…", "Bairro…", com número): não é nome (issue #545). */
-export function nomePareceEndereco(nome: string | null | undefined): boolean {
-  const n = normalizarTexto(nome);
-  return /^(rua|travessa|trav|tv|av|avenida|bairro|conjunto|residencial|quadra|qd)\b/.test(n) || /\d/.test(n);
 }
 
 /** O que é gravado em reservation_drafts. */
@@ -305,10 +324,6 @@ export function validarPedidoExtraido(
      * calado se a viagem lida já saiu (issue #307).
      */
     hojeDito?: boolean;
-    /** dias que a equipe escreveu ou confirmou (inclui a marca): só eles trocam o "hoje" do cliente */
-    diasDaEquipe?: string[];
-    /** dias de todas as viagens da leitura */
-    diasLidos?: string[];
     /** sentido que o CLIENTE escreveu ("pra São Luís" = volta), se escreveu (pedidoDoCliente.sentidoEscrito) */
     sentidoDito?: "ida" | "volta" | null;
     /** endereço de costume do cliente por sentido: completa o embarque que ele não disse */
@@ -331,13 +346,6 @@ export function validarPedidoExtraido(
   if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) return { ok: false, motivo: "sem_data" };
   if (data < ctx.hoje) return { ok: false, motivo: "data_passada" };
   if (data > somarDias(ctx.hoje, HORIZONTE_DIAS)) return { ok: false, motivo: "data_longe" };
-  // o cliente disse HOJE e a leitura trouxe outro dia que ninguém da equipe escreveu: a equipe confere
-  // (issue #581: "hoje?" e um áudio transcrito "amanhã"; a Volta de hoje foi lançada para amanhã)
-  // "vou hoje e volto amanhã" lê uma viagem para hoje: aí o outro dia é pedido de verdade
-  if (ctx.hojeDito && data !== ctx.hoje && ctx.diasDaEquipe && !ctx.diasDaEquipe.includes(data) &&
-    !ctx.diasLidos?.includes(ctx.hoje)) {
-    return { ok: false, motivo: "hoje_trocado" };
-  }
 
   const pontoBruto = texto(p.ponto, 40)?.toLowerCase() ?? null;
   let direcao: "ida" | "volta" | null = p.direcao === "ida" || p.direcao === "volta" ? p.direcao : null;
@@ -558,31 +566,6 @@ export function sentidoPeloHabito(
 }
 
 /**
- * Trava do sentido só pelo costume (issue #545) sem contrariar o hábito firme (issue #416): o
- * cliente não falou Ida nem Volta e o sentido lançado saiu do costume. Não barra quando o hábito é
- * firme: costume fixado pela equipe naquele sentido, ou `sentidoPeloHabito` decidido pelo histórico
- * (reserva no dia ou viagem anterior). Barra o resto (costume de um lado só, sem viagens).
- */
-export function sentidoSoPeloCostumeSemHabitoFirme(o: {
-  direcao: string | null | undefined;
-  data: string | null | undefined;
-  sentidoDoHabito: "ida" | "volta" | null | undefined;
-  /** a nota diz "Embarque pelo endereço de costume" */
-  embarquePeloCostume: boolean;
-  /** o cliente escreveu o sentido ou confirmou com "sim" */
-  sentidoFalado: boolean;
-  viagens: { data: string; direcao: string }[];
-  costume: { ida?: CostumeDoSentido; volta?: CostumeDoSentido } | null | undefined;
-}): boolean {
-  if (o.sentidoFalado || (o.direcao !== "ida" && o.direcao !== "volta")) return false;
-  if (o.sentidoDoHabito !== o.direcao && !o.embarquePeloCostume) return false;
-  if (o.costume?.[o.direcao]?.fonte === "manual") return false;
-  const peloHistorico = !!o.data && o.viagens.some((v) => v.data <= (o.data as string)) &&
-    sentidoPeloHabito(o.data, o.viagens, o.costume) === o.direcao;
-  return !peloHistorico;
-}
-
-/**
  * Mensagem do cliente sem texto nem anexo (tipo que o bot não lê: editada, enquete, "ver uma vez"…)
  * fica registrada com esta marca, em vez de sumir (issue #417).
  */
@@ -687,7 +670,7 @@ export function outroPodeSerBusca(
   if (/ (br|posto|aeroporto|rodovia|estrada|pista|beira|km|retorno|rodoviaria|terminal|ponte|balsa|ferry|prf) /.test(n)) return false;
   return !CIDADES_DA_ROTA_FORA.some((c) => n.includes(` ${c} `)) && !povoadoDoCaminho(r.pickup_detail, true);
 }
-const CIDADES_DA_ROTA_FORA = ["periz", "peris", "perizes", "pirapemas", "cantanhede", "campestre", "matoes", "miranda", "entroncamento", "santa rita", "bacabeira"];
+export const CIDADES_DA_ROTA_FORA = ["periz", "peris", "perizes", "pirapemas", "cantanhede", "campestre", "matoes", "miranda", "entroncamento", "santa rita", "bacabeira"];
 
 /**
  * O bairro da busca em casa tem PROVA? (issue #419: a leitura escolhia "Turu" da lista para um
@@ -1211,7 +1194,6 @@ const MOTIVO_LEGIVEL: Record<string, string> = {
     "uma viagem veio de uma leitura anterior e a leitura final do Agendado não a confirmou (pode não ter sido pedida)",
   sem_data: "o dia da viagem não aparece na conversa",
   data_passada: "o dia lido já passou",
-  hoje_trocado: "o cliente pediu hoje, mas a leitura trouxe outro dia que ninguém da equipe escreveu (confira o dia)",
   hoje_ja_saiu: "o cliente pediu hoje, mas a viagem desse sentido já saiu (confira se é a do outro sentido ou outro dia)",
   pedido_faltando: "o cliente pediu também outro dia que a leitura da conversa não trouxe (confira e lance pela Agenda)",
   qual_viagem: "a Ida de hoje já saiu e o endereço existe em São Luís e em Pirapemas/Cantanhede: Volta de hoje ou Ida de amanhã?",
@@ -1304,9 +1286,7 @@ export function notaDoAgendadoQueNaoLancou(aviso: { assunto: string; detalhe: st
 export function cidadeEscritaPeloCliente(textos: (string | null | undefined)[]): (typeof CIDADES_DA_VOLTA)[number] | null {
   const achadas = new Set<string>();
   for (const t of textos) {
-    // "vindo de Cantanhede" / "venho de Pirapemas" é de onde ele chega antes, não onde embarca (issue #556)
-    const semOrigem = normalizarTexto(String(t ?? "")).replace(/\b(?:vindo|venho) d[eoa] \S+/g, " ");
-    const palavras = estradaDaCidade(semOrigem).split(" ").filter(Boolean);
+    const palavras = estradaDaCidade(normalizarTexto(String(t ?? ""))).split(" ").filter(Boolean);
     for (const c of CIDADES_DA_VOLTA) if (palavras.some((p) => palavraParecida(p, c))) achadas.add(c);
   }
   return achadas.size === 1 ? ([...achadas][0] as (typeof CIDADES_DA_VOLTA)[number]) : null;
@@ -1354,59 +1334,7 @@ export const PERGUNTAS_AO_CLIENTE: Record<string, string> = {
   sem_data: "qual o dia da sua viagem?",
   // a quantidade foi falada num áudio e a transcrição estragou (issue #504): pergunta, nunca assume 1
   quantidade: "quantas passagens são?",
-  // o embarque lido não bate com o que o cliente escreveu (issue #579)
-  embarque: "em qual rua e bairro (ou ponto) a van te pega?",
 };
-
-/** A 2ª vez (a resposta veio fora do formato, issue #579): a mesma dúvida dita de outro jeito. */
-const PERGUNTAS_DE_NOVO: Record<string, string> = {
-  qual_viagem: "você quer viajar hoje, saindo de Pirapemas/Cantanhede para São Luís, ou amanhã, saindo de São Luís?",
-  onde_embarca: "de qual cidade a van sai com você: de São Luís ou de Pirapemas/Cantanhede?",
-  // "Eu vou pra São Luís" respondia o destino, não o embarque
-  cidade: "de qual cidade a van te pega: Pirapemas ou Cantanhede?",
-  sem_data: "pra qual dia é a passagem (hoje, amanhã ou outra data)?",
-  quantidade: "quantas pessoas vão viajar?",
-  embarque: "qual o endereço onde a van te pega (rua, número e bairro)?",
-};
-
-/**
- * "conferir" (a leitura não bate com o que o cliente escreveu, issue #579): o campo que diverge vira
- * pergunta ao cliente, em vez de pendência calada. Lê as frases fixas de `conferirPeloCliente` e
- * `conferenciaFinal`; o resto do "conferir" (nome parece endereço, outro passageiro…) fica com a equipe.
- */
-export function duvidasDoConferir(motivo: string | null | undefined): string[] {
-  const m = String(motivo ?? "");
-  const out: string[] = [];
-  if (/o cliente escreveu o dia/.test(m)) out.push("sem_data");
-  if (/escreveu (Volta \(pra São Luís\)|Ida \(saindo de São Luís\))|esperar no Retorno/.test(m)) out.push("onde_embarca");
-  if (/a Volta ficou saindo de/.test(m)) out.push("cidade");
-  if (/passagem\(ns\)/.test(m)) out.push("quantidade");
-  if (/o cliente escreveu o (embarque|bairro)/.test(m)) out.push("embarque");
-  return out;
-}
-
-/**
- * Pode perguntar de novo só se o cliente escreveu DEPOIS da última pergunta do bot (issue #579):
- * a equipe marcando de novo sem o cliente responder não repete a pergunta.
- */
-export function clienteRespondeuAPergunta(falas: { quem: string; em: string; texto: string }[]): boolean {
-  const pergunta = falas.filter((f) => f.quem === "bot" && /pra (confirmar sua vaga|eu não errar):/.test(f.texto)).map((f) => Date.parse(f.em));
-  if (!pergunta.length) return false;
-  const ultima = Math.max(...pergunta);
-  return falas.some((f) => f.quem === "cliente" && Date.parse(f.em) > ultima);
-}
-
-/**
- * A dúvida já está resolvida por uma reserva ativa (issue #579): todas as viagens da dúvida já estão
- * reservadas; sem viagem (não leu o dia), o cliente já tem reserva hoje ou amanhã — o pedido é essa.
- * `reservadas` no formato "AAAA-MM-DD|ida".
- */
-export function perguntaDesnecessaria(p: { viagens: string[]; reservadas: Set<string>; pendentes: string[]; hoje: string }): boolean {
-  if (p.viagens.length) return p.viagens.every((v) => p.reservadas.has(v));
-  if (!p.pendentes.includes("sem_data")) return false;
-  const amanha = new Date(Date.parse(`${p.hoje}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
-  return [...p.reservadas].some((v) => v.startsWith(`${p.hoje}|`) || v.startsWith(`${amanha}|`));
-}
 
 /**
  * As dúvidas do Agendado que o PASSAGEIRO resolve, venham dos motivos da leitura (sem_data…) ou
@@ -1425,18 +1353,12 @@ export function perguntaAoCliente(
   pendentes: string[],
   jaPerguntadas: string[],
   nome?: string | null,
-  /** o cliente respondeu e a dúvida continua: pergunta uma 2ª vez, de outro jeito (issue #579) */
-  repetir = false,
 ): { codigo: string; texto: string } | null {
-  const vezes = (c: string) => jaPerguntadas.filter((x) => x === c).length;
-  const codigos = Object.keys(PERGUNTAS_AO_CLIENTE).filter((c) => pendentes.includes(c));
+  const codigo = Object.keys(PERGUNTAS_AO_CLIENTE).find((c) => pendentes.includes(c) && !jaPerguntadas.includes(c));
+  if (!codigo) return null;
   const primeiro = String(nome ?? "").trim().split(/\s+/)[0];
-  const temNome = primeiro && primeiro.length >= 2;
-  const nova = codigos.find((c) => vezes(c) === 0);
-  if (nova) return { codigo: nova, texto: `${temNome ? `${primeiro}, só` : "Só"} pra confirmar sua vaga: ${PERGUNTAS_AO_CLIENTE[nova]} 😊` };
-  const outra = repetir ? codigos.find((c) => vezes(c) === 1) : undefined;
-  if (!outra) return null;
-  return { codigo: outra, texto: `${temNome ? `${primeiro}, só` : "Só"} pra eu não errar: ${PERGUNTAS_DE_NOVO[outra]} 😊` };
+  const saudacao = primeiro && primeiro.length >= 2 ? `${primeiro}, só` : "Só";
+  return { codigo, texto: `${saudacao} pra confirmar sua vaga: ${PERGUNTAS_AO_CLIENTE[codigo]} 😊` };
 }
 
 /**
@@ -1472,31 +1394,6 @@ export function cidadeDoCaminhoNoTexto(
     if (achou) return { chave, ...c };
   }
   return null;
-}
-
-/**
- * Volta com embarque em Campestre: ponto Pirapemas (dono 29/11). O texto do leitor manda as cidades do
- * caminho para "cantanhede"; corrigido aqui em código para não mexer nas instruções (exige rodada completa).
- */
-export function campestreNoPontoPirapemas(p: {
-  direcao?: string | null;
-  ponto?: string | null;
-  cidade_dita?: string | null;
-  endereco?: string | null;
-  trecho_do_cliente?: string | null;
-}): boolean {
-  if (p.direcao !== "volta") return false;
-  if (cidadeDoCaminhoNoTexto([p.endereco, p.trecho_do_cliente].filter(Boolean).join(", "))?.chave !== "campestre") return false;
-  let mudou = false;
-  if (cidadeDaVolta(p.cidade_dita) === "cantanhede") {
-    p.cidade_dita = "pirapemas";
-    mudou = true;
-  }
-  if (String(p.ponto ?? "").toLowerCase() === "cantanhede") {
-    p.ponto = "pirapemas";
-    mudou = true;
-  }
-  return mudou;
 }
 
 /**
@@ -1694,16 +1591,4 @@ export const AVISO_DIA_DA_EQUIPE =
  */
 export function naoPerguntarPorAudioNaoLido(textosDoCliente: string[]): boolean {
   return (textosDoCliente ?? []).some((t) => ehMensagemIlegivel(String(t ?? "")));
-}
-
-/**
- * Palavras do endereço lido que o cliente não escreveu (issue #568): "alonco. Costa" lido como
- * "alongo Costa". O que vem entre parênteses é nota do leitor ("localização enviada") e fica de fora;
- * palavras curtas (rua, casa, nº) e nomes da tabela também.
- */
-export function palavrasInventadas(detalhe: string | null | undefined, textosDoCliente: string[], conhecidas: string[] = []): string[] {
-  const semNota = String(detalhe ?? "").replace(/\([^)]*\)/g, " ");
-  const ditas = new Set(normalizarTexto([...textosDoCliente, ...conhecidas].join(" ")).split(/[^a-z0-9]+/));
-  const palavras = normalizarTexto(semNota).split(/[^a-z0-9]+/).filter((p) => p.length >= 4 && !/^\d+$/.test(p));
-  return [...new Set(palavras.filter((p) => !ditas.has(p)))];
 }

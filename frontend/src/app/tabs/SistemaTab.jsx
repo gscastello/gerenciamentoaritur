@@ -1,4 +1,5 @@
 import {
+  Activity,
   AlertTriangle,
   Bot,
   Check,
@@ -21,7 +22,7 @@ import {
   Wallet,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { useAuth } from "../../auth/AuthProvider.jsx";
 import { usePreferenciasDeAviso } from "../../hooks/useAvisosNoCelular.js";
 import { useBackup } from "../../hooks/useBackup.js";
@@ -61,6 +62,8 @@ import {
 } from "../tabShared.jsx";
 import BackupReservasDoDia from "./BackupReservasDoDia.jsx";
 import SistemaBot from "./SistemaBot.jsx";
+
+const SistemaArion = lazy(() => import("./SistemaArion.jsx"));
 import SistemaLocaisOutros from "./SistemaLocaisOutros.jsx";
 import SistemaTrechos from "./SistemaTrechos.jsx";
 
@@ -1320,9 +1323,22 @@ function MovimentoControl() {
   );
 }
 
+function ArionCarregando() {
+  return (
+    <Card>
+      <div aria-label="Carregando o painel do Arion" className="grid sm:grid-cols-2 gap-3">
+        {[0, 1, 2, 3].map((i) => (
+          <Skeleton key={i} height={96} />
+        ))}
+      </div>
+    </Card>
+  );
+}
+
 const SECOES_DO_SISTEMA = [
   { id: "precos", label: "Preços e rotas", Icon: Wallet },
   { id: "bot", label: "Bot", Icon: Bot },
+  { id: "arion", label: "Arion", Icon: Activity },
   { id: "equipe", label: "Equipe", Icon: Users },
   { id: "dados", label: "Dados e backup", Icon: Download },
 ];
@@ -1678,6 +1694,12 @@ export default function SistemaTab({
 
             <SistemaBot />
           </>
+        )}
+
+        {secao === "arion" && (
+          <Suspense fallback={<ArionCarregando />}>
+            <SistemaArion modoAtendimento={modoAtendimento} onIrPara={setSecao} />
+          </Suspense>
         )}
 
         {secao === "dados" && (

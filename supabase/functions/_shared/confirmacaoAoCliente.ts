@@ -89,7 +89,8 @@ function embarque(r: ReservaParaConfirmar): string {
     const onde = [r.bairro, detalhe].filter(Boolean).join(", ");
     return onde ? `em casa (${onde})` : "";
   }
-  if (r.pontoCodigo === "outro") return detalhe; // "Outros" é categoria do app, não lugar
+  // "Outros" é categoria do app, não lugar; já o nome de cidade do caminho (Bacabeira…) é lugar
+  if (r.pontoCodigo === "outro" && (!r.pontoNome || r.pontoNome === "Outros")) return detalhe;
   const nome = r.pontoNome ?? r.pontoCodigo ?? "";
   return detalhe && !nome.toLowerCase().includes(detalhe.toLowerCase()) ? `${nome} (${detalhe})` : nome;
 }
@@ -100,7 +101,7 @@ const hora = (hhmm: string) => {
   return `${Number(h)}h${m === "00" ? "" : m}`;
 };
 
-function bloco(r: ReservaParaConfirmar, hoje: string): string[] {
+export function bloco(r: ReservaParaConfirmar, hoje: string): string[] {
   const sentido = r.direcao === "ida" ? "Ida" : "Volta";
   const dia = rotuloDoDia(r.data, hoje);
   const quem = r.passageiro ? `${r.passageiro}: ` : "";
@@ -128,7 +129,7 @@ export const primeiroNome = nomeParaChamar;
  */
 export function mensagemDeConfirmacao(
   reservas: ReservaParaConfirmar[],
-  ctx: { hoje: string; nome?: string | null; atualizacao?: boolean; pedirNome?: boolean },
+  ctx: { hoje: string; nome?: string | null; atualizacao?: boolean },
 ): string | null {
   if (!reservas.length) return null;
   const ordenadas = [...reservas].sort((a, b) =>
@@ -150,10 +151,6 @@ export function mensagemDeConfirmacao(
   if (faltaEndereco) pedidos.push("Me manda, por favor, o endereço onde a van te pega.");
   if (faltaDiaDaVolta) pedidos.push("A volta é no mesmo dia? Se for outro dia, me avisa qual.");
   if (ordenadas.some((r) => r.tipo === "encomenda")) pedidos.push("A equipe confirma com você o valor da encomenda.");
-  // cadastro sem nome (issue #579): o nome que o cliente mandar o revisor grava, com a frase dele como prova
-  if (ctx.pedirNome && !nome && ordenadas.some((r) => r.tipo === "passagem" && !r.passageiro)) {
-    pedidos.push("Me diz também o nome de quem vai viajar, por favor.");
-  }
 
   return [
     abertura,

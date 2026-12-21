@@ -45,13 +45,15 @@ const FAKE_USER = {
   app_metadata: { provider: "email" },
 };
 
+// vence em 2100: o relógio da página é fixado (`hora`) e pode estar horas à frente do da máquina
+const SESSAO_VENCE_EM = 4102444800;
+
 function fakeSession() {
-  const now = Math.floor(Date.now() / 1000);
   return {
     access_token: "e2e-access-token",
     token_type: "bearer",
     expires_in: 3600,
-    expires_at: now + 3600,
+    expires_at: SESSAO_VENCE_EM,
     refresh_token: "e2e-refresh-token",
     user: FAKE_USER,
   };
@@ -168,6 +170,8 @@ export async function mockSupabase(page, opts = {}) {
     backupsDia: backupsIniciais = [],
     botLearnings: botLearningsIniciais = [],
     botCustomerNotes: botCustomerNotesIniciais = [],
+    botTransicoes = [], // histórico das lições (bot_transicoes, entidade 'licao')
+    botTesteResumo = { testadas: 0, aprovadas: 0, reprovadas: 0, criticas: 0 },
     botStats = {
       success: true,
       observacoes: 0,
@@ -187,6 +191,33 @@ export async function mockSupabase(page, opts = {}) {
       acerto: null,
       correcoes: [],
     },
+    // tarefas do Arion (database/162): linhas de bot_tarefas; rpc_tarefa_resolver muda o estado
+    botTarefas: botTarefasIniciais = [],
+    onResolverTarefa,
+    // tela Arion (database/166): resposta de rpc_arion_painel, operações com problema e correções abertas
+    arionPainel = {
+      success: true,
+      dias: 7,
+      pedidos: {},
+      operacoes: {},
+      mensagens: {},
+      latencia_s: { p50: null, p90: null, amostra: 0 },
+      ultima_recebida: null,
+      ultima_concluida: null,
+      transferencias_para_humano: 0,
+    },
+    arionOperacoes = [],
+    // cartão de bairros sem mapeamento (database/172); `null` = a RPC falha
+    bairrosSemMapeamento = {
+      success: true,
+      dias: 90,
+      cobertura: {},
+      sem_mapeamento: [],
+      apelidos_orfaos: [],
+    },
+    // rpc_arion_qualidade (database/171); `null` = sem dados no período
+    arionQualidade = null,
+    arionCorrecoesAbertas = 0,
     botAprendizadoResumo = {
       observacoes: 0,
       novas: 0,
@@ -208,6 +239,8 @@ export async function mockSupabase(page, opts = {}) {
     );
     await page.clock.setFixedTime(new Date(`${hoje}T${hora}:00-03:00`));
   }
+  const botTarefas = botTarefasIniciais.map((t) => ({ ...t }));
+  let arionPainelFalha = false;
   // mutável: rpc_edit_reservation aplica mudanças simples no array
   let reservations = (opts.reservations ?? []).map((r) => ({ ...r }));
 
@@ -232,9 +265,15 @@ export async function mockSupabase(page, opts = {}) {
   );
 
   // "Aprender agora" (Edge Function bot-aprender, só admin)
-  await page.route("**/functions/v1/bot-aprender", (route) =>
-    route.fulfill(json({ success: true, resumo: botAprendizadoResumo })),
-  );
+  await page.route("**/functions/v1/bot-aprender", (route) => {
+    const corpo = route.request().postDataJSON?.() ?? {};
+    return route.fulfill(
+      json({
+        success: true,
+        resumo: corpo.acao === "testar" ? botTesteResumo : botAprendizadoResumo,
+      }),
+    );
+  });
 
   // "Avisar passageiros" (issue #432): a Edge Function avisar-passageiros e o registro dos avisos.
   // opts.avisoForaDaJanela = ids de reserva que não recebem (fora das 24 h); o resto "enviado".
@@ -728,8 +767,65 @@ export async function mockSupabase(page, opts = {}) {
         if (costumes[b.p_customer_id]) costumes[b.p_customer_id][b.p_direction] = null;
         return route.fulfill(json({ success: true }));
       }
+      if (fn === "rpc_arion_painel") {
+        return route.fulfill(
+          json(
+            arionPainelFalha ? { success: false, message: "Sem permissão." } : { ...arionPainel },
+          ),
+        );
+      }
+      if (fn === "rpc_bairros_sem_mapeamento") {
+        return route.fulfill(
+          json(bairrosSemMapeamento ?? { success: false, message: "Sem permissão." }),
+        );
+      }
+      if (fn === "rpc_arion_qualidade") {
+        return route.fulfill(
+          json(
+            arionPainelFalha || !arionQualidade
+              ? { success: false, message: "Sem permissão." }
+              : { ...arionQualidade },
+          ),
+        );
+      }
+      if (fn === "rpc_tarefas_painel") {
+        const b = req.postDataJSON?.() ?? {};
+        return route.fulfill(
+          json(botTarefas.filter((t) => !b.p_estado || t.estado === b.p_estado)),
+        );
+      }
+      if (fn === "rpc_tarefa_resolver") {
+        const b = req.postDataJSON?.() ?? {};
+        onResolverTarefa?.(b);
+        const t = botTarefas.find((x) => x.id === b.p_id);
+        if (t) t.estado = b.p_estado;
+        return route.fulfill(json(t ?? null));
+      }
       if (fn === "rpc_bot_learning_stats") return route.fulfill(json(botStats));
+      if (fn === "rpc_licao_reverter") {
+        const b = req.postDataJSON?.() ?? {};
+        const t = botTransicoes.find((x) => x.id === b.p_transicao);
+        if (!t)
+          return route.fulfill(json({ success: false, message: "Transição não encontrada." }));
+        botLearnings = botLearnings.map((l) =>
+          l.id === b.p_licao ? { ...l, content: t.dados.content_antes, status: t.de } : l,
+        );
+        return route.fulfill(json({ success: true, status: t.de }));
+      }
       if (fn === "rpc_bot_acerto") return route.fulfill(json(botAcerto));
+      if (fn === "rpc_custo_da_ia") {
+        return route.fulfill(
+          json({
+            success: true,
+            dias: 7,
+            hoje: 0.4,
+            periodo: 5.95,
+            limite_dia: 3,
+            por_origem: [{ origem: "revisor", hoje: 0.39, periodo: 5.26 }],
+            por_dia: [],
+          }),
+        );
+      }
       if (fn === "rpc_set_reservation_extra") {
         const b = req.postDataJSON?.() ?? {};
         if (opts.extraRecusado && !b.p_extra) {
@@ -972,7 +1068,10 @@ export async function mockSupabase(page, opts = {}) {
       botLearnings = botLearnings.map((l) => (l.id === id ? { ...l, ...body } : l));
       return route.fulfill(json([]));
     } else if (table === "bot_learnings") rows = botLearnings;
-    else if (table === "bot_customer_notes" && req.method() === "PATCH") {
+    else if (table === "bot_transicoes") {
+      const id = url.searchParams.get("entidade_id")?.replace("eq.", "");
+      rows = botTransicoes.filter((t) => t.entidade_id === id);
+    } else if (table === "bot_customer_notes" && req.method() === "PATCH") {
       const id = url.searchParams.get("id")?.replace("eq.", "");
       const body = req.postDataJSON?.() ?? {};
       botCustomerNotes = botCustomerNotes.map((n) => (n.id === id ? { ...n, ...body } : n));
@@ -1082,6 +1181,14 @@ export async function mockSupabase(page, opts = {}) {
       const updated = errorLogRows.find((e) => e.id === id) ?? null;
       return route.fulfill(json(wantsObject ? updated : [updated]));
     } else if (table === "app_error_log") rows = errorLogRows.filter((e) => !e.resolved_at);
+    else if (table === "bot_operacoes") rows = arionOperacoes;
+    else if (table === "bot_correcoes")
+      return route.fulfill(
+        json([], 200, {
+          "content-range": `*/${arionCorrecoesAbertas}`,
+          "access-control-expose-headers": "content-range",
+        }),
+      );
     else if (table === "v_diagnostico_reservas") rows = opts.diagnostico ?? [];
     else if (table === "v_customers_stats" && url.searchParams.get("customer_id")) {
       // a ficha de UM passageiro (issue #438)
@@ -1113,5 +1220,10 @@ export async function mockSupabase(page, opts = {}) {
   });
 
   // para simular o que OUTRA pessoa gravou no banco sem este aparelho receber o evento (issue #444)
-  return { adicionarReserva: (r) => reservations.push({ ...r }) };
+  return {
+    adicionarReserva: (r) => reservations.push({ ...r }),
+    arionPainelFalha: (v) => {
+      arionPainelFalha = v;
+    },
+  };
 }

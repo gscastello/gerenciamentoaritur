@@ -17,10 +17,15 @@
 //      atendimento efetivo da conversa. Se estiver em HUMANO, a função
 //      lança WhatsappServiceError e a ação não acontece.
 
+import { replayConfere } from "./chaveDaReserva.ts";
 import { getBotContext } from "./botContext.ts";
 import { semLogradouros } from "./grafia.ts";
 import { chatwootClient } from "./chatwootClient.ts";
+import { comRegistro } from "./operacoes.ts";
+import { chaveDaOperacao } from "./operacaoPura.ts";
 import { acharOuCriar, type Resultado } from "./conversaPura.ts";
+import { reivindicar, type Reivindicacao } from "./idempotenciaPura.ts";
+import { codigoDaRecusa, recusaDaRpc } from "./resultadoPuro.ts";
 import { variantesTelefone } from "./telefone.ts";
 import { supabaseAdmin, getBotUserId } from "./supabaseAdmin.ts";
 
@@ -63,13 +68,19 @@ async function notaSombra(texto: string) {
 
 async function logAiAction(entityTable: string, entityId: string | null, action: string, afterData: unknown) {
   const botId = await getBotUserId();
-  await supabaseAdmin.from("audit_logs").insert({
-    entity_table: entityTable,
-    entity_id: entityId,
-    action,
-    after_data: afterData,
-    performed_by: botId,
-  });
+  // A operação já está gravada: falha de auditoria é evento nomeado, nunca derruba o fluxo.
+  try {
+    const { error } = await supabaseAdmin.from("audit_logs").insert({
+      entity_table: entityTable,
+      entity_id: entityId,
+      action,
+      after_data: afterData,
+      performed_by: botId,
+    });
+    if (error) console.error(JSON.stringify({ evento: "bot_erro", etapa: "auditoria", erro: String(error.message ?? error).slice(0, 300) }));
+  } catch (err) {
+    console.error(JSON.stringify({ evento: "bot_erro", etapa: "auditoria", erro: String(err).slice(0, 300) }));
+  }
 }
 
 /** Lança erro se a conversa estiver em modo HUMANO — chamar isso no início de toda ação que muda dado. */
@@ -152,11 +163,21 @@ export const whatsappService = {
     await supabaseAdmin.from("whatsapp_conversations").update({ state }).eq("id", conversationId);
   },
 
-  /** Checa se um wa_message_id já foi processado — evita reprocessar reenvio do mesmo webhook (idempotência). */
-  async wasAlreadyProcessed(waMessageId: string) {
-    if (!waMessageId) return false;
-    const { data } = await supabaseAdmin.from("whatsapp_messages").select("id").eq("wa_message_id", waMessageId).maybeSingle();
-    return !!data;
+  /** Reivindica a mensagem de entrada no banco (insert atômico): 'novo' | 'processado' | 'desconhecido'. */
+  reivindicarMensagem(conversationId: string, waMessageId: string, type: string, content: unknown): Promise<Reivindicacao> {
+    return reivindicar(() => supabaseAdmin.rpc("fn_reivindicar_mensagem", {
+      p_conversation_id: conversationId, p_wa_message_id: waMessageId ?? "", p_type: type, p_content: content,
+    }));
+  },
+
+  /** Marca o desfecho da mensagem. Melhor esforço: NUNCA lança; falha vira evento bot_erro 'processamento'. */
+  async concluirMensagem(waMessageId: string, estado: string, erro: string | null): Promise<void> {
+    try {
+      const { error } = await supabaseAdmin.rpc("fn_mensagem_concluir", { p_wa_message_id: waMessageId ?? "", p_estado: estado, p_erro: erro });
+      if (error) console.error(JSON.stringify({ evento: "bot_erro", etapa: "processamento", erro: String(error.message ?? error).slice(0, 200) }));
+    } catch (err) {
+      console.error(JSON.stringify({ evento: "bot_erro", etapa: "processamento", erro: String(err).slice(0, 200) }));
+    }
   },
 
   // =====================================================================
@@ -246,7 +267,7 @@ export const whatsappService = {
     // em vez de criar um segundo cadastro com a forma que o WhatsApp entregou.
     const existente = await this.identifyCustomer(String(payload.customerPhone ?? ""));
 
-    const { data, error } = await supabaseAdmin.rpc("rpc_create_reservation", {
+    const args = {
       p_trip_date: payload.tripDate,
       p_direction: payload.direction,
       p_customer_name: payload.customerName,
@@ -267,9 +288,49 @@ export const whatsappService = {
       p_extra_data: payload.extraData ?? {},
       p_whatsapp_source_message_id: payload.waMessageId ?? null,
       p_created_by: botId,
-    });
+    };
+    // Arion (origem 'agente'): a trava do banco (conversa com ele, equipe calada) e a criação na mesma transação
+    const doAgente = (payload.extraData as { origem?: string } | undefined)?.origem === "agente";
+    const gravar = async () => {
+    const { data, error } = doAgente
+      ? await supabaseAdmin.rpc("rpc_bot_criar_reserva", { p_conversation_id: conversationId, p_args: args })
+      : await supabaseAdmin.rpc("rpc_create_reservation", args);
     if (error) throw new WhatsappServiceError(`Falha ao criar reserva: ${error.message}`);
+    if (data?.code === "BOT_NAO_PODE_AGIR") throw new WhatsappServiceError(data.message ?? "O bot não pode agir nesta conversa.", "BOT_BLOQUEADO");
+    if (data?.code === "RESERVA_DUPLICADA") throw new WhatsappServiceError("Já existe reserva ativa dessa pessoa nessa viagem.", "RESERVA_DUPLICADA");
     if (!data?.success) throw new WhatsappServiceError(data?.message ?? "Reserva recusada.", "RESERVATION_REJECTED");
+    // replay da chave: a reserva devolvida tem de ser da MESMA viagem pedida, senão nunca diga que deu certo
+    if (data.message === "idempotent_replay") {
+      const { data: devolvida } = await supabaseAdmin
+        .from("reservations")
+        .select("id, trip:trips(trip_date, direction)")
+        .eq("id", data.reservation_id)
+        .maybeSingle();
+      if (!replayConfere(devolvida as never, String(payload.tripDate), String(payload.direction))) {
+        throw new WhatsappServiceError("A chave da reserva já foi usada por outra viagem; a reserva pedida não foi criada.", "RESERVATION_REJECTED");
+      }
+    }
+    return data;
+    };
+    // Só o Arion registra/verifica a operação (a chave é a da reserva); o resto segue como era.
+    const data = doAgente && typeof payload.waMessageId === "string"
+      ? await comRegistro(
+        {
+          chave: payload.waMessageId,
+          conversationId,
+          acao: "criar",
+          pedido: {
+            trip_date: String(payload.tripDate),
+            direction: String(payload.direction),
+            quantity: Number(payload.quantity ?? 1),
+            ponto: payload.routePointCode ? String(payload.routePointCode) : null,
+            status: payload.status === "pendente" || payload.status === "confirmada" ? payload.status : null,
+          },
+        },
+        gravar,
+        (d) => d?.reservation_id,
+      )
+      : await gravar();
 
     await logAiAction("reservations", data.reservation_id, "create", { origem: "whatsapp", ...payload });
     return data;
@@ -329,15 +390,31 @@ export const whatsappService = {
   // =====================================================================
   // 6) cancelamento
   // =====================================================================
-  async cancelReservation(conversationId: string, reservationId: string) {
+  async cancelReservation(conversationId: string, reservationId: string, opcoes?: { doAgente?: boolean; mensagemId?: number }) {
     await assertAiIsAllowedToAct(conversationId);
     if (emSombra()) {
       await notaSombra(`Cancelaria a reserva ${reservationId}.`);
       return { success: true };
     }
     const botId = await getBotUserId();
-    const { data, error } = await supabaseAdmin.rpc("rpc_cancel_reservation", { p_reservation_id: reservationId, p_actor: botId });
+    // Arion: a trava do banco (conversa com ele, equipe calada) e o cancelamento na mesma transação
+    const gravar = async () => {
+    const { data, error } = opcoes?.doAgente
+      ? await supabaseAdmin.rpc("rpc_bot_cancelar_reserva", { p_conversation_id: conversationId, p_reservation_id: reservationId, p_actor: botId })
+      : await supabaseAdmin.rpc("rpc_cancel_reservation", { p_reservation_id: reservationId, p_actor: botId });
     if (error) throw new WhatsappServiceError(`Falha ao cancelar: ${error.message}`);
+    if (codigoDaRecusa(data) === "BOT_NAO_PODE_AGIR") throw new WhatsappServiceError(String((data as { message?: unknown }).message ?? "O bot não pode agir nesta conversa."), "BOT_BLOQUEADO");
+    const recusa = recusaDaRpc(data, "Não foi possível cancelar.");
+    if (recusa) throw new WhatsappServiceError(recusa, "CANCEL_REJECTED");
+    return data;
+    };
+    const data = opcoes?.doAgente && opcoes.mensagemId != null
+      ? await comRegistro(
+        { chave: chaveDaOperacao(opcoes.mensagemId, "cancelar", reservationId), conversationId, acao: "cancelar", reservationId, mensagemId: opcoes.mensagemId, pedido: { status: "cancelada" } },
+        gravar,
+        () => reservationId,
+      )
+      : await gravar();
     await logAiAction("reservations", reservationId, "status_change", { status: "cancelada", origem: "whatsapp" });
     return data;
   },
@@ -393,8 +470,8 @@ export const whatsappService = {
   },
 
   /**
-   * Altera uma reserva inteira (issue #538): lugares, viagem, quantidade e valor. Numa chamada só o banco desfaz tudo se
-   * não couber; quando muda a viagem E a quantidade, a viagem vai primeiro (a vaga é conferida na viagem nova).
+   * Altera uma reserva inteira (issue #538): lugares, viagem, quantidade e valor. Numa chamada só (rpc_bot_alterar_reserva): o banco desfaz tudo se
+   * não couber; a vaga é conferida na viagem nova com a quantidade final.
    */
   async alterarReserva(
     conversationId: string,
@@ -406,6 +483,7 @@ export const whatsappService = {
       extra: Record<string, unknown> | null;
       resumo: string[];
     },
+    opcoes?: { mensagemId?: number },
   ) {
     await assertAiIsAllowedToAct(conversationId);
     if (emSombra()) {
@@ -413,35 +491,41 @@ export const whatsappService = {
       return;
     }
     const botId = await getBotUserId();
-    const editar = async (quantidade: number | null, resto: boolean) => {
-      const { data, error } = await supabaseAdmin.rpc("rpc_edit_reservation", {
-        p_reservation_id: reservationId,
-        p_details: resto && Object.keys(m.detalhes).length ? m.detalhes : null,
-        p_quantity: quantidade,
-        p_contact: null,
-        p_move: resto ? m.mover : null,
-        p_paid: null,
-        p_proof: null,
-        p_extra_data: resto ? m.extra : null,
-        p_status: null,
-        p_actor: botId,
-      });
-      if (error) throw new WhatsappServiceError(`Falha ao alterar: ${error.message}`);
-      if (!data?.success) {
-        const recusa = String(data?.message ?? "Não foi possível alterar.");
-        throw new WhatsappServiceError(/CAPACIDADE/.test(recusa) ? "Não há vagas para essa mudança." : recusa, "MOVE_REJECTED");
-      }
-    };
-    if (m.mover && m.quantidade != null) {
-      await editar(null, true);
-      await editar(m.quantidade, false).catch((e) => {
-        // a viagem já mudou: quem chamou precisa contar isso, não que nada mudou
-        throw new WhatsappServiceError(String(e?.message ?? e), "QUANTITY_REJECTED");
-      });
-    } else {
-      await editar(m.quantidade, true);
+    // Uma chamada só, atômica no banco (modo, vagas e vendas fechadas no destino, edição e auditoria juntas).
+    const gravar = async () => {
+    const { data, error } = await supabaseAdmin.rpc("rpc_bot_alterar_reserva", {
+      p_conversation_id: conversationId,
+      p_reservation_id: reservationId,
+      p_details: Object.keys(m.detalhes).length ? m.detalhes : null,
+      p_move: m.mover,
+      p_quantity: m.quantidade,
+      p_extra: m.extra,
+      p_resumo: m.resumo,
+      p_actor: botId,
+    });
+    if (error) throw new WhatsappServiceError(`Falha ao alterar: ${error.message}`);
+    if (data?.code === "BOT_NAO_PODE_AGIR") throw new WhatsappServiceError(String(data.message), "BOT_BLOQUEADO");
+    if (!data?.success) {
+      const recusa = String(data?.message ?? "Não foi possível alterar.");
+      throw new WhatsappServiceError(/CAPACIDADE/.test(recusa) ? "Não há vagas para essa mudança." : recusa, "MOVE_REJECTED");
     }
-    await logAiAction("reservations", reservationId, "update", { acao: "alterada", origem: "whatsapp", mudou: m.resumo });
+    };
+    if (opcoes?.mensagemId == null) return await gravar();
+    await comRegistro(
+      {
+        chave: chaveDaOperacao(opcoes.mensagemId, "alterar", reservationId),
+        conversationId,
+        acao: "alterar",
+        reservationId,
+        mensagemId: opcoes.mensagemId,
+        pedido: {
+          ...(m.mover ? { trip_date: m.mover.trip_date, direction: m.mover.direction, ponto: m.mover.route_point_code } : {}),
+          ...(m.quantidade != null ? { quantity: m.quantidade } : {}),
+        },
+      },
+      gravar,
+      () => reservationId,
+    );
   },
 
   /**
@@ -478,7 +562,8 @@ export const whatsappService = {
       .eq("customer_id", customerId)
       .in("status", ["confirmada", "pendente", "espera"])
       .is("deleted_at", null)
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .order("id"); // empate (ida e volta gravadas juntas): ordem fixa, o texto vai para o cache do modelo
     if (error) throw new WhatsappServiceError(`Falha ao listar reservas: ${error.message}`);
     // trip/route_point são joins de 1 linha, mas o tipo inferido os dá como lista
     // biome-ignore lint/suspicious/noExplicitAny: ver acima

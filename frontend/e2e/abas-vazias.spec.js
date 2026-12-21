@@ -82,3 +82,14 @@ test("as abas do motorista abrem sem erro com reservas/clientes vazios", async (
   );
   expect(relevantes, `Erros de console encontrados:\n${relevantes.join("\n")}`).toEqual([]);
 });
+
+// issue #658: o relógio fixado nos testes pode ficar horas à frente do da máquina (madrugada);
+// a sessão falsa não pode vencer por isso
+test("a sessão falsa vale mesmo com o relógio da página à frente do da máquina", async ({
+  page,
+}) => {
+  await mockSupabase(page, { role: "admin" });
+  await page.clock.setFixedTime(new Date(Date.now() + 2 * 24 * 3600 * 1000));
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: /Agenda/ }).first()).toBeVisible();
+});

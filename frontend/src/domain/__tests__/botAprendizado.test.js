@@ -1,8 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
+  contagensPorFiltro,
+  descricaoDaTransicao,
+  estadoDaLicao,
+  filtrarLicoes,
   haQuantoTempo,
   mensagemDoAprendizado,
+  mensagemDoTesteGeral,
   mudancaDaRevisao,
+  podeReverter,
+  resumoDoTeste,
+  rotuloDaOrigem,
+  rotuloDoEstado,
+  rotuloDoRisco,
   separarLicoes,
 } from "../botAprendizado.js";
 
@@ -148,5 +158,96 @@ describe("mensagemDoAprendizado", () => {
   it("sem observações, avisa que não há o que aprender", () => {
     expect(mensagemDoAprendizado({ observacoes: 0 })).toContain("Nada novo");
     expect(mensagemDoAprendizado(null)).toContain("Nada novo");
+  });
+});
+
+describe("estadoDaLicao", () => {
+  it("mapeia cada estado do ciclo", () => {
+    const e = (o) => estadoDaLicao(L(o));
+    expect(e({ status: "ativa" })).toBe("ativo");
+    expect(e({ status: "recusada" })).toBe("rejeitado");
+    expect(e({ status: "arquivada" })).toBe("desativado");
+    expect(e({ status: "desatualizada" })).toBe("desatualizada");
+    expect(e({ status: "proposta", origem: "aprendizado_ia", evidence_count: 1 })).toBe(
+      "observacao",
+    );
+    expect(e({ status: "proposta", origem: "aprendizado_ia", evidence_count: 3 })).toBe("hipotese");
+    expect(e({ status: "proposta", origem: "equipe" })).toBe("proposto");
+    expect(e({ status: "proposta", origem: "dono" })).toBe("proposto");
+    expect(e({ status: "proposta", origem: "equipe", teste: { aprovado: true } })).toBe("testado");
+    expect(e({ status: "proposta", origem: "equipe", reviewed_by: "u1" })).toBe("aprovado");
+    expect(e({ status: "xis" })).toBe("desconhecido");
+  });
+});
+
+describe("painel das lições (P4)", () => {
+  it("rótulos em português para estado, origem e risco", () => {
+    expect(rotuloDoEstado(L({ status: "ativa" }))).toBe("Em uso");
+    expect(rotuloDoEstado(L({ status: "desatualizada" }))).toBe("Desatualizada");
+    expect(rotuloDoEstado(L({ status: "proposta", evidence_count: 3 }))).toBe("Hipótese");
+    expect(rotuloDoEstado(L({ status: "xyz" }))).toBe("Sem estado");
+    expect(rotuloDaOrigem("dono")).toBe("Ensinada pelo dono");
+    expect(rotuloDaOrigem(undefined)).toBe("Aprendida pela IA");
+    expect(rotuloDoRisco("critico")).toBe("Risco crítico");
+    expect(rotuloDoRisco(null)).toBe("Risco não avaliado");
+  });
+
+  it("resumo do teste: sem teste, aprovada e reprovada com motivos", () => {
+    expect(resumoDoTeste(L({})).ok).toBeNull();
+    expect(resumoDoTeste(L({ teste: { aprovado: true, motivos: [] } })).texto).toBe(
+      "Teste: aprovada",
+    );
+    const r = resumoDoTeste(
+      L({ teste: { aprovado: false, motivos: ["duplica outra lição", ""] } }),
+    );
+    expect(r.ok).toBe(false);
+    expect(r.motivos).toEqual(["duplica outra lição"]);
+  });
+
+  it("filtros: nunca revisadas, por estado, e contagens", () => {
+    const ls = [
+      L({ id: "a", needs_review: true }),
+      L({ id: "b" }),
+      L({ id: "c", status: "desatualizada" }),
+      L({ id: "d", status: "proposta", evidence_count: 1 }),
+      L({ id: "e", status: "recusada" }),
+    ];
+    expect(filtrarLicoes(ls, "nunca_revisadas").map((l) => l.id)).toEqual(["a"]);
+    expect(filtrarLicoes(ls, "ativo").map((l) => l.id)).toEqual(["a", "b"]);
+    expect(filtrarLicoes(ls, "proposto").map((l) => l.id)).toEqual(["d"]);
+    expect(filtrarLicoes(ls, "desatualizada").map((l) => l.id)).toEqual(["c"]);
+    expect(filtrarLicoes(ls, "todas")).toHaveLength(5);
+    expect(contagensPorFiltro(ls)).toMatchObject({ todas: 5, nunca_revisadas: 1, rejeitado: 1 });
+  });
+
+  it("'desatualizar' muda só o status para desatualizada", () => {
+    const m = mudancaDaRevisao(L({}), "desatualizar", { agora: "2026-12-01T00:00:00Z", ator: "u" });
+    expect(m).toMatchObject({ status: "desatualizada", needs_review: false });
+  });
+
+  it("histórico: descrição legível e só reverte transição com estado anterior", () => {
+    const t = {
+      de: "ativa",
+      para: "desatualizada",
+      motivo: "reversao",
+      dados: { content_antes: "a", content_depois: "a" },
+    };
+    expect(descricaoDaTransicao(t)).toEqual({
+      de: "Em uso",
+      para: "Desatualizada",
+      motivo: "Reversão feita pelo dono",
+    });
+    expect(
+      descricaoDaTransicao({ de: null, para: "proposta", dados: { content_depois: "x" } }).de,
+    ).toBe("Criada");
+    expect(podeReverter(t)).toBe(true);
+    expect(podeReverter({ de: null, dados: { content_antes: null } })).toBe(false);
+  });
+
+  it("mensagem do 'Testar todas'", () => {
+    expect(mensagemDoTesteGeral({ testadas: 0 })).toMatch(/Nenhuma lição/);
+    expect(mensagemDoTesteGeral({ testadas: 5, aprovadas: 3, reprovadas: 2, criticas: 1 })).toBe(
+      "5 lição(ões) testada(s): 3 aprovada(s), 2 reprovada(s), 1 de risco crítico.",
+    );
   });
 });

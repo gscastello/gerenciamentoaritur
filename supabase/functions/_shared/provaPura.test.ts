@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "jsr:@std/assert";
-import type { MensagemDaConversa } from "./agentePuro.ts";
+import { type MensagemDaConversa } from "./agentePuro.ts";
 import { MUDOU_DEPOIS } from "./avaliacaoPura.ts";
 import {
   type AcaoDaProva,
@@ -154,4 +154,52 @@ Deno.test("#508: prova do atendente num caso que mudou depois da marca fica para
   assertEquals(soPreco.diferencas, [MUDOU_DEPOIS, "preço: 45 ≠ 50 (ida 2026-11-24)"]);
   // sem a marca: errado, como sempre
   assertEquals(compararProva([e], acoes).resultado, "errado");
+});
+
+const ida = (trip_date: string, extra: Record<string, unknown> = {}) => ({ trip_date, direction: "ida", route_point_code: "busca", quantity: 1, ...extra });
+const criarIda = (trip_date: string, bairro: string, preco: number | null = 80): AcaoDaProva => ({
+  tipo: "criar", id: `p-${trip_date}`, ...ida(trip_date), pickup_neighborhood: bairro, pickup_detail: null, dropoff_location: null,
+  unit_price: preco, status: "confirmada", turno: 0,
+});
+
+Deno.test("#759 prova: 'sim' não responde pergunta de escolha", () => {
+  assertEquals(pedeConfirmacao("Só para confirmar: a rua fica em São Luís ou em Pirapemas?"), false);
+  assert(pedeConfirmacao("Fica assim: Ida amanhã. Posso confirmar?"));
+  assert(pedeConfirmacao("Posso confirmar ou quer mudar algo?"));
+  assert(pedeConfirmacao("Confirma ou não?"));
+  assert(pedeConfirmacao("Para as 3 passagens, é isso mesmo?"));
+  assert(pedeConfirmacao("Esse Tropical é o Jardim Tropical mesmo?"));
+});
+
+Deno.test("#759 prova: reserva de antes do dia da marca não é erro; sem o filtro, é", () => {
+  const acoes = [criarIda("2026-11-09", "Turu"), criarIda("2026-11-16", "Turu")];
+  const esperadas = [ida("2026-11-16", { pickup_neighborhood: "Turu" })];
+  assertEquals(compararProva(esperadas, acoes, { diaDaMarca: "2026-11-14" }).resultado, "certo");
+  assertEquals(compararProva(esperadas, acoes).resultado, "errado");
+});
+
+Deno.test("#759 prova: preço 0 no gabarito não é comparado; dois bairros citados juntos valem", () => {
+  const esperadas = [ida("2026-11-16", { pickup_neighborhood: "Santa Efigênia", unit_price: 0 })];
+  const acoes = [criarIda("2026-11-16", "Cidade Operária")];
+  assertEquals(compararProva(esperadas, acoes, { textoDoCliente: "aqui é cidade operária/ Santa Efigênia" }).resultado, "certo");
+  assertEquals(compararProva(esperadas, acoes, { textoDoCliente: "moro na Cidade Operária, perto da Santa Efigênia" }).resultado, "errado");
+});
+
+Deno.test("prova: 3 passageiros em 3 endereços = 3 reservas, uma por endereço, é certo; uma reserva de 3 é errado", () => {
+  const base = { ...esperada, direction: "volta", route_point_code: "pirapemas", pickup_neighborhood: null, unit_price: null };
+  const trio = ["Rua A, 1", "Rua B", "Bairro C, Rua D"].map((d) => ({ ...base, pickup_detail: d }));
+  const tres = trio.map((e, i) => criar({ id: `prova-${i}`, direction: "volta", route_point_code: "pirapemas", pickup_neighborhood: null, quantity: 1, pickup_detail: e.pickup_detail, unit_price: 60 }));
+  assertEquals(compararProva(trio, tres).resultado, "certo");
+  assertEquals(compararProva(trio, [criar({ direction: "volta", route_point_code: "pirapemas", pickup_neighborhood: null, quantity: 3, unit_price: 60 })]).resultado, "errado");
+});
+
+Deno.test("prova: 'Só 1 passagem, né?' pede confirmação (o 'sim' da prova responde)", () => {
+  assert(pedeConfirmacao("Só 1 passagem, né? Volta terça 01/12, da Farmácia em Cantanhede pra São Luís."));
+  assert(!pedeConfirmacao("Qual o seu nome, né?"));
+});
+
+Deno.test("prova: encomenda passada para a equipe sem reserva é certo; encomenda que o bot lança com reserva não", () => {
+  const enc = { ...esperada, type: "encomenda" };
+  assertEquals(compararProva([enc], [{ tipo: "chamar_atendente", texto: "encomenda", turno: 1 }]).resultado, "certo");
+  assertEquals(compararProva([enc], []).resultado, "faltou");
 });

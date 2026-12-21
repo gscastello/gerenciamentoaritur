@@ -41,6 +41,10 @@ export type LicaoGuardada = {
   content: string;
   evidence_count?: number;
   last_seen_at?: string;
+  /** só lidos quando a trava das lições está em 'sombra' ou 'on' */
+  teste?: { aprovado?: boolean } | null;
+  risco?: string | null;
+  reviewed_by?: string | null;
 };
 
 /** O bot aprende só com o atendente: o que o próprio bot escreveu não ensina nada (issue #232). */
@@ -49,12 +53,43 @@ const ROTULO_AUTOR: Partial<Record<Observacao["author"], string>> = {
   equipe: "ATENDENTE",
 };
 
-/** Esconde telefone, e-mail e link antes de qualquer texto sair do banco. */
+const UNID = String.raw`(?!\s*(?:passagens?|pessoas?|vagas?|lugares?|h\b|horas?|reais|min))`;
+const RE_RUA = new RegExp(
+  String.raw`\b(?:rua|r\.|avenida|av\.?|travessa|tv\.)\s+[^\d,;\n]{1,40}?[,\s]*(?:n[ºo°.]?\s*)?\d{1,5}\b${UNID}`,
+  "gi",
+);
+const RE_LOTE = /\b(?:quadra|qd\.?|casa|lote|bloco|bl\.?|apto\.?|apartamento)\s*(?:n[ºo°.]?\s*)?\d+[a-z]?\b(?:[\s,]+(?:quadra|qd\.?|casa|lote|bloco|bl\.?|apto\.?|apartamento)\s*(?:n[ºo°.]?\s*)?\d+[a-z]?\b)*/gi;
+
+/** Marcadores que mascararDados escreve: lição com qualquer um deles é recusada. */
+export const RE_MARCADORES = /\[(telefone|email|link|cpf|rg|cep|conta|chave|cartao|endereco|data)\]/;
+
+/**
+ * Esconde dado pessoal (documento, cartão, conta, Pix, endereço, nascimento, telefone,
+ * e-mail, link) antes de qualquer texto sair do banco. A ORDEM importa: rótulos primeiro,
+ * depois formatos soltos, e só no fim o telefone, que é o mais guloso.
+ */
 export function mascararDados(texto: string): string {
   return String(texto ?? "")
+    .replace(/\bcpf\s*:?\s*[\d.\-/]{6,}/gi, "[cpf]")
+    .replace(/\brg\s*:?\s*[\d.\-xX]{5,}(?:\s*[a-z]{2,5}\s*\/\s*[a-z]{2}\b)?/gi, "[rg]")
+    .replace(/\bcep\s*:?\s*\d{5}-?\d{3}\b/gi, "[cep]")
+    .replace(
+      /\bag(?:[eê]ncia|\.)?\s*:?\s*\d[\d.-]*(?:\s*(?:conta(?:\s+corrente|\s+poupan[cç]a)?|c\/c|cc)\s*:?\s*\d[\d.-]*\w?)?/gi,
+      "[conta]",
+    )
+    .replace(/\bconta(?:\s+corrente|\s+poupan[cç]a)?\s*:?\s*\d[\d.-]{3,}\w?/gi, "[conta]")
+    .replace(/\bchave(?:\s+pix)?\s*:?\s*(?=\S*[\d@])\S{6,}|\bpix\s*:?\s*(?=\S*[\d@])\S{8,}/gi, "[chave]")
+    .replace(/\bcart[aã]o\s*:?\s*\d[\d\s-]{11,22}\d/gi, "[cartao]")
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, "[chave]")
+    .replace(/(?<![\d(])\d(?:[ -]?\d){12,18}(?!\d)/g, "[cartao]")
+    .replace(/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g, "[cpf]")
+    .replace(/\b\d{5}-\d{3}\b/g, "[cep]")
+    .replace(RE_RUA, (m) => (/\b(?:[aàá]s|at[eé]|por)\b/i.test(m) ? m : "[endereco]"))
+    .replace(RE_LOTE, "[endereco]")
+    .replace(/\b\d{1,2}\/\d{1,2}\/(?:19\d\d|20[01]\d)\b/g, "[data]")
     .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "[email]")
     .replace(/https?:\/\/\S+/gi, "[link]")
-    .replace(/\+?\d[\d\s().-]{6,}\d/g, (m) => (m.replace(/\D/g, "").length >= 8 ? "[telefone]" : m));
+    .replace(/\+?\(?\d[\d\s().-]{6,}\d/g, (m) => (m.replace(/\D/g, "").length >= 8 ? "[telefone]" : m));
 }
 
 /** Conversas em texto corrido, mascaradas, no limite de tamanho do modelo. */
@@ -85,6 +120,42 @@ export function montarTranscricoes(
   return saida;
 }
 
+export type ModoTravaLicoes = "off" | "sombra" | "on";
+
+/** settings.bot_licoes_trava: 'off' | 'sombra' | 'on' (texto, ou {modo}); ausente ou inválido = 'off'. */
+export function modoDaTrava(valor: unknown): ModoTravaLicoes {
+  const v = typeof valor === "object" && valor !== null ? (valor as { modo?: unknown }).modo : valor;
+  return v === "sombra" || v === "on" ? v : "off";
+}
+
+export type MotivoDeBloqueio = "sem_teste" | "teste_reprovado" | "critica_sem_aprovacao";
+
+/**
+ * Trava das lições ativas (item 4.2 do Arion 2.0). 'off' e 'sombra' devolvem TODAS (como antes);
+ * 'sombra' só informa quais 'on' bloquearia. 'on' deixa passar só a que tem teste aprovado e é de
+ * risco baixo ou foi aprovada por uma pessoa (reviewed_by).
+ */
+export function licoesQueValem<T extends LicaoGuardada>(
+  licoes: T[],
+  modo: ModoTravaLicoes,
+): { validas: T[]; bloqueariam: { id: string; motivo: MotivoDeBloqueio }[] } {
+  if (modo === "off") return { validas: licoes, bloqueariam: [] };
+  const validas: T[] = [];
+  const bloqueariam: { id: string; motivo: MotivoDeBloqueio }[] = [];
+  for (const l of licoes) {
+    const motivo: MotivoDeBloqueio | null = !l.teste
+      ? "sem_teste"
+      : l.teste.aprovado !== true
+        ? "teste_reprovado"
+        : l.risco !== "baixo" && l.reviewed_by == null
+          ? "critica_sem_aprovacao"
+          : null;
+    if (motivo) bloqueariam.push({ id: l.id, motivo });
+    else validas.push(l);
+  }
+  return { validas: modo === "on" ? validas : licoes, bloqueariam };
+}
+
 /**
  * Fato e negócio valem só aprovados; linguagem/estilo/fluxo entram valendo e
  * pedem revisão. Resposta por situação também, a menos que cite número
@@ -92,8 +163,10 @@ export function montarTranscricoes(
  * (parada, plataforma, chegada) vale na hora, com horário e tudo, a menos que
  * cite dinheiro: preço nunca entra sem o dono.
  */
-export function statusInicial(kind: TipoLicao, content = ""): "ativa" | "proposta" {
+export function statusInicial(kind: TipoLicao, content = "", modo: ModoTravaLicoes = "off"): "ativa" | "proposta" {
   if (kind === "fato" || kind === "negocio") return "proposta";
+  // trava 'on' (item 4.2): tipo crítico (mesmo critério de regressaoDaLicaoPura) nunca nasce valendo
+  if (modo === "on" && (kind === "operacao" || kind === "situacao")) return "proposta";
   if (kind === "operacao" && /r\$|\breais\b/i.test(content)) return "proposta";
   if (kind === "situacao" && /\d/.test(content)) return "proposta";
   return "ativa";
@@ -129,7 +202,7 @@ export function validarLicoesNovas(
     if (title.length < 3 || title.length > 120) continue;
     if (content.length < 10 || content.length > 800) continue;
     const texto = `${title} ${content}`;
-    if (/\[(telefone|email|link)\]/.test(texto) || RE_TELEFONE_RESTANTE.test(texto)) continue;
+    if (RE_MARCADORES.test(texto) || RE_TELEFONE_RESTANTE.test(texto) || mascararDados(texto) !== texto) continue;
     // o que o cliente diz nunca vira preço nem valor (issue #278)
     if (kind === "dito_pelo_cliente" && /r\$|\breais\b|\bvalor\b|\bpre[cç]o\b/i.test(texto)) continue;
     const chave = `${kind}|${normalizarTitulo(title)}`;
@@ -178,7 +251,7 @@ export function pontuacaoDaLicao(l: LicaoGuardada, agora = new Date()): number {
 export function conteudoAtualizadoValido(content: unknown): string | null {
   const t = String(content ?? "").trim();
   if (t.length < 10 || t.length > 800) return null;
-  if (/\[(telefone|email|link)\]/.test(t) || RE_TELEFONE_RESTANTE.test(t)) return null;
+  if (RE_MARCADORES.test(t) || RE_TELEFONE_RESTANTE.test(t) || mascararDados(t) !== t) return null;
   return t;
 }
 
