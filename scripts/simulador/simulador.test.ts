@@ -230,3 +230,26 @@ Deno.test("cliente simulado: cidade de cada endereço", () => {
   const misto = [g[0], { ...g[1], route_point_code: "cantanhede" }];
   assertEquals(responderPorRegra("Me fala a cidade de cada endereço", misto, (c) => c), "Rua A: pirapemas; Rua B: cantanhede");
 });
+
+Deno.test("cliente simulado: rua é numa cidade ou noutra, com uma viagem só", () => {
+  assertEquals(responderPorRegra("Essa rua Um é em Pirapemas ou em Cantanhede?", GAB, NOME), "Pirapemas");
+  assertEquals(responderPorRegra("A Rua Um é em Pirapemas?", GAB, NOME), "Sim");
+  assertEquals(responderPorRegra("A Rua Um é em Cantanhede?", GAB, NOME), "Não, é em Pirapemas");
+  assertEquals(responderPorRegra("A rua é em frente à praça?", GAB, NOME), null);
+});
+
+Deno.test("cliente simulado: as travessas ficam numa cidade ou noutra", () => {
+  const g = ["Rua A", "Rua B"].map((d) => ({ ...GAB[0], quantity: 1, pickup_detail: d }));
+  assertEquals(responderPorRegra("As travessas A e B ficam em Pirapemas ou em Cantanhede?", g, NOME), "Os dois são em Pirapemas");
+});
+
+Deno.test("cliente simulado: me confirma o bairro do terminal", () => {
+  const g = [{ ...GAB[0], pickup_neighborhood: "Cohab Anil" }];
+  assertEquals(responderPorRegra("Esse terminal da Cohab fica na Cohab Anil ou em outra Cohab? Me confirma o bairro", g, NOME), "bairro Cohab Anil");
+});
+
+Deno.test("cliente simulado: reservado e oferece a volta", () => {
+  const fala = "Reservado! Quer a volta no domingo? Posso confirmar?";
+  assertEquals(responderPorRegra(fala, GAB, NOME), "Sim, pode confirmar.");
+  assertEquals(responderPorRegra(fala, [{ ...GAB[0], direction: "ida" }], NOME), "Não precisa");
+});
