@@ -948,11 +948,18 @@ async function bairroDeSaoLuis(bairro: string): Promise<string | null> {
 /** Ida em "Outros" num bairro da tabela é busca em casa (conferirOutroEmBairro). */
 async function outroEmBairro(p: Parameters<typeof conferirOutroEmBairro>[0], args: Linha) {
   if (p.direcao !== "ida" || p.ponto !== "outro") return null;
-  const [{ data: bairros }, { data: locais }] = await Promise.all([
+  const [{ data: bairros }, { data: locais }, { data: apelidos }] = await Promise.all([
     supabaseAdmin.from("neighborhood_pricing").select("neighborhood"),
     supabaseAdmin.from("boarding_spot_prices").select("local"),
+    supabaseAdmin.from("bairro_aliases").select("apelido, bairro, confirmado"),
   ]);
-  return conferirOutroEmBairro(p, (bairros ?? []) as { neighborhood: string }[], ((locais ?? []) as Linha[]).map((l) => String(l.local)), args.conferido_com_cliente === true);
+  return conferirOutroEmBairro(
+    p,
+    (bairros ?? []) as { neighborhood: string }[],
+    ((locais ?? []) as Linha[]).map((l) => String(l.local)),
+    args.conferido_com_cliente === true,
+    (apelidos ?? []) as { apelido: string; bairro: string; confirmado: boolean | null }[],
+  );
 }
 
 /**
