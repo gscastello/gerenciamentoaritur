@@ -23,14 +23,26 @@ const PERGUNTAS: { campo: "quantidade" | "dia" | "sentido" | "local" | "embarque
   { campo: "sentido", re: /\b(ida ou (a )?volta|qual (é )?o sentido|sentido da viagem)\b/i },
   // de onde sai = ponto + endereço/bairro; "qual cidade" = só o ponto
   { campo: "local", re: /\b(de onde|onde (você |voce |vc )?(embarca|sai|pega|entra)|ponto de embarque|onde embarcar|bairro ou ponto|(sai|saem) d[aoe])\b/i },
-  { campo: "embarque", re: /\b(qual cidade|(est[aá]|fica) em [^?]+ ou )/i },
-  { campo: "bairro", re: /\b(bairro|buscar em casa|endere[cç]o)\b/i },
+  { campo: "embarque", re: /\b(qual cidade|em que cidade|me (diz|diga|fala|informa) a cidade|(est[aá]|fica) em [^?]+ ou )/i },
+  { campo: "bairro", re: /\b(bairro|buscar em casa|endere[cç]o|fica n[ao] (?![^?]* ou ))/i },
 ];
 
-/** Só as frases com "?" da fala do atendente (o resto é resumo e cumprimento). */
+/** As perguntas da fala do atendente: frases com "?" e o "me diz a cidade" (o resto é resumo e cumprimento). */
 function perguntasDe(texto: string): string[] {
-  return texto.match(/[^?.!\n]*\?/g)?.map((q) => q.trim()) ?? [];
+  return (texto.match(/[^?.!\n]+[?.!]?/g) ?? []).map((q) => q.trim()).filter((q) => q.endsWith("?") || /\bme (diz|diga|fala|informa)\b.*\bcidade\b/i.test(q));
 }
+
+/** O atendente pede o sim sem "?": "Aguardo o seu sim para agendar". */
+const PEDE_SIM = /\b(aguardo|aguardando|espero|esperando|s[oó] preciso d[oe]|me (diga|responda|mande))\b[^.!?\n]*\bsim\b/i;
+
+/** A fala espera resposta do passageiro? Sem isso o simulador não o chama. */
+export function esperaResposta(fala: string): boolean {
+  return fala.includes("?") || PEDE_SIM.test(fala) || perguntasDe(fala).length > 0;
+}
+
+const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+// "É esse domingo, dia 13 de dezembro?": conferência de uma data só (com "ou" é escolha)
+const CONFERE_DIA = /(?:^|[\s,])(?:[eé]|seria) (?:n?ess[ea]|n?est[ea])\b(?![^?]* ou )[^?]*?(?:\bdia (\d{1,2})(?:\/(\d\d)| de ([a-zç]+))?|\b(\d\d)\/(\d\d))/i;
 
 const ddmm = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
 const unico = <T>(xs: T[]): T | null => (xs.length && xs.every((x) => x === xs[0]) ? xs[0] : null);
@@ -42,7 +54,17 @@ const unico = <T>(xs: T[]): T | null => (xs.length && xs.every((x) => x === xs[0
 export function responderPorRegra(fala: string, esperado: Gabarito[], nomeDoPonto: (codigo: string) => string): string | null {
   const viagens = esperado.filter((e) => (e.type ?? "passagem") === "passagem");
   const qs = perguntasDe(fala);
-  if (!viagens.length || !qs.length) return null;
+  if (!viagens.length) return null;
+  if (PEDE_SIM.test(fala)) return "Sim, pode confirmar.";
+  if (!qs.length) return null;
+  const citada = qs.map((q) => CONFERE_DIA.exec(q)).find(Boolean);
+  if (citada) {
+    const d = unico(viagens.map((e) => e.trip_date ?? null));
+    if (!d) return null;
+    const mes = citada[2] ?? citada[5] ?? (MESES.indexOf(citada[3]?.toLowerCase()) + 1 || null);
+    const bate = Number(citada[1] ?? citada[4]) === Number(d.slice(8, 10)) && (!mes || Number(mes) === Number(d.slice(5, 7)));
+    return bate ? "Sim" : `Não, dia ${ddmm(d)}`;
+  }
   // telefone de cada passageiro (uma reserva por endereço): números INVENTADOS, só existem no simulador
   const enderecos = [...new Set(viagens.map((e) => e.pickup_detail).filter(Boolean))];
   if (enderecos.length > 1 && qs.some((q) => /telefone|n[uú]mero|contato/i.test(q))) {
@@ -80,7 +102,7 @@ export function responderPorRegra(fala: string, esperado: Gabarito[], nomeDoPont
       v = c ? nomeDoPonto(c) : null;
     } else {
       const b = unico(viagens.map((e) => e.pickup_neighborhood ?? null));
-      v = b ? `bairro ${b}` : null;
+      v = [unico(viagens.map((e) => e.pickup_detail ?? null)), b && `bairro ${b}`].filter(Boolean).join(", ") || null;
     }
     if (!v) return null; // o gabarito não sabe: não inventa
     partes.push(v);
