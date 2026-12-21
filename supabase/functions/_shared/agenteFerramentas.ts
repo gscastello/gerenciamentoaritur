@@ -965,6 +965,7 @@ async function conferirComAConversa(
     cidadeConfirmada: args.cidade_confirmada === true,
     sentidoConfirmado: args.sentido_confirmado === true,
     locaisDeOutros: locais,
+    telefoneDoCliente: ctx.telefone,
     conferido: soLegivel || args.conferido_com_cliente === true,
   });
   const r = ctx.semProvaPorCampo ? atual : conferirComProva(atual, campos, args.provas, args.contexto, ctx.conversa);

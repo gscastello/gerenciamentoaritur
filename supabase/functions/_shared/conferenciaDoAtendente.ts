@@ -82,6 +82,7 @@ export function conferirPedidoDoAtendente(
     bairroConhecido?: boolean;
     /** os locais de "Outros" cadastrados (BR, aeroporto…) */
     locaisDeOutros?: string[];
+    telefoneDoCliente?: string;
   },
 ): Conferido {
   // a pergunta do atendente vale como a da equipe ("A ida é sábado, certo?" → "Isso")
@@ -118,11 +119,15 @@ export function conferirPedidoDoAtendente(
   }
   const origem = origemDoPedido(conversa);
   const cidadeEscrita = cidadeEscritaPeloCliente(textos);
-  const naoBate = conferenciaFinal(
+  // uma reserva por endereço (dono, 21/12): 1 passagem das N escritas vale quando o cliente já deu o telefone dos outros N-1
+  const pessoas = quantidadeEscrita(textos) ?? 0;
+  const separada = p.quantidade === 1 && pessoas > 1 && telefonesDeOutros(conversa, ctx.telefoneDoCliente ?? "").size >= pessoas - 1;
+  let naoBate = conferenciaFinal(
     { trip_date: p.data, direction: p.direcao, quantity: p.quantidade, route_point_code: p.ponto, dropoff_location: p.desembarque ?? null },
     legiveis,
     { hoje: ctx.hoje, pedidosLidos: 1, cidadeEscrita, datasConfirmadas: confirmadas, origem },
   );
+  if (separada) naoBate = naoBate.filter((n) => !n.includes("passagem(ns)"));
   if (naoBate.length) {
     return {
       ok: false,
@@ -303,8 +308,8 @@ export function conferirUmaReservaPorEndereco(
   };
 }
 
-// DDD e 55 opcionais; não atravessa linha nem pega pedaço de número maior (preço, casa)
-const TELEFONE_ESCRITO = /(?<![\d.,])(?:(?:\+?55[ -]?)?\(?\d{2}\)?[ -]?)?(?:9[ .-]?)?\d{4}[ -]?\d{4}(?!\d|[.,]\d)/g;
+// DDD e 55 opcionais; não atravessa linha nem pega pedaço de número maior (preço, casa). O ponto de "Tel." não é número maior
+const TELEFONE_ESCRITO = /(?<!\d|\d[.,])(?:(?:\+?55[ -]?)?\(?\d{2}\)?[ -]?)?(?:9[ .-]?)?\d{4}[ -]?\d{4}(?!\d|[.,]\d)/g;
 
 /** Telefones distintos (8 últimos dígitos) que o cliente escreveu e não são o dele. */
 function telefonesDeOutros(conversa: { quem: string; texto: string }[], doCliente: string): Set<string> {
