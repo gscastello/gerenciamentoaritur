@@ -24,9 +24,10 @@ import {
   semFalaDeEncomenda,
   sentidoDoDiaEscrito,
 } from "./pedidoDoCliente.ts";
-import { bairroTemProva, CIDADES_DA_VOLTA, JANELA_HORAS, outroPodeSerBusca, cidadeEscritaPeloCliente, ehMensagemIlegivel, SEPARA_PEDIDOS_MS, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
+import { bairroTemProva, CIDADES_DA_ROTA_FORA, CIDADES_DA_VOLTA, localDeOutros, JANELA_HORAS, outroPodeSerBusca, cidadeEscritaPeloCliente, ehMensagemIlegivel, SEPARA_PEDIDOS_MS, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
 import { PERGUNTA_ILEGIVEL } from "./pedidoPuro.ts";
-import { normalizarTexto } from "./grafia.ts";
+import { bairroDaTabela } from "./agentePuro.ts";
+import { normalizarTexto, povoadoDoCaminho } from "./grafia.ts";
 import { conferirProvas, type TrechoDeContexto } from "./provaPorCampoPura.ts";
 
 export type PedidoAConferir = {
@@ -200,6 +201,30 @@ export function conferirPedidoDoAtendente(
     }
   }
   return { ok: true };
+}
+
+/**
+ * Ida em "Outros" num lugar que nomeia um bairro de São Luís ("na frente do terminal, na Cohab") é busca em casa nesse
+ * bairro, com o lugar como referência. Ficam em Outros os locais cadastrados, BR, aeroporto, Rodoviária, Retorno, Posto
+ * Carone e o interior. `conferido`: o cliente respondeu à pergunta e confirmou Outros.
+ */
+export function conferirOutroEmBairro(
+  p: { direcao: string; ponto: string; endereco?: string | null; bairro?: string | null },
+  bairros: { neighborhood: string }[],
+  locaisDeOutros: string[],
+  conferido = false,
+): (Conferido & { ok: false }) | null {
+  if (conferido || p.direcao !== "ida" || p.ponto !== "outro") return null;
+  const lugar = [p.endereco, p.bairro].filter(Boolean).join(", ");
+  const bairro = bairroDaTabela(lugar, bairros)?.neighborhood;
+  if (!bairro || localDeOutros([lugar], locaisDeOutros) || povoadoDoCaminho(lugar, true)) return null;
+  const n = ` ${normalizarTexto(lugar)} `;
+  if (/ (br|rodovia|beira da estrada|aeroporto|rodoviaria|retorno|carone) /.test(n) || CIDADES_DA_ROTA_FORA.some((c) => n.includes(` ${c} `))) return null;
+  return {
+    ok: false,
+    codigo: "PONTO_A_CONFERIR",
+    erro: `"${lugar}" fica no bairro ${bairro}: é busca em casa, não Outros. Chame de novo com o ponto "busca", o bairro "${bairro}" e o lugar como referência no endereço de embarque. Se houver dúvida, pergunte ao cliente; se ele confirmar que é Outros mesmo, chame com conferido_com_cliente=true.`,
+  };
 }
 
 /** Bairro da busca: conhecido em São Luís e escrito na conversa (ou de costume). Vale para reservar e para alterar. */

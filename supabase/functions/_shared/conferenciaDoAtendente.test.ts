@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { soFlagsPerguntadas, telefoneNaConversa, bairroRepetidoPeloCliente, cidadeDeCostumeDaVolta, conferirComProva, conferirUmaReservaPorEndereco, conferirPedidoDoAtendente, diasAindaSemReserva, trechoDoPedidoAtual } from "./conferenciaDoAtendente.ts";
+import { conferirOutroEmBairro, soFlagsPerguntadas, telefoneNaConversa, bairroRepetidoPeloCliente, cidadeDeCostumeDaVolta, conferirComProva, conferirUmaReservaPorEndereco, conferirPedidoDoAtendente, diasAindaSemReserva, trechoDoPedidoAtual } from "./conferenciaDoAtendente.ts";
 import { PERGUNTA_ILEGIVEL } from "./pedidoPuro.ts";
 
 // 10/12/2026 (quinta) às 10h de São Luís = 13h UTC; dados inventados
@@ -249,4 +249,16 @@ Deno.test("ponto escrito na Ida diferente do lido vira pergunta", () => {
 Deno.test("conferirComProva: sem o parâmetro contexto, a recusa diz que é ele que falta", () => {
   const r = conferirComProva({ ok: true }, { quantidade: 1 }, {}, undefined, []);
   if (r.ok || !r.erro.includes("faltou o parâmetro contexto")) throw new Error(JSON.stringify(r));
+});
+
+Deno.test("Outros num bairro da tabela é busca; BR, aeroporto, fora da tabela e já perguntado passam", () => {
+  const bairros = [{ neighborhood: "Cohab" }, { neighborhood: "Centro" }];
+  const ver = (endereco: string, conferido = false, direcao = "ida") =>
+    conferirOutroEmBairro({ direcao, ponto: "outro", endereco }, bairros, ["Estiva"], conferido)?.codigo ?? "ok";
+  assertEquals(ver("na frente do terminal, na Cohab"), "PONTO_A_CONFERIR");
+  for (const passa of ["Aeroporto, perto da Cohab", "BR, entrada da Cohab", "Estiva, Cohab", "Rodoviária, Centro", "Cantanhede, Centro", "terminal do Bairro Exemplo"]) {
+    assertEquals(ver(passa), "ok", passa);
+  }
+  assertEquals(ver("terminal da Cohab", true), "ok");
+  assertEquals(ver("terminal da Cohab", false, "volta"), "ok");
 });
