@@ -13,7 +13,7 @@ let eqCache: { em: number; v: Equivalencia[] } | null = null;
 const CACHE_MS = 5 * 60 * 1000;
 
 /** Tabela editável pela equipe; sem a tabela (migração 149 não aplicada) ou com erro, o mapa embutido. */
-async function equivalencias(): Promise<Equivalencia[]> {
+export async function equivalencias(): Promise<Equivalencia[]> {
   if (eqCache && Date.now() - eqCache.em < CACHE_MS) return eqCache.v;
   let v: Equivalencia[];
   try {
@@ -27,7 +27,7 @@ async function equivalencias(): Promise<Equivalencia[]> {
 }
 
 /** Reservas vivas do dia (só as colunas que a conferência usa). Avaliação: o que existia antes da marca. */
-async function retratoDoDia(data: string, antesDe?: string): Promise<ReservaDoDia[]> {
+export async function retratoDoDia(data: string, antesDe?: string): Promise<ReservaDoDia[]> {
   let q = supabaseAdmin
     .from("reservations")
     .select("status, customers(name, phone, phone_secondary), trips!inner(trip_date, direction)")
