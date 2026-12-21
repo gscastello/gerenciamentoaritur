@@ -43,6 +43,7 @@ import { registrarPresencaSePedida } from "../_shared/presenca.ts";
 import { aprenderSePreciso } from "../_shared/aprendizadoRun.ts";
 import { runWithBotContext } from "../_shared/botContext.ts";
 import { chatwootClient } from "../_shared/chatwootClient.ts";
+import { mensagemJaProcessada, umaVezPorEvento } from "../_shared/eventoProcessado.ts";
 import {
   AUDIO_SEM_TRANSCRICAO,
   anexosComTranscricao,
@@ -315,12 +316,14 @@ async function processar(body: any, opcoes: { transcricao?: boolean } = {}) {
     !(await marcaEhDeOutro(atividade.chatwootConversationId))
   ) {
     // em qualquer modo, inclusive no sombra: a marca da equipe é a confirmação (dono, 10/11)
-    await lancarPeloAgendado({
+    const entrada = {
       conversationId: conversaEspelhada,
       chatwootConversationId: atividade.chatwootConversationId,
       mensagemId: atividade.mensagemId,
       telefone: atividade.telefone,
-    });
+    };
+    // reenvio do Chatwoot de uma marca já tratada não lê tudo de novo
+    await umaVezPorEvento(`agendado-${entrada.mensagemId}`, () => lancarPeloAgendado(entrada));
   }
 
   // a equipe pediu "Atualizado ☑️": as reservas do cliente ficam como a conversa combinou, NA HORA (issue #410).
@@ -333,15 +336,17 @@ async function processar(body: any, opcoes: { transcricao?: boolean } = {}) {
     ehMarcaDeCorrecao(atividade.texto) &&
     !(await marcaEhDeOutro(atividade.chatwootConversationId))
   ) {
-    const r = await revisarPelaMarca({ telefone: atividade.telefone, chatwootConversationId: atividade.chatwootConversationId });
-    if (r.semReserva) {
-      await lancarPeloAgendado({
-        conversationId: conversaEspelhada,
-        chatwootConversationId: atividade.chatwootConversationId,
-        mensagemId: atividade.mensagemId,
-        telefone: atividade.telefone,
-      });
-    }
+    const entrada = {
+      conversationId: conversaEspelhada,
+      chatwootConversationId: atividade.chatwootConversationId,
+      mensagemId: atividade.mensagemId,
+      telefone: atividade.telefone,
+    };
+    await umaVezPorEvento(`atualizado-${entrada.mensagemId}`, async () => {
+      const r = await revisarPelaMarca({ telefone: entrada.telefone, chatwootConversationId: entrada.chatwootConversationId });
+      if (r.semReserva) await lancarPeloAgendado(entrada);
+      return r.resultado !== "erro";
+    });
   }
 
   // quem marcou respondendo ao "posso fazer?" (issue #608); a mensagem já foi observada
@@ -372,7 +377,9 @@ async function processar(body: any, opcoes: { transcricao?: boolean } = {}) {
   }
 
   // o cliente completou depois do Agendado ☑️ (dia, quantidade…) e ele não tinha lançado: tenta de novo (issue #286)
-  if (atividade?.autor === "cliente" && atividade.texto && conversaEspelhada) {
+  // reenvio de uma mensagem cujo turno já terminou: não relê
+  const waId = `cw-${Number(body?.id)}${opcoes.transcricao ? "-transcricao" : ""}`;
+  if (atividade?.autor === "cliente" && atividade.texto && conversaEspelhada && !(await mensagemJaProcessada(waId))) {
     await relerAgendadoPendente({
       conversationId: conversaEspelhada,
       chatwootConversationId: atividade.chatwootConversationId,
@@ -403,7 +410,8 @@ async function processar(body: any, opcoes: { transcricao?: boolean } = {}) {
     }
   } else if (conversation.attendance_mode === "humano" && m.statusConversa === "pending") {
     // Um atendente devolveu a conversa ao bot (status Pendente no Chatwoot).
-    await supabaseAdmin.rpc("rpc_return_to_ai", { p_conversation_id: conversation.id, p_actor: null });
+    const { error } = await supabaseAdmin.rpc("rpc_return_to_ai", { p_conversation_id: conversation.id, p_actor: null });
+    if (error) evento("bot_erro", { etapa: "devolver_ao_bot", erro: error.message.slice(0, 200) });
   }
 
   evento("bot_mensagem_recebida", {
@@ -420,7 +428,7 @@ async function processar(body: any, opcoes: { transcricao?: boolean } = {}) {
       handleIncomingMessage({
         from: m.telefone,
         // a transcrição é outra entrada da mesma mensagem: o áudio (cw-<id>) já foi registrado
-        waMessageId: `cw-${m.chatwootMessageId}${opcoes.transcricao ? "-transcricao" : ""}`,
+        waMessageId: `cw-${m.chatwootMessageId}${opcoes.transcricao ? "-transcricao" : ""}`, // igual ao waId acima
         text: m.texto,
         media: m.anexo ? { mediaId: m.anexo.url, kind: m.anexo.tipo, caption: m.texto } : undefined,
         raw: { chatwoot_message_id: m.chatwootMessageId, content: m.texto ?? null, anexo: m.anexo?.tipo ?? null },

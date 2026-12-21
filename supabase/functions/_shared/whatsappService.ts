@@ -590,6 +590,29 @@ export const whatsappService = {
     await logAiAction("payments", paymentId, "update", { proof_received: true, origem: "whatsapp" });
   },
 
+  /**
+   * Não deu para registrar a mensagem: o bot não a processa, mas a equipe precisa ver. Vale também no sombra (não é
+   * mensagem ao cliente nem escrita de reserva). Uma pendência aberta por conversa. Melhor esforço.
+   */
+  async avisarMensagemNaoProcessada(conversationId: string, phone: string) {
+    const assunto = "Mensagem do cliente não processada";
+    try {
+      const { data: aberta } = await supabaseAdmin.from("support_tickets").select("id")
+        .eq("status", "aberta").eq("subject", assunto).eq("meta->>conversation_id", conversationId).limit(1);
+      if (aberta?.length) return;
+      const { error } = await supabaseAdmin.rpc("rpc_open_support_ticket", {
+        p_subject: assunto,
+        p_detail: "O banco não respondeu ao registrar a mensagem e o bot não a leu. Confira a conversa no WhatsApp.",
+        p_phone: phone,
+        p_source: "sistema",
+        p_meta: { conversation_id: conversationId, chatwoot_conversation_id: getBotContext()?.chatwootConversationId ?? null },
+      });
+      if (error) throw error;
+    } catch (err) {
+      console.error(JSON.stringify({ evento: "bot_erro", etapa: "idempotencia_aviso", erro: String((err as { message?: unknown }).message ?? err).slice(0, 200) }));
+    }
+  },
+
   // =====================================================================
   // 11) transferência para atendente humano
   // =====================================================================
