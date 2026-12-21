@@ -159,3 +159,9 @@ Deno.test("espelho: SQL das RPCs que faltaram (lote, só select)", () => {
   const [sql] = sqlDasRpcs([`rpc ${chaveRpc("fn_lugares_no_texto", { p_texto: "rua d'agua" })}`, `rpc ${chaveRpc("rpc_endereco_de_costume", { p_customer_id: "00000000-0000-0000-0000-000000000001" })}`]);
   assert(sql.includes("rua d''agua") && sql.includes("fn_endereco_de_costume") && /^select /.test(sql));
 });
+
+Deno.test("cliente simulado dá um telefone inventado por endereço", () => {
+  const g = [{ type: "passagem", direction: "volta", pickup_detail: "Rua A" }, { type: "passagem", direction: "volta", pickup_detail: "Rua B" }];
+  const r = responderPorRegra("Qual o telefone de cada pessoa?", g, (c) => c);
+  if (r !== "Rua A: 98 90000-0001; Rua B: 98 90000-0002") throw new Error(String(r));
+});

@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { cidadeDeCostumeDaVolta, conferirComProva, conferirPedidoDoAtendente, diasAindaSemReserva, trechoDoPedidoAtual } from "./conferenciaDoAtendente.ts";
+import { telefoneNaConversa, bairroRepetidoPeloCliente, cidadeDeCostumeDaVolta, conferirComProva, conferirUmaReservaPorEndereco, conferirPedidoDoAtendente, diasAindaSemReserva, trechoDoPedidoAtual } from "./conferenciaDoAtendente.ts";
 import { PERGUNTA_ILEGIVEL } from "./pedidoPuro.ts";
 
 // 10/12/2026 (quinta) às 10h de São Luís = 13h UTC; dados inventados
@@ -177,12 +177,33 @@ Deno.test("bairro que São Luís não conhece não é beco sem saída: a mensage
   assertEquals(codigo(conferirPedidoDoAtendente({ ...ida, bairro: "Bairro Exemplo" }, c, { ...ctx, bairroConhecido: false, conferido: true })), "ok");
 });
 
-Deno.test("três pessoas escritas e reserva de 1: a mensagem diz para gravar UMA reserva com todos os endereços", () => {
+Deno.test("três pessoas escritas e reserva de 1: a mensagem diz que são reservas separadas com telefone", () => {
   const r = conferirPedidoDoAtendente({ ...ida, quantidade: 1 }, [cli("são três vagas amanhã")], ctx);
-  assertEquals(!r.ok && r.codigo === "NAO_BATE_COM_O_CLIENTE" && r.erro.includes("UMA reserva com a quantidade total"), true);
+  assertEquals(!r.ok && r.codigo === "NAO_BATE_COM_O_CLIENTE" && r.erro.includes("uma reserva por endereço, com o telefone"), true);
 });
 
 Deno.test("prova sem frase: o motivo vem em português claro", () => {
   const r = conferirComProva({ ok: true }, { dia: "2026-12-11" }, { dia: { frase: "amanhã", pergunta: "Pergunta que ninguém fez" } }, [], [cli("amanhã")]);
   assertEquals(!r.ok && r.erro.includes("não foi feita por nós"), true);
+});
+
+Deno.test("endereços diferentes: uma reserva por endereço, nunca juntos; telefone só se o cliente escreveu", () => {
+  const conversa = [cli("são três vagas"), cli("Travessa Alfa, 10"), cli("Rua Beta, 5"), cli("o da Rua Beta é 98 91234-5678")];
+  const dois = ["Travessa Alfa, 10", "Rua Beta, 5"];
+  assertEquals(conferirUmaReservaPorEndereco(1, undefined, "Rua Beta, 5", conversa).ok, true);
+  assertEquals(conferirUmaReservaPorEndereco(3, undefined, "Travessa Alfa, 10", conversa).ok, true);
+  const lista = conferirUmaReservaPorEndereco(2, dois, "Travessa Alfa, 10; Rua Beta, 5", conversa);
+  assertEquals(!lista.ok && lista.codigo, "UMA_RESERVA_POR_ENDERECO");
+  const junto = conferirUmaReservaPorEndereco(3, undefined, "Travessa Alfa, 10; Rua Beta, 5; Rua Gama", conversa);
+  assertEquals(!junto.ok && junto.codigo, "UMA_RESERVA_POR_ENDERECO");
+  assertEquals(!junto.ok && junto.erro.includes("telefone de cada pessoa"), true);
+  const inventado = conferirUmaReservaPorEndereco(2, [...dois, "Rua Gama"], null, conversa);
+  assertEquals(!inventado.ok && inventado.codigo, "ENDERECO_FORA_DA_CONVERSA");
+  assertEquals(telefoneNaConversa("98912345678", conversa), true);
+  assertEquals(telefoneNaConversa("98900000000", conversa), false);
+});
+
+Deno.test("bairro que o cliente escreveu em duas mensagens já está confirmado", () => {
+  assertEquals(bairroRepetidoPeloCliente("Residencial Exemplo", [cli("bairro Residencial Exemplo"), cli("é no Residencial Exemplo mesmo")]), true);
+  assertEquals(bairroRepetidoPeloCliente("Residencial Exemplo", [cli("bairro Residencial Exemplo")]), false);
 });

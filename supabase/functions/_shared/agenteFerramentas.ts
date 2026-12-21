@@ -44,7 +44,7 @@ import { detalhesDaAlteracao, lugaresAMais, montarAlteracao, mudaOValor, type Re
 import { resolverBairro } from "./bairroResolver.ts";
 import { getBotContext } from "./botContext.ts";
 import { ehPostoCarone, horaCivil, type LugarNasCidades, lugarDeOutraCidade, PONTO_POSTO_CARONE, telefoneDoPassageiro } from "./rascunhoPuro.ts";
-import { cidadeDeCostumeDaVolta, conferirComProva, conferirPedidoDoAtendente, diasAindaSemReserva, type PedidoAConferir } from "./conferenciaDoAtendente.ts";
+import { bairroRepetidoPeloCliente, telefoneNaConversa, cidadeDeCostumeDaVolta, conferirComProva, conferirUmaReservaPorEndereco, conferirPedidoDoAtendente, diasAindaSemReserva, type PedidoAConferir } from "./conferenciaDoAtendente.ts";
 import { variantesTelefone } from "./telefone.ts";
 import { type Feito, type ItemDoPedido, itensAnotados, oQueFalta, temSim } from "./pedidoPuro.ts";
 import { carregarPedido } from "./pedidoDoAtendente.ts";
@@ -221,6 +221,7 @@ export const FERRAMENTAS: Ferramenta[] = [
         bairro: { type: "string", description: "Bairro (busca em casa)." },
         endereco_embarque: { type: "string", description: "Rua/ponto de referência onde buscar, ou detalhe do local de embarque." },
         desembarque: { type: "string", description: "Onde ele desce: a cidade (São Luís, Pirapemas, Cantanhede ou cidade do caminho) e, se ele disse, o lugar. Opcional." },
+        enderecos_dos_passageiros: { type: "array", items: { type: "string" }, description: "Não use para gravar: se o cliente deu endereços de embarque DIFERENTES para várias pessoas, cada endereço é uma reserva (quantidade 1, o telefone da pessoa em telefone_passageiro). Chame uma vez por endereço." },
         forma_pagamento: { type: "string", enum: ["dinheiro", "pix", "cartao"] },
         cliente_confirmou: { type: "boolean", description: "true só se o cliente confirmou o resumo com um sim claro nesta conversa; senão false, e o sistema manda o resumo." },
         provas: PROVAS,
@@ -244,7 +245,7 @@ export const FERRAMENTAS: Ferramenta[] = [
         },
         conferido_com_cliente: {
           type: "boolean",
-          description: "Só depois de um NAO_BATE_COM_O_CLIENTE ou QUANTIDADE_SEM_PROVA: true se você perguntou aquele dado e o cliente confirmou o que está no pedido.",
+          description: "Só depois de um NAO_BATE_COM_O_CLIENTE, QUANTIDADE_SEM_PROVA ou BAIRRO_DESCONHECIDO: true se você perguntou aquele dado e o cliente confirmou o que está no pedido.",
         },
       },
       required: ["data", "direcao", "ponto", "quantidade", "cliente_confirmou", "provas", "contexto"],
@@ -956,7 +957,7 @@ async function conferirComAConversa(
     ? (((await supabaseAdmin.from("boarding_spot_prices").select("local")).data ?? []) as Linha[]).map((l) => String(l.local))
     : undefined;
   const atual = conferirPedidoDoAtendente(p, ctx.conversa, {
-    bairroConhecido: !soLegivel && p.ponto === "busca" && p.bairro ? (await bairroDeSaoLuis(p.bairro)) != null : undefined,
+    bairroConhecido: !soLegivel && p.ponto === "busca" && p.bairro ? (await bairroDeSaoLuis(p.bairro)) != null || bairroRepetidoPeloCliente(p.bairro, ctx.conversa) : undefined,
     hoje: ctx.hoje,
     horaAgora: horaCivil(ctx.prova?.agora ?? new Date()),
     costumeDaVolta: costume,
@@ -1013,6 +1014,8 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
   // "Pátio Norte" é Saramanta, "Janaína" é Vila Janaína: o bairro vai como a tabela chama (issue #649)
   const bairroLido = pedido.bairro;
   if (String(ponto.code) === "busca" && pedido.bairro) pedido.bairro = (await bairroDeSaoLuis(pedido.bairro)) ?? pedido.bairro;
+  const enderecosErrados = conferirUmaReservaPorEndereco(pedido.quantidade, args.enderecos_dos_passageiros, pedido.enderecoEmbarque, ctx.conversa);
+  if (!enderecosErrados.ok) return enderecosErrados;
   const naConversa = await conferirComAConversa(
     ctx,
     {
@@ -1047,6 +1050,9 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
   // marcando para outra pessoa (issue #268): a reserva vai para o passageiro, não para quem conversa
   const telPassageiro = telefoneDoPassageiro(args.telefone_passageiro);
   const outro = !!telPassageiro && !variantesTelefone(ctx.telefone).includes(telPassageiro);
+  if (outro && !telefoneNaConversa(telPassageiro as string, ctx.conversa)) {
+    return { ok: false, codigo: "TELEFONE_FORA_DA_CONVERSA", erro: "Esse telefone não foi escrito pelo cliente nem veio num contato compartilhado. Pergunte o telefone dessa pessoa; nunca invente nem use o do próprio cliente para outra pessoa." };
+  }
   const cliente = outro ? await clienteAntesDe(telPassageiro as string, ctx.prova?.antesDe) : await clienteDaConversa(ctx);
   // nome é complementar (dono, 23/11 — issue #504): o que o cliente escreveu, mesmo só o primeiro; sem
   // nenhum, a reserva sai pelo telefone e o nome vem depois. Nunca o do perfil do WhatsApp.
@@ -1217,7 +1223,7 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
       status: fora ? "pendente" : "confirmada",
       pendingReason: motivoPendente,
       extraData: { origem: "agente", ...(complementar.length ? { complementar } : {}), ...(valorFalta ? { a_confirmar: ["valor"] } : {}), ...(vaiEmPe ? { fora_lotacao: true, em_pe: true } : {}) },
-      waMessageId: chaveDaReservaDoAgente(ctx.mensagemId, "agente", pedido.data, pedido.direcao),
+      waMessageId: chaveDaReservaDoAgente(ctx.mensagemId, "agente", pedido.data, pedido.direcao, outro ? telPassageiro : null),
     });
     ctx.escrita.criou = true;
     (ctx.feitos ??= []).push({ acao: "criar", reservation_id: r.reservation_id, trip_date: pedido.data, direction: pedido.direcao });

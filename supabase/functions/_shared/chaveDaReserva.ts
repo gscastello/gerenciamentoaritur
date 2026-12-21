@@ -2,8 +2,9 @@
 // conferência do replay do banco e retorno de "já tem reserva" sem expor terceiros.
 
 /** Mesma mensagem + mesma viagem => mesma chave (reenvio do webhook); outra viagem => outra chave. */
-export function chaveDaReservaDoAgente(mensagemId: number | string, sufixo: "agente" | "espera", data: string, direcao: string): string {
-  return `cw-${mensagemId}-${sufixo}-${data}-${direcao}`;
+export function chaveDaReservaDoAgente(mensagemId: number | string, sufixo: "agente" | "espera", data: string, direcao: string, passageiro?: string | null): string {
+  // reserva para OUTRA pessoa (um passageiro por endereço): o telefone dele entra na chave, senão a 2ª viraria "reenvio" da 1ª
+  return `cw-${mensagemId}-${sufixo}-${data}-${direcao}${passageiro ? `-${passageiro}` : ""}`;
 }
 
 /** O banco devolveu `idempotent_replay`: a reserva devolvida é mesmo da viagem pedida? */

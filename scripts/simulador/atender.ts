@@ -13,14 +13,16 @@ import { join } from "jsr:@std/path@1";
 import { faltas, URL_FALSA, usarBanco } from "./stubEspelho.ts";
 import { chaveRpc, type Linha } from "./postgrest.ts";
 import { pseudonimizar } from "./pseudonimo.ts";
-import { type Gabarito, responderPorRegra } from "./clienteSimulado.ts";
+import { type Gabarito, responderOutraViagem, responderPorRegra } from "./clienteSimulado.ts";
 
-const args = parseArgs(Deno.args, { string: ["espelho", "so", "max", "voltas"] });
+const args = parseArgs(Deno.args, { string: ["espelho", "so", "max", "voltas", "rep"] });
 const CASA = Deno.env.get("USERPROFILE") ?? Deno.env.get("HOME")!;
 const PASTA = args.espelho ?? join(CASA, ".simulador", "espelho");
 const MEMO = join(CASA, ".simulador", "modelo");
 await Deno.mkdir(MEMO, { recursive: true });
 const pendentes = new Set<string>(); // arquivos .pedido.txt que esperam resposta do agente
+// --rep N: repetição N (1..): entra na chave, então cada repetição é uma amostra nova do modelo (a 0 é a de sempre)
+const REP = Number(args.rep ?? 0);
 const ECO = Deno.env.get("SIM_MODELO") === "eco";
 
 Deno.env.set("SUPABASE_URL", URL_FALSA);
@@ -33,7 +35,7 @@ async function modelo(corpo: Linha): Promise<Linha> {
   const rapido = String(corpo.model).includes("haiku") ? "haiku" : "sonnet";
   if (ECO) return { content: [{ type: "text", text: "Para qual dia e de onde você sai?" }], model: rapido, usage: {} };
   const pedido = JSON.stringify({ instrucoes: corpo.system, ferramentas: corpo.tools, mensagens: corpo.messages }, (k, v) => (k === "cache_control" ? undefined : v));
-  const chave = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(rapido + pedido)))]
+  const chave = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(rapido + pedido + (REP ? `|rep${REP}` : ""))))]
     .map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
   const arquivo = join(MEMO, `${chave}.json`);
   try {
@@ -128,7 +130,7 @@ const precoDoGabarito = (e: Linha) => {
 
 const nomes = new Map((tabelas.route_points ?? []).map((p) => [String(p.code), String(p.name)]));
 const nomeDoPonto = (c: string) => nomes.get(c) ?? c;
-const MAX_VOLTAS = Number(args.voltas ?? 4);
+const MAX_VOLTAS = Number(args.voltas ?? 6);
 
 /** Passageiro-agente: só no modo arquivo e só quando a regra não cobre. O gabarito é o único contexto. */
 async function passageiroPorAgente(fala: string, gabarito: Gabarito[]): Promise<string | null> {
@@ -140,7 +142,7 @@ async function passageiroPorAgente(fala: string, gabarito: Gabarito[]): Promise<
     gabarito: gabarito.map((g) => ({ ...g, ponto: g.route_point_code ? nomeDoPonto(g.route_point_code) : null })),
     fala_do_atendente: fala,
   }, null, 1);
-  const chave = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pedido)))].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
+  const chave = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pedido + (REP ? `|rep${REP}` : ""))))].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
   const arq = join(MEMO, `passageiro-${chave}`);
   try {
     return (JSON.parse(await Deno.readTextFile(`${arq}.resposta.json`)) as { texto: string | null }).texto;
@@ -158,7 +160,7 @@ async function fechar(codigo = 0) {
   const dir = join(CASA, ".simulador", "relatorios");
   await Deno.mkdir(dir, { recursive: true });
   const arq = join(dir, `atender-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
-  await Deno.writeTextFile(arq, JSON.stringify({ modelo: Deno.env.get("SIM_MODELO") ?? "cli", placar, casos: relatorio, faltas: [...faltas] }, null, 1));
+  await Deno.writeTextFile(arq, JSON.stringify({ modelo: Deno.env.get("SIM_MODELO") ?? "cli", rep: REP, placar, casos: relatorio, faltas: [...faltas] }, null, 1));
   log("\n== TODOS OS CASOS ==");
   for (const r of relatorio) log(`${r.caso} ${r.resultado} ${JSON.stringify(r.diferencas ?? r.erro ?? "")}`);
   if (pendentes.size) {
@@ -190,6 +192,10 @@ for (const c of casos) {
       // já reservou: o cliente só responde se o caso ainda espera outra viagem (senão o fecho "qual o nome?" gastaria o passageiro à toa)
       const falta = esperadoBruto.some((e) => (e.type ?? "passagem") === "passagem" && !criadas.some((a) => a.tipo === "criar" && a.trip_date === e.trip_date && a.direction === e.direction));
       if (criadas.length && !falta) return null;
+      if (criadas.length) {
+        const o = responderOutraViagem(fala, esperadoBruto as Gabarito[]);
+        if (o) return voltas < MAX_VOLTAS ? { texto: o, origem: "regra" } : null;
+      }
       const x = await cliente(fala);
       if (x) origens.push(x.origem);
       return voltas < MAX_VOLTAS ? x : null;
