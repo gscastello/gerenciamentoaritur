@@ -542,7 +542,7 @@ Passageiros que embarcam em endereços diferentes são **uma reserva por endere�
 dali (telefones diferentes não colidem com a trava de duplicada). O Arion pede o telefone de cada uma, nunca inventa nem usa
 o de quem conversa para outra pessoa, e cria `criar_reserva` uma vez por endereço. O código recusa juntar
 (`UMA_RESERVA_POR_ENDERECO`) e recusa telefone que o cliente não escreveu (`TELEFONE_FORA_DA_CONVERSA`); a chave de
-idempotência leva o telefone do passageiro. Vale só para o embarque: desembarques diferentes continuam numa reserva (#345).
+idempotência leva o telefone do passageiro. Vale só para o embarque: desembarques diferentes continuam numa reserva (#345). Com o mesmo endereço para 2+ passagens mas 2+ telefones de outras pessoas nas mensagens do cliente, a gravação é recusada até reler o que veio junto de cada telefone ou o cliente confirmar que todos sobem ali.
 
 ## Gravação do Arion: idempotência, trava e deploy (15/12/2026)
 

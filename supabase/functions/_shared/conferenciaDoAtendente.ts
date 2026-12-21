@@ -272,6 +272,8 @@ export function conferirUmaReservaPorEndereco(
   enderecos: unknown,
   detalhe: string | null | undefined,
   conversa: { quem: string; texto: string }[],
+  telefoneDoCliente = "",
+  conferido = false,
 ): Conferido {
   const lista = (Array.isArray(enderecos) ? enderecos : []).map((e) => String(e ?? "").trim()).filter(Boolean);
   if (quantidade < 2 || (!detalhe?.trim() && !lista.length)) return { ok: true };
@@ -282,7 +284,15 @@ export function conferirUmaReservaPorEndereco(
       erro: `Antes de gravar, preencha enderecos_dos_passageiros com UM endereço de embarque por passageiro (${quantidade} itens, o que o cliente escreveu para cada um; repita o texto quando sobem no mesmo lugar) e chame de novo. Se não souber de onde cada um sai, pergunte.`,
     };
   }
-  if (new Set(lista.map((e) => normalizarTexto(e))).size === 1) return { ok: true };
+  if (new Set(lista.map((e) => normalizarTexto(e))).size === 1) {
+    // o mesmo endereço para todos, mas com telefones de outras pessoas: o que veio junto de cada um costuma ser o embarque dela
+    if (conferido || telefonesDeOutros(conversa, telefoneDoCliente).size < 2) return { ok: true };
+    return {
+      ok: false,
+      codigo: "UMA_RESERVA_POR_ENDERECO",
+      erro: "Os telefones que o cliente escreveu indicam outros passageiros. Releia o que veio junto de cada telefone (provavelmente o endereço de EMBARQUE de cada um) e faça uma reserva por endereço, com o telefone de cada um. Só se o cliente confirmar que todos sobem no mesmo lugar, chame de novo com conferido_com_cliente=true.",
+    };
+  }
   const doCliente = normalizarTexto(conversa.filter((f) => f.quem === "cliente").map((f) => f.texto).join("\n"));
   const fora = lista.filter((e) => !doCliente.includes(normalizarTexto(e)));
   if (fora.length) return { ok: false, codigo: "ENDERECO_FORA_DA_CONVERSA", erro: `O cliente não escreveu, assim, o endereço: ${fora.join("; ")}. Copie cada endereço como ele escreveu, ou pergunte.` };
@@ -291,6 +301,17 @@ export function conferirUmaReservaPorEndereco(
     codigo: "UMA_RESERVA_POR_ENDERECO",
     erro: "Passageiros em endereços diferentes são uma reserva por endereço, cada uma com o telefone da pessoa que viaja dali. Pergunte ao cliente o telefone de cada pessoa (e o nome, se ele disser); nunca invente nem use o telefone do próprio cliente para outra pessoa. Depois chame criar_reserva uma vez por endereço: quantidade 1, endereco_embarque daquele endereço e telefone_passageiro/nome_passageiro dessa pessoa (a que fala com você, se for uma delas, sem telefone_passageiro).",
   };
+}
+
+// DDD e 55 opcionais; não atravessa linha nem pega pedaço de número maior (preço, casa)
+const TELEFONE_ESCRITO = /(?<![\d.,])(?:(?:\+?55[ -]?)?\(?\d{2}\)?[ -]?)?(?:9[ .-]?)?\d{4}[ -]?\d{4}(?!\d|[.,]\d)/g;
+
+/** Telefones distintos (8 últimos dígitos) que o cliente escreveu e não são o dele. */
+function telefonesDeOutros(conversa: { quem: string; texto: string }[], doCliente: string): Set<string> {
+  const achados = conversa.filter((f) => f.quem === "cliente").flatMap((f) => f.texto.match(TELEFONE_ESCRITO) ?? []);
+  const outros = new Set(achados.map((t) => t.replace(/\D/g, "").slice(-8)));
+  outros.delete(doCliente.replace(/\D/g, "").slice(-8));
+  return outros;
 }
 
 /** O telefone do passageiro foi escrito pelo cliente (ou veio no contato compartilhado): compara os 9 últimos dígitos. */

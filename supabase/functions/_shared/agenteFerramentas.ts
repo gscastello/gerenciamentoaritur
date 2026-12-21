@@ -1015,7 +1015,7 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
   // "Pátio Norte" é Saramanta, "Janaína" é Vila Janaína: o bairro vai como a tabela chama (issue #649)
   const bairroLido = pedido.bairro;
   if (String(ponto.code) === "busca" && pedido.bairro) pedido.bairro = (await bairroDeSaoLuis(pedido.bairro)) ?? pedido.bairro;
-  const enderecosErrados = conferirUmaReservaPorEndereco(pedido.quantidade, args.enderecos_dos_passageiros, pedido.enderecoEmbarque, ctx.conversa);
+  const enderecosErrados = conferirUmaReservaPorEndereco(pedido.quantidade, args.enderecos_dos_passageiros, pedido.enderecoEmbarque, ctx.conversa, ctx.telefone, args.conferido_com_cliente === true);
   if (!enderecosErrados.ok) return enderecosErrados;
   const naConversa = await conferirComAConversa(
     ctx,
@@ -1349,7 +1349,7 @@ async function alterarReserva(args: Linha, ctx: ContextoDoAgente) {
   const naConversa = await conferirComAConversa(ctx, { data: a.data, direcao: a.direcao, ponto: a.ponto, quantidade: a.quantidade }, args, mudados, true);
   if (naConversa) return naConversa;
   if (a.quantidade > atual.quantidade) {
-    const enderecosErrados = conferirUmaReservaPorEndereco(a.quantidade, args.enderecos_dos_passageiros, a.endereco, ctx.conversa);
+    const enderecosErrados = conferirUmaReservaPorEndereco(a.quantidade, args.enderecos_dos_passageiros, a.endereco, ctx.conversa, ctx.telefone, args.conferido_com_cliente === true);
     if (!enderecosErrados.ok) return enderecosErrados;
   }
 
