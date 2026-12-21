@@ -26,7 +26,7 @@ import {
 } from "./pedidoDoCliente.ts";
 import { bairroTemProva, CIDADES_DA_ROTA_FORA, CIDADES_DA_VOLTA, localDeOutros, JANELA_HORAS, outroPodeSerBusca, cidadeEscritaPeloCliente, ehMensagemIlegivel, SEPARA_PEDIDOS_MS, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
 import { PERGUNTA_ILEGIVEL } from "./pedidoPuro.ts";
-import { bairroDaTabela } from "./agentePuro.ts";
+import { bairroDaTabela, bairroPorApelido } from "./agentePuro.ts";
 import { normalizarTexto, povoadoDoCaminho } from "./grafia.ts";
 import { conferirProvas, type TrechoDeContexto } from "./provaPorCampoPura.ts";
 
@@ -213,10 +213,13 @@ export function conferirOutroEmBairro(
   bairros: { neighborhood: string }[],
   locaisDeOutros: string[],
   conferido = false,
+  apelidos: { apelido: string; bairro: string; confirmado?: boolean | null }[] = [],
 ): (Conferido & { ok: false }) | null {
   if (conferido || p.direcao !== "ida" || p.ponto !== "outro") return null;
   const lugar = [p.endereco, p.bairro].filter(Boolean).join(", ");
-  const bairro = bairroDaTabela(lugar, bairros)?.neighborhood;
+  // só apelido confirmado recusa: palpite não confirmado não barra a reserva
+  const porApelido = bairroPorApelido(lugar, apelidos.filter((a) => a.confirmado === true));
+  const bairro = bairroDaTabela(lugar, bairros)?.neighborhood ?? bairros.find((b) => b.neighborhood === porApelido)?.neighborhood;
   if (!bairro || localDeOutros([lugar], locaisDeOutros) || povoadoDoCaminho(lugar, true)) return null;
   const n = ` ${normalizarTexto(lugar)} `;
   if (/ (br|rodovia|beira da estrada|aeroporto|rodoviaria|retorno|carone) /.test(n) || CIDADES_DA_ROTA_FORA.some((c) => n.includes(` ${c} `))) return null;
