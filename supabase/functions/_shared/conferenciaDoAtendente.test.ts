@@ -169,3 +169,20 @@ Deno.test("prova por cima nunca libera o que as conferências recusaram", () => 
   }
   assertEquals(recusados > 0, true);
 });
+
+Deno.test("bairro que São Luís não conhece não é beco sem saída: a mensagem diz como seguir depois que o cliente confirmou", () => {
+  const c = [cli("uma passagem amanhã, Bairro Exemplo")];
+  const r = conferirPedidoDoAtendente({ ...ida, bairro: "Bairro Exemplo" }, c, { ...ctx, bairroConhecido: false });
+  assertEquals(!r.ok && r.erro.includes("conferido_com_cliente=true"), true);
+  assertEquals(codigo(conferirPedidoDoAtendente({ ...ida, bairro: "Bairro Exemplo" }, c, { ...ctx, bairroConhecido: false, conferido: true })), "ok");
+});
+
+Deno.test("três pessoas escritas e reserva de 1: a mensagem diz para gravar UMA reserva com todos os endereços", () => {
+  const r = conferirPedidoDoAtendente({ ...ida, quantidade: 1 }, [cli("são três vagas amanhã")], ctx);
+  assertEquals(!r.ok && r.codigo === "NAO_BATE_COM_O_CLIENTE" && r.erro.includes("UMA reserva com a quantidade total"), true);
+});
+
+Deno.test("prova sem frase: o motivo vem em português claro", () => {
+  const r = conferirComProva({ ok: true }, { dia: "2026-12-11" }, { dia: { frase: "amanhã", pergunta: "Pergunta que ninguém fez" } }, [], [cli("amanhã")]);
+  assertEquals(!r.ok && r.erro.includes("não foi feita por nós"), true);
+});

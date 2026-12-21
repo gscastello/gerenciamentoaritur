@@ -11,7 +11,7 @@
 import { parseArgs } from "jsr:@std/cli@1/parse-args";
 import { join } from "jsr:@std/path@1";
 import { faltas, URL_FALSA, usarBanco } from "./stubEspelho.ts";
-import type { Linha } from "./postgrest.ts";
+import { chaveRpc, type Linha } from "./postgrest.ts";
 import { pseudonimizar } from "./pseudonimo.ts";
 import { type Gabarito, responderPorRegra } from "./clienteSimulado.ts";
 
@@ -46,10 +46,18 @@ async function modelo(corpo: Linha): Promise<Linha> {
     try {
       json = JSON.parse(await Deno.readTextFile(resposta));
     } catch {
-      const fixo = JSON.stringify({ instrucoes: corpo.system, ferramentas: corpo.tools }, (k, v) => (k === "cache_control" ? undefined : v), 1);
+      // arquivo fixo (igual em toda conversa): só o bloco estável do system, em texto simples, e as ferramentas.
+      // O que muda por conversa/turno (cliente, calendário) vai no .pedido.txt.
+      const blocos = (Array.isArray(corpo.system) ? corpo.system : [{ text: String(corpo.system) }]) as { text: string }[];
+      const fixo = `${blocos[0].text}\n\n=== FERRAMENTAS (JSON) ===\n${JSON.stringify(corpo.tools, (k, v) => (k === "cache_control" ? undefined : v))}\n`;
       const idFixo = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(fixo)))].map((x) => x.toString(16).padStart(2, "0")).join("").slice(0, 12);
       await Deno.writeTextFile(join(MEMO, `instrucoes-${idFixo}.txt`), fixo);
-      await Deno.writeTextFile(join(MEMO, `${chave}.pedido.txt`), `instrucoes-${idFixo}.txt\n` + JSON.stringify(corpo.messages, (k, v) => (k === "cache_control" ? undefined : v), 1));
+      const porTurno = blocos.slice(1).map((b) => b.text).join("\n\n");
+      await Deno.writeTextFile(
+        join(MEMO, `${chave}.pedido.txt`),
+        `INSTRUCOES FIXAS: instrucoes-${idFixo}.txt (ler uma vez)\n\n=== DESTA CONVERSA/TURNO ===\n${porTurno}\n\n=== MENSAGENS (JSON) ===\n` +
+          JSON.stringify(corpo.messages, (k, v) => (k === "cache_control" ? undefined : v), 1),
+      );
       pendentes.add(`${chave}.pedido.txt`);
       throw new Error("PENDENTE");
     }
@@ -82,7 +90,7 @@ globalThis.fetch = (async (entrada: Request | URL | string, init?: RequestInit) 
 
 const { simularAtendimento } = await import("../../supabase/functions/_shared/provaDoAtendente.ts");
 const { compararProva } = await import("../../supabase/functions/_shared/provaPura.ts");
-const { diaCivil, bairroDaTabela } = await import("../../supabase/functions/_shared/agentePuro.ts");
+const { diaCivil, bairroDaTabela, bairroPorApelido } = await import("../../supabase/functions/_shared/agentePuro.ts");
 
 const tabelas: Record<string, Linha[]> = {};
 let rpc: Record<string, unknown> = {};
@@ -94,13 +102,29 @@ for await (const f of Deno.readDir(PASTA)) {
   else tabelas[f.name.slice(0, -5)] = dados;
 }
 pseudonimizar(tabelas);
-usarBanco({ tabelas, rpc });
+// shortcut: vaga sempre sobra (mede o atendimento, não a lotação), como simular.ts --atendente. Em prova nada é gravado:
+// criar/alterar/cancelar só anotam em `acoes`. O costume vem do espelho (a mesma conta, sem o corte "antes de").
+usarBanco({
+  tabelas: { v_trip_occupancy: [], trips: [], payments: [], ...tabelas },
+  rpc,
+  rpcFixa: {
+    fn_vagas_para_o_bot: () => ({ capacity: 15, available: 15 }),
+    fn_endereco_de_costume: (a) => rpc[chaveRpc("rpc_endereco_de_costume", { p_customer_id: a.p_customer_id })] ?? { success: true, ida: null, volta: null, sentido_sugerido: null },
+  },
+});
 
 let casos = (tabelas.bot_casos ?? []).filter((c) => c.ativo !== false && c.chatwoot_conversation_id && c.mensagem_id);
 if (args.so) casos = casos.filter((c) => args.so!.split(",").some((p) => String(c.id).startsWith(p)));
-casos = casos.slice(0, Number(args.max ?? 5)); // poucos por padrão: cada turno gasta limite do plano
+if (args.max) casos = casos.slice(0, Number(args.max)); // sem --max roda todos os casos pedidos em --so
+const apelidos = (tabelas.bairro_aliases ?? []) as { apelido: string; bairro: string; confirmado?: boolean | null }[];
 const bairros = (tabelas.neighborhood_pricing ?? []) as { neighborhood: string }[];
-const preco = new Map((tabelas.reservations ?? []).map((r) => [r.id, r.unit_price]));
+const reservas = new Map((tabelas.reservations ?? []).map((r) => [r.id, r]));
+const semAcento = (t: unknown) => String(t ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+/** O preço da reserva que ficou só vale para o caso se o bairro dela é o do gabarito: o preço segue o bairro (caso 80ad4dc5: o gabarito diz um bairro, a reserva foi cobrada por outro). */
+const precoDoGabarito = (e: Linha) => {
+  const r = reservas.get(e.reservation_id);
+  return r && e.pickup_neighborhood && r.pickup_neighborhood && semAcento(e.pickup_neighborhood) !== semAcento(r.pickup_neighborhood) ? null : r?.unit_price ?? null;
+};
 
 const nomes = new Map((tabelas.route_points ?? []).map((p) => [String(p.code), String(p.name)]));
 const nomeDoPonto = (c: string) => nomes.get(c) ?? c;
@@ -135,6 +159,12 @@ async function fechar(codigo = 0) {
   await Deno.mkdir(dir, { recursive: true });
   const arq = join(dir, `atender-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
   await Deno.writeTextFile(arq, JSON.stringify({ modelo: Deno.env.get("SIM_MODELO") ?? "cli", placar, casos: relatorio, faltas: [...faltas] }, null, 1));
+  log("\n== TODOS OS CASOS ==");
+  for (const r of relatorio) log(`${r.caso} ${r.resultado} ${JSON.stringify(r.diferencas ?? r.erro ?? "")}`);
+  if (pendentes.size) {
+    log("\nCASOS QUE FALTAM (aguardam resposta):", relatorio.filter((r) => r.resultado === "pendente").map((r) => r.caso).join(", "));
+    for (const p of pendentes) log("PENDENTE", join(MEMO, p));
+  }
   log("placar:", JSON.stringify(placar), "| leituras que o espelho não tinha:", faltas.size, "| relatório:", arq);
   if (codigo) Deno.exit(codigo);
 }
@@ -156,19 +186,22 @@ for (const c of casos) {
       mensagemId: Number(c.mensagem_id),
       telefone: String(c.telefone),
       marcaEm: String(c.marca_em),
-    }, async (fala, voltas) => {
+    }, async (fala, voltas, criadas) => {
+      // já reservou: o cliente só responde se o caso ainda espera outra viagem (senão o fecho "qual o nome?" gastaria o passageiro à toa)
+      const falta = esperadoBruto.some((e) => (e.type ?? "passagem") === "passagem" && !criadas.some((a) => a.tipo === "criar" && a.trip_date === e.trip_date && a.direction === e.direction));
+      if (criadas.length && !falta) return null;
       const x = await cliente(fala);
       if (x) origens.push(x.origem);
       return voltas < MAX_VOLTAS ? x : null;
     });
-    const esperado = esperadoBruto.map((e) => ({ ...e, unit_price: preco.get(e.reservation_id) ?? null }));
+    const esperado = esperadoBruto.map((e) => ({ ...e, unit_price: precoDoGabarito(e) }));
     const cmp = compararProva(esperado as never, r.acoes, {
       ultimaResposta: r.ultimaResposta,
       pendenteOk: c.pendente_ok === true,
       mudouDepois: c.mudou_depois != null && c.verificado !== true,
       diaDaMarca: diaCivil(new Date(c.marca_em)),
       textoDoCliente: r.turnos.flatMap((t) => t.cliente).join("\n"),
-      bairroNaTabela: (b: string) => bairroDaTabela(b, bairros)?.neighborhood ?? null,
+      bairroNaTabela: (b: string) => bairroDaTabela(b, bairros)?.neighborhood ?? bairroPorApelido(b, apelidos),
     });
     placar[cmp.resultado] = (placar[cmp.resultado] ?? 0) + 1;
     const sint = r.turnos.filter((t) => t.sintetico);
@@ -183,9 +216,5 @@ for (const c of casos) {
   }
   console.log = log;
   log(linha);
-  if (pendentes.size) {
-    log("PENDENTE", join(MEMO, [...pendentes][0]));
-    await fechar(2);
-  }
 }
-await fechar();
+await fechar(pendentes.size ? 2 : 0);

@@ -8,7 +8,7 @@
 
 import { converterMensagensDoChatwoot, converterObservacoes, diaCivil, type MensagemDaConversa } from "./agentePuro.ts";
 import type { AcaoDaProva } from "./provaPura.ts";
-import { historicoDoTurno, MAX_SIM_DA_PROVA, pedeConfirmacao, SIM_DA_PROVA, terminaPerguntando, turnosDoCliente } from "./provaPura.ts";
+import { historicoDoTurno, MAX_SIM_DA_PROVA, pedeConfirmacao, perguntou, SIM_DA_PROVA, turnosDoCliente } from "./provaPura.ts";
 import { montarSistema, rodarAgente } from "./agente.ts";
 import type { ContextoDoAgente, ProvaDoAtendente } from "./agenteFerramentas.ts";
 import { runWithBotContext } from "./botContext.ts";
@@ -30,7 +30,7 @@ export type TurnoDaProva = {
 };
 
 /** Cliente simulado do simulador local (scripts/simulador): responde à pergunta nova do atendente, sem IA paga. */
-export type ClienteSimulado = (resposta: string, voltas: number) => Promise<{ texto: string; origem: string } | null>;
+export type ClienteSimulado = (resposta: string, voltas: number, criadas: AcaoDaProva[]) => Promise<{ texto: string; origem: string } | null>;
 /** No máximo tantas respostas do cliente simulado por conversa. */
 export const MAX_VOLTAS_DO_CLIENTE = 4;
 
@@ -123,9 +123,10 @@ export async function simularAtendimento(c: {
           sims++;
           const em = new Date(Date.parse(turnos[i].em) + 60_000).toISOString();
           turnos.push({ mensagens: [{ quem: "cliente", texto: SIM_DA_PROVA, em }], em, sintetico: true });
-        } else if (cliente && i === turnos.length - 1 && !criou && voltas < MAX_VOLTAS_DO_CLIENTE && resposta && terminaPerguntando(resposta)) {
+        } else if (cliente && i === turnos.length - 1 && voltas < MAX_VOLTAS_DO_CLIENTE && resposta && perguntou(resposta)) {
           // pergunta nova (dado que falta): o cliente simulado responde pelo gabarito, sem IA paga
-          const r = await cliente(resposta, voltas);
+          // reservou e ainda pergunta (ex.: "e a outra data?"): quem decide se o cliente responde é ele, pelo que o caso ainda espera
+          const r = await cliente(resposta, voltas, acoes.filter((a) => a.tipo === "criar"));
           if (r) {
             voltas++;
             const em = new Date(Date.parse(turnos[i].em) + 60_000).toISOString();
