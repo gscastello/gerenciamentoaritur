@@ -496,7 +496,10 @@ async function executarFerramenta(nome: string, a: Linha, ctx: Contexto): Promis
       if (!d || d.status !== "pronta") return { ok: false, erro: "Reserva pronta não encontrada (use o id de pendencias)." };
       const resumo = `${d.direction === "ida" ? "Ida" : "Volta"} ${String(d.trip_date).split("-").reverse().slice(0, 2).join("/")} · ${
         d.customer_name || "(sem nome)"
-      } · ${ctx.nomesDosPontos[d.route_point_code] ?? d.route_point_code ?? "encomenda"}${d.pickup_detail ? `, ${d.pickup_detail}` : ""}`;
+      } · ${ctx.nomesDosPontos[d.route_point_code] ?? d.route_point_code ?? "encomenda"}${d.pickup_detail ? `, ${d.pickup_detail}` : ""}${
+        // a mesma quantidade que o "Confirmar" grava (executarAcao)
+        d.type === "encomenda" ? "" : ` · ${d.quantity ?? 1} passagem(ns)`
+      }`;
       const acao: Acao = {
         tipo: nome === "propor_lancar_rascunho" ? "lancar_rascunho" : "descartar_rascunho",
         rascunho_id: d.id,

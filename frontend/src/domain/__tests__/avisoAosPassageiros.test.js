@@ -45,6 +45,11 @@ describe("nomeDoAviso", () => {
 });
 
 describe("horarioDoPonto e quandoDoAviso", () => {
+  it("segunda de feriado no horário normal e a terça adianta (#529)", () => {
+    expect(horarioDoPonto("05:40", "2026-09-07", "ida")).toBe("05:40");
+    expect(horarioDoPonto("05:40", "2026-09-08", "ida")).toBe("04:40");
+  });
+
   it("na segunda a Ida sai mais cedo; a Volta e os outros dias não mudam", () => {
     expect(horarioDoPonto("05:40", SEGUNDA, "ida")).toBe("04:40");
     expect(horarioDoPonto("05:40", SEGUNDA, "ida", { segundaHoras: 2 })).toBe("03:40");

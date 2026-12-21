@@ -183,7 +183,6 @@ export const fmtDataHora = (iso) =>
     hour: "2-digit",
     minute: "2-digit",
   });
-export const isMonday = (d) => new Date(`${d}T12:00:00`).getDay() === 1;
 // Desloca uma data "YYYY-MM-DD" (a já selecionada na tela, não "agora") em
 // N dias — meio-dia local evita cair no dia errado por causa de DST/fuso.
 export const deslocarDia = (ds, dias) => {

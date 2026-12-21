@@ -50,6 +50,7 @@ import {
 } from "../../domain/buscaEmCasa.js";
 import { ditadoParaAnotacao } from "../../domain/ditado.js";
 import { FORMAS_PAGAMENTO, rotuloPagamento } from "../../domain/format.js";
+import { horasMaisCedo } from "../../domain/horarios.js";
 import { mensagemDeCancelamento } from "../../domain/lixeira.js";
 import { precoDaVolta } from "../../domain/precos.js";
 import { diasDaSemana, lotacaoDosDias } from "../../domain/semanaDaAgenda.js";
@@ -97,7 +98,6 @@ import {
   fmtDate,
   fmtHora,
   horaOperacao,
-  isMonday,
   labelLocal,
   linhaReserva,
   shiftHour,
@@ -180,14 +180,16 @@ export default function AgendaTab({
   useEffect(() => {
     setSlotTopo(document.getElementById("topo-slot"));
   }, []);
+  // quanto a Ida sai mais cedo neste dia (segunda, ou terça depois de feriado — issue #529)
+  const cedo = segundaAtiva ? horasMaisCedo(data, segundaHoras ?? 1) : 0;
   // hora principal de cada viagem: Ida = saída da Rodoviária; Volta = primeiro ponto
   const horaDaViagem = (dir) => {
     const pontos = trips[dir]?.pontos || [];
     if (dir === "ida")
       return shiftHour(
         pontos.find((p) => p.id === "rodoviaria")?.horaBase || "05:40",
-        isMonday(data) && segundaAtiva,
-        segundaHoras,
+        cedo > 0,
+        cedo,
       );
     return ordenarPontos(pontos, "volta")[0]?.horaBase || "";
   };
@@ -208,7 +210,6 @@ export default function AgendaTab({
   // Mantém a reserva em edição durante a animação de saída do modal (issue #2).
   const modalHeld = useRef(null);
   if (editando) modalHeld.current = editando;
-  const segunda = isMonday(data) && segundaAtiva;
   const doDia = reservas.filter((r) => r.data === data && !["frete", "encomenda"].includes(r.tipo));
   // Encomendas já agendadas (com viagem/ponto reais) pro dia selecionado —
   // ver database/42. Nunca entram em `doDia`: têm remetente/destinatário,
@@ -355,11 +356,14 @@ export default function AgendaTab({
     }
   };
   // Passagem extra (fora das vagas, issue #210): liga/desliga a marca numa reserva.
-  const alternarExtra = (r, extra) =>
+  const alternarExtra = (r, extra) => {
+    const aviso = "Tornar extra? A reserva deixa de ocupar vaga na viagem.";
+    if (extra && !window.confirm(aviso)) return;
     acao(
       R.setReservationExtra(r.id, extra),
       extra ? "Não foi possível marcar como extra." : "Não foi possível voltar às vagas.",
     );
+  };
   // Lista "Buscar em casa" em modo EDITAR (issue #198): grava quem busca (em
   // lote, por responsável) e a nova ordem. Erro volta para o editor mostrar.
   const salvarBusca = async ({ ordem, atribuicoes }) => {
@@ -600,8 +604,8 @@ export default function AgendaTab({
           capVolta={capDe("volta")}
           horaIda={horaDaViagem("ida")}
           horaVolta={horaDaViagem("volta")}
-          // segunda: o aviso que era uma faixa à parte vai para dentro da aba da Ida (v18)
-          avisoIda={segunda ? `sai ${segundaHoras || 1} h mais cedo` : ""}
+          // o aviso que era uma faixa à parte vai para dentro da aba da Ida (v18)
+          avisoIda={cedo ? `sai ${cedo} h mais cedo` : ""}
           encIda={encomendasAgendadas.filter((r) => r.direcao !== "volta").length}
           encVolta={encomendasAgendadas.filter((r) => r.direcao !== "ida").length}
         />
@@ -794,7 +798,7 @@ export default function AgendaTab({
           <ViagemOperacional
             key={dir}
             direcao={dir}
-            segunda={segunda}
+            cedo={cedo}
             segundaHoras={segundaHoras}
             doDia={doDia}
             capacidade={capDe(dir)}
@@ -1437,7 +1441,7 @@ function SeletorSentido({
 
 function ViagemOperacional({
   direcao,
-  segunda,
+  cedo,
   segundaHoras,
   doDia,
   capacidade,
@@ -1532,7 +1536,7 @@ function ViagemOperacional({
       </div>
       <div className="space-y-1">
         {pontosOrdenados.map((p) => {
-          const hora = shiftHour(p.horaBase, direcao === "ida" && segunda, segundaHoras);
+          const hora = shiftHour(p.horaBase, direcao === "ida" && cedo > 0, cedo);
           const doPonto = doGrupo.filter(
             (r) =>
               r.pontoId === p.id &&
