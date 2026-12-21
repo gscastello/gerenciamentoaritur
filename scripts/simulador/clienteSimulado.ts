@@ -27,9 +27,12 @@ const PERGUNTAS: { campo: "quantidade" | "dia" | "sentido" | "local" | "embarque
   { campo: "bairro", re: /\b(bairro|buscar em casa|endere[cç]o|fica n[ao] (?![^?]* ou ))/i },
 ];
 
-/** As perguntas da fala do atendente: frases com "?" e o "me diz a cidade" (o resto é resumo e cumprimento). */
+/** Pergunta a cidade: "a cidade de cada endereço", "é em X ou em Y?". */
+const PEDE_CIDADE = /\bcidade\b|(?:^|\s)(?:[eé]|s[aã]o|fica|est[aá]) (?:em|de) [^?.]+ ou /i;
+
+/** As perguntas da fala do atendente: frases com "?", o "me diz a cidade" e o "me manda o telefone" (o resto é resumo e cumprimento). */
 function perguntasDe(texto: string): string[] {
-  return (texto.match(/[^?.!\n]+[?.!]?/g) ?? []).map((q) => q.trim()).filter((q) => q.endsWith("?") || /\bme (diz|diga|fala|informa)\b.*\bcidade\b/i.test(q));
+  return (texto.match(/[^?.!\n]+[?.!]?/g) ?? []).map((q) => q.trim()).filter((q) => q.endsWith("?") || /\bme (diz|diga|fala|informa)\b.*\bcidade\b/i.test(q) || /\bme (manda|passa|diz|diga|informa)\b.*\btelefone\b/i.test(q));
 }
 
 /** O atendente pede o sim sem "?": "Aguardo o seu sim para agendar". */
@@ -67,8 +70,22 @@ export function responderPorRegra(fala: string, esperado: Gabarito[], nomeDoPont
   }
   // telefone de cada passageiro (uma reserva por endereço): números INVENTADOS, só existem no simulador
   const enderecos = [...new Set(viagens.map((e) => e.pickup_detail).filter(Boolean))];
-  if (enderecos.length > 1 && qs.some((q) => /telefone|n[uú]mero|contato/i.test(q))) {
-    return enderecos.map((e, i) => `${e}: 98 90000-000${i + 1}`).join("; ");
+  if (enderecos.length > 1) {
+    const fones = qs.some((q) => /telefone|n[uú]mero|contato/i.test(q))
+      ? enderecos.map((e, i) => `${e}: 98 90000-000${i + 1}`).join("; ")
+      : null;
+    if (!qs.some((q) => PEDE_CIDADE.test(q))) {
+      if (fones) return fones;
+    } else {
+      const pontos = viagens.map((e) => e.route_point_code ?? null);
+      if (pontos.some((c) => !c)) return null;
+      const n = viagens.length;
+      const igual = unico(pontos);
+      const cidades = igual
+        ? `${["Os dois", "Os três", "Os quatro"][n - 2] ?? "Todos"} são em ${nomeDoPonto(igual)}`
+        : [...new Set(viagens.map((e, i) => `${e.pickup_detail ?? `Endereço ${i + 1}`}: ${nomeDoPonto(pontos[i]!)}`))].join("; ");
+      return fones ? `${cidades}. ${fones}` : cidades;
+    }
   }
   const campos = new Set(PERGUNTAS.filter((p) => qs.some((q) => p.re.test(q))).map((p) => p.campo));
   if (!campos.size) return null;
