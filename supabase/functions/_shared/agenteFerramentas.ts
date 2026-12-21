@@ -1031,7 +1031,8 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
     {
       dia: pedido.data,
       sentido: pedido.direcao,
-      quantidade: pedido.quantidade,
+      // 1 é o padrão; número diferente escrito pelo cliente já é barrado por conferirPedidoDoAtendente
+      quantidade: pedido.quantidade > 1 ? pedido.quantidade : null,
       embarque: pedido.enderecoEmbarque || bairroLido || String(ponto.name ?? ponto.code),
       desembarque: pedido.desembarque,
     },

@@ -77,14 +77,15 @@ Roda o atendente de verdade (`provaDoAtendente.simularAtendimento`) sobre o espe
 desviada (`SIM_MODELO=eco` só testa o encanamento; `SIM_MODELO=arquivo`: um agente responde `~/.simulador/modelo/<chave>.pedido.txt`
 com `<chave>.resposta.json`). Quando o Arion faz uma **pergunta nova** e as mensagens reais do caso acabaram, o passageiro
 simulado responde (no máximo `--voltas`, padrão 4): primeiro **por regra** a partir do gabarito do caso (`bot_casos.esperado`:
-dia, sentido, ponto, quantidade, bairro; só o que foi perguntado: `clienteSimulado.ts`), depois, só no modo arquivo, por um
-agente (`passageiro-<chave>.pedido.txt` / `.resposta.json`, gabarito como único contexto). Pergunta sem dado no gabarito nunca é
-inventada. Os turnos sintéticos vêm marcados no relatório (`sintetico`, `origem`: regra/agente; o "sim" da confirmação não tem origem).
+dia, sentido, ponto, quantidade, bairro; só o que foi perguntado: `clienteSimulado.ts`), senão responde o texto fixo
+"Não sei agora, depois eu te falo". Só com `SIM_PASSAGEIRO=agente` um agente faz o passageiro (`passageiro-<chave>.pedido.txt` /
+`.resposta.json`; o pedido contém o gabarito, então não pode ser o mesmo agente que faz o Arion). Pergunta sem dado no gabarito nunca é
+inventada. Os turnos sintéticos vêm marcados no relatório (`sintetico`, `origem`: regra/agente/fixo; o "sim" da confirmação não tem origem).
 A nota é do código (`compararProva`), nunca de IA.
 
 ```bash
 deno run -A scripts/simulador/atender.ts [--so id,id] [--max 5] [--voltas 4]
 ```
 
-Uma linha por caso (`id resultado turnos= sinteticos=(sim/regra/agente) diferenças`) e o relatório JSON em
+Uma linha por caso (`id resultado turnos= sinteticos=(sim/regra/agente/fixo) diferenças`) e o relatório JSON em
 `~/.simulador/relatorios/atender-*.json`. Sem resposta do agente ainda, imprime `PENDENTE <arquivo>` e sai com código 2.
