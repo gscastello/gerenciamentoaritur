@@ -536,9 +536,11 @@ async function precoUnitario(
       if (deduzido) achado = (data ?? []).find((b: Linha) => b.neighborhood === deduzido.bairro) ?? null;
     }
     if (!achado) {
+      const talvez = [...new Set((await lugaresNoMapa(endereco ?? "")).flatMap((l) => l.bairros_provaveis ?? []))];
       return {
         ok: false,
         erro: {
+          ...(talvez.length && { talvez_no_mapa: talvez, dica: "Palpite do mapa: PERGUNTE se é um desses bairros; não assuma." }),
           codigo: "BAIRRO_NAO_ATENDIDO",
           erro: bairro
             ? `O bairro "${bairro}" não está na tabela de busca em casa. Se for um bairro da lista com outro nome, use o nome exato; senão chame o atendente.`
@@ -1723,10 +1725,26 @@ export async function lugaresNasCidades(texto: string | null | undefined): Promi
   return (data ?? []) as LugarNasCidades[];
 }
 
+/** Ruas, bairros e referências do OpenStreetMap (© OpenStreetMap contributors, ODbL). Só para perguntar: nunca decide. */
+async function lugaresNoMapa(texto: string): Promise<Linha[]> {
+  if (texto.trim().length < 3) return [];
+  const { data } = await supabaseAdmin.rpc("fn_osm_no_texto", { p_texto: texto.slice(0, 300) });
+  return (data ?? []) as Linha[];
+}
+
 /** Ferramenta onde_fica: o que a base sabe sobre um lugar de Pirapemas/Cantanhede. */
 async function ondeFica(args: Linha) {
   const lugares = await lugaresNasCidades(String(args.lugar ?? ""));
   if (!lugares.length) {
+    const noMapa = await lugaresNoMapa(String(args.lugar ?? ""));
+    if (noMapa.length) {
+      return {
+        ok: true,
+        conhecido: false,
+        no_mapa: noMapa,
+        dica: "Só o mapa conhece esse nome, e pode estar errado: confirme com o cliente a cidade e o bairro. Nome em mais de uma cidade não diz a cidade.",
+      };
+    }
     return { ok: true, conhecido: false, dica: "Não conhecemos esse lugar: pergunte a cidade (Pirapemas ou Cantanhede) e a rua." };
   }
   return {
