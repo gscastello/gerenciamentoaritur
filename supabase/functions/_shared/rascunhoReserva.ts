@@ -126,6 +126,7 @@ import {
   passagemSemProvaDeEncomenda,
   umPassageiroSo,
 } from "./pedidoDoCliente.ts";
+import { diaCorrigido } from "./conferenciaDoAtendente.ts";
 import { normalizarTexto, semLogradouros } from "./grafia.ts";
 import { embarqueNoCaminhoDe } from "./embarqueNoCaminho.ts";
 import { conferenciasEmSombraDoLeitor } from "./conferenciaSombraRun.ts";
@@ -1138,6 +1139,11 @@ async function lerEGravar(
       origem: origemUnica,
       sentidoDaEquipe: dadosMarca.direcao ?? null,
     });
+    // "sexta à tarde" e logo depois "terça à tarde": a conferência acima aceita qualquer dia escrito (issue #809)
+    const corrigido = (r.type ?? "passagem") === "passagem"
+      ? diaCorrigido(mensagensDoCliente.map((m) => ({ ...m, quem: "cliente" })), r.trip_date, hoje)
+      : null;
+    if (corrigido) naoBate.push(`o cliente falou outro dia logo depois (${corrigido.map((d) => d.split("-").reverse().slice(0, 2).join("/")).join(" ou ")})`);
     if (naoBate.length) {
       evento("bot_conferencia_final", { conversa: entrada.chatwootConversationId, agendado: opcoes.confirmadoPelaEquipe, nao_bate: naoBate.length });
       r.notes = [r.notes, `Não bate com o cliente: ${naoBate.join("; ")}.`].filter(Boolean).join(" ").slice(0, 300);
