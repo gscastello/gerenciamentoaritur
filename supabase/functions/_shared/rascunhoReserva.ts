@@ -134,6 +134,7 @@ import { BAIRROS_DO_TEXTO } from "./bairrosDoTexto.ts";
 import { completarLugares, enderecoQueFaltou } from "./lugaresDoPedido.ts";
 import { lugaresContraOSentido, paradaDoInterior } from "./ladoDaRota.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
+import { chaveDoAgendado, mesmoPedido } from "./chaveDaReserva.ts";
 import { normalizarTelefone, variantesTelefone } from "./telefone.ts";
 import { whatsappService } from "./whatsappService.ts";
 
@@ -1252,11 +1253,11 @@ async function anotarPendencia(draftId: string, motivo: string) {
  * A equipe escreveu "Agendado ☑️": prepara na hora e lança as reservas
  * preparadas desta conversa. Idempotente pela mensagem da equipe.
  */
-/** Chave idempotente da reserva lançada pelo Agendado: a de quem conversa mantém o formato antigo. */
-function chaveDoAgendado(mensagemId: number, direcao: string, telefoneDoRascunho: string | null, telefoneDaConversa: string) {
-  const base = `cw-${mensagemId}-agendado-${direcao}`;
-  const fone = normalizarTelefone(telefoneDoRascunho ?? "");
-  return fone && !variantesTelefone(telefoneDaConversa).includes(fone) ? `${base}-${fone}` : base;
+/** Reserva (viagem e tipo) já gravada com essa chave; erro de leitura não vira "não existe" (duplicaria). */
+async function reservaPor(coluna: "id" | "whatsapp_source_message_id", valor: string) {
+  const { data, error } = await supabaseAdmin.from("reservations").select("type, trip:trips(trip_date, direction)").eq(coluna, valor).maybeSingle();
+  if (error) throw new Error(`Falha ao conferir a reserva do Agendado: ${error.message}`);
+  return data as unknown as Parameters<typeof mesmoPedido>[0];
 }
 
 export async function lancarPeloAgendado(entrada: Entrada, segundaRodada = false) {
@@ -1362,6 +1363,10 @@ export async function lancarPeloAgendado(entrada: Entrada, segundaRodada = false
       // dono da reserva: o do rascunho (o passageiro, se marcaram para outra pessoa — issue #268);
       // cliente já cadastrado reusa o telefone dele (com ou sem o nono dígito)
       const existente = await whatsappService.identifyCustomer(d.phone ?? entrada.telefone);
+      const tipo = encomenda ? "encomenda" : "passagem";
+      const chaves = chaveDoAgendado(entrada.mensagemId, d.trip_date, direcao, tipo, d.phone, entrada.telefone);
+      // a mesma marca relida não pode duplicar o que foi criado com o formato antigo da chave
+      const jaComAntiga = mesmoPedido(await reservaPor("whatsapp_source_message_id", chaves.antiga), d.trip_date, direcao, tipo);
       const { data: res, error } = await supabaseAdmin.rpc("rpc_create_reservation", {
         p_trip_date: d.trip_date,
         p_direction: direcao,
@@ -1378,14 +1383,20 @@ export async function lancarPeloAgendado(entrada: Entrada, segundaRodada = false
         p_dropoff_area: d.dropoff_area,
         p_status: "confirmada",
         p_extra_data: { origem: "agendado_equipe", rascunho_id: d.id, ...(falta.length ? { a_confirmar: falta } : {}) },
-        // idempotente pela mensagem do Agendado; o 2º passageiro da mesma viagem ganha a própria chave
-        p_whatsapp_source_message_id: chaveDoAgendado(entrada.mensagemId, direcao, d.phone, entrada.telefone),
+        // idempotente pela mensagem do Agendado, data e tipo
+        p_whatsapp_source_message_id: jaComAntiga ? chaves.antiga : chaves.nova,
         p_created_by: bot?.id ?? null,
       });
       if (error || !res?.success) {
         const motivo = error?.message ?? res?.message ?? "reserva recusada";
         await anotarPendencia(d.id, motivo);
         pendentes.push(codigoDaRecusa(res?.code, motivo, res?.status));
+        continue;
+      }
+      // replay só conta se a reserva devolvida é mesmo a pedida (pode ter sido movida depois)
+      if (res.message === "idempotent_replay" && !mesmoPedido(await reservaPor("id", res.reservation_id), d.trip_date, direcao, tipo)) {
+        await anotarPendencia(d.id, "a marca já lançou outra reserva; confira antes de lançar esta");
+        pendentes.push("recusada");
         continue;
       }
       // o gatilho do banco fecha o rascunho; aqui só conta
@@ -1656,7 +1667,7 @@ export async function tentarDeNovoAgendadosQueFalharam(agora = new Date()) {
 /**
  * O cliente completou o pedido logo depois do "Agendado ☑️" (o dia, a quantidade…) e o
  * Agendado não tinha conseguido lançar: tenta de novo (issue #286). Idempotente pela
- * mensagem do Agendado (a reserva nasce com cw-<mensagem>-agendado-<sentido>).
+ * mensagem do Agendado (a reserva nasce com cw-<mensagem>-agendado-…).
  */
 // 4 h: o bot pode ter perguntado ao cliente (issue #314) e a resposta não vem na hora
 export async function relerAgendadoPendente(entrada: Omit<Entrada, "mensagemId">, minutos = 240) {

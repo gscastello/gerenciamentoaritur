@@ -34,3 +34,9 @@ Deno.test("estadoDaMensagem: concluida, ignorada e falhou sem texto do erro", ()
   assertEquals(estadoDaMensagem({ erro: new TypeError("fone 5598 999") }), { estado: "falhou", erro: "TypeError" });
   assertEquals(estadoDaMensagem({ erro: { code: "HUMAN_MODE_ACTIVE" } }), { estado: "falhou", erro: "HUMAN_MODE_ACTIVE" });
 });
+
+Deno.test("desconhecido tenta de novo antes de desistir", async () => {
+  let n = 0;
+  const chamar = () => Promise.resolve(++n < 3 ? { data: null, error: { message: "x" } } : { data: "novo", error: null });
+  assertEquals([await reivindicar(chamar, [0, 0]), n], ["novo", 3]);
+});

@@ -1,5 +1,5 @@
 import { assertEquals, assertNotEquals } from "jsr:@std/assert";
-import { chaveDaReservaDoAgente, replayConfere, retornoJaTemReserva } from "./chaveDaReserva.ts";
+import { chaveDaReservaDoAgente, chaveDoAgendado, mesmoPedido, replayConfere, retornoJaTemReserva } from "./chaveDaReserva.ts";
 
 Deno.test("chave: Ida e Volta na mesma mensagem têm chaves diferentes; o mesmo pedido repete a chave", () => {
   const ida = chaveDaReservaDoAgente(10, "agente", "2026-12-20", "ida");
@@ -37,4 +37,22 @@ Deno.test("chave: passageiros diferentes na mesma mensagem e viagem não viram r
   const a = chaveDaReservaDoAgente(10, "agente", "2026-12-20", "volta", "98911111111");
   const b = chaveDaReservaDoAgente(10, "agente", "2026-12-20", "volta", "98922222222");
   if (a === b || a === chaveDaReservaDoAgente(10, "agente", "2026-12-20", "volta")) throw new Error("chaves iguais");
+});
+
+Deno.test("Agendado: data e tipo entram na chave; a antiga segue no formato gravado", () => {
+  const c = (data: string, tipo: string, fone: string | null = null) => chaveDoAgendado(10, data, "ida", tipo, fone, "98900000001");
+  const a = c("2030-01-10", "passagem");
+  assertNotEquals(a.nova, c("2030-01-11", "passagem").nova);
+  assertNotEquals(a.nova, c("2030-01-10", "encomenda").nova);
+  assertEquals(a.antiga, "cw-10-agendado-ida");
+  assertEquals(c("2030-01-10", "passagem", "98900000002").antiga, "cw-10-agendado-ida-98900000002");
+  assertEquals(c("2030-01-10", "passagem", "5598900000001"), a);
+});
+
+Deno.test("Agendado: a reserva da chave antiga só vale para a mesma viagem e o mesmo tipo", () => {
+  const r = { type: "passagem", trip: { trip_date: "2030-01-10", direction: "ida" } };
+  assertEquals(mesmoPedido(r, "2030-01-10", "ida", "passagem"), true);
+  assertEquals(mesmoPedido(r, "2030-01-11", "ida", "passagem"), false);
+  assertEquals(mesmoPedido(r, "2030-01-10", "ida", "encomenda"), false);
+  assertEquals(mesmoPedido(null, "2030-01-10", "ida", "passagem"), false);
 });

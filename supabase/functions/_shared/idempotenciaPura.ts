@@ -10,12 +10,21 @@ export function traduzirReivindicacao(r: Retorno | null | undefined): Reivindica
   return "desconhecido";
 }
 
-/** Chama a função do banco (injetada) e nunca lança: falha de rede/consulta vira 'desconhecido'. */
-export async function reivindicar(chamar: () => PromiseLike<Retorno>): Promise<Reivindicacao> {
-  try {
-    return traduzirReivindicacao(await chamar());
-  } catch {
-    return "desconhecido";
+/**
+ * Chama a função do banco (injetada) e nunca lança: falha de rede/consulta vira 'desconhecido', depois de tentar de
+ * novo (`esperas`, em ms). Repetir é seguro: o insert é atômico; se o primeiro tinha gravado, volta 'processado' e a
+ * mensagem, que ficou 'em_processamento', é avisada pela vigia (database/163).
+ */
+export async function reivindicar(chamar: () => PromiseLike<Retorno>, esperas = [300, 1200]): Promise<Reivindicacao> {
+  for (let i = 0;; i++) {
+    let r: Reivindicacao;
+    try {
+      r = traduzirReivindicacao(await chamar());
+    } catch {
+      r = "desconhecido";
+    }
+    if (r !== "desconhecido" || i >= esperas.length) return r;
+    await new Promise((ok) => setTimeout(ok, esperas[i]));
   }
 }
 
