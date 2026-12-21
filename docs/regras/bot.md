@@ -126,6 +126,12 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   ditos pelo atendente e confirmados ("ok"), costume da Volta, bairro gravado como a tabela chama. Pergunta também: sentido escrito
   junto do dia diferente, bairro que São Luís não conhece, "Outros" dentro da cidade; dia escrito sem reserva volta no resultado.
   Medido no simulador: `simular.ts --atendente --projetar`.
+- **Qual reserva, alteração e lugares** (issue #809): cancelar e alterar só agem se a conversa aponta UMA reserva (dia, sentido ou
+  pergunta nossa confirmada); zero ou mais de uma, pergunta. O cancelamento passa pelas travas de `decidirCancelamentos`
+  (pergunta, troca de dia, outra pessoa, paga, parte das passagens). A alteração passa pela conferência completa só dos campos
+  que mudam. Bairro apenas parecido vira "é X?". Desembarque escrito é completado sem travar; Tirirical/São Cristóvão sem rua
+  pergunta parada ou busca; mesmo nome ou número em outro cadastro na viagem não duplica calado. Dia falado e logo corrigido
+  (em até 10 min, sem nós falarmos de dia no meio) vira pergunta.
 - **Prova por campo** (issue #630, `conferirComProva`): `criar_reserva` e `alterar_reserva` exigem `provas` (a frase do
   cliente de dia, sentido, quantidade, embarque e desembarque; na alteração, só do que muda) e `contexto` (o que foi lido
   e não usado). Vale POR CIMA das conferências acima: só recusa mais, nunca libera. Sem frase válida, o atendente pergunta.

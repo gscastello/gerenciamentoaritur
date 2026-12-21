@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { conferirOutroEmBairro, soFlagsPerguntadas, telefoneNaConversa, bairroRepetidoPeloCliente, cidadeDeCostumeDaVolta, conferirComProva, conferirUmaReservaPorEndereco, conferirPedidoDoAtendente, diasAindaSemReserva, trechoDoPedidoAtual } from "./conferenciaDoAtendente.ts";
+import { conferirOutroEmBairro, soFlagsPerguntadas, telefoneNaConversa, bairroRepetidoPeloCliente, cidadeDeCostumeDaVolta, conferirComProva, conferirUmaReservaPorEndereco, conferirPedidoDoAtendente, diasAindaSemReserva, trechoDoPedidoAtual, conferirQualReserva, conferirCancelamento, diaCorrigido } from "./conferenciaDoAtendente.ts";
 import { PERGUNTA_ILEGIVEL } from "./pedidoPuro.ts";
 
 // 10/12/2026 (quinta) às 10h de São Luís = 13h UTC; dados inventados
@@ -270,4 +270,81 @@ Deno.test("apelido confirmado vale como o bairro da tabela; não confirmado não
     ]);
   assertEquals(ver(true)?.erro.includes('o bairro "Vila Exemplo I"'), true);
   assertEquals(ver(false), null);
+});
+
+// ---- issue #809: qual reserva, alteração, data corrigida e histórias longas (dados inventados) ----
+
+const falou = (texto: string, min: number, quem = "cliente") => ({ quem, texto, em: `2026-12-10T13:${String(min).padStart(2, "0")}:00Z` });
+const sexta = { id: "a", data: "2026-12-11", direcao: "ida" as const, quantidade: 1, criada_em: "2026-12-09T10:00:00Z" };
+const segunda = { ...sexta, id: "b", data: "2026-12-14", direcao: "volta" as const };
+const qual = (falas: ReturnType<typeof falou>[], id = "a", reservas = [sexta, segunda], evidencia?: string) =>
+  codigo(conferirQualReserva(id, reservas, falas, evidencia));
+
+Deno.test("#809 qual reserva: zero ou mais de uma candidata pergunta; a citada passa", () => {
+  assertEquals(qual([falou("muda o bairro", 1)]), "QUAL_RESERVA");
+  assertEquals(qual([falou("muda o bairro da de sexta", 1)]), "ok");
+  assertEquals(qual([falou("muda o bairro da de sexta", 1)], "b"), "QUAL_RESERVA");
+  assertEquals(qual([falou("muda o bairro", 1)], "a", [sexta]), "ok");
+  // o dia NOVO não identifica a reserva: vale o que ele citou antes
+  assertEquals(qual([falou("a de sexta", 1), falou("passa pra quarta", 2)]), "ok");
+  assertEquals(qual([falou("cancela a de sábado", 1)], "a", [sexta], "cancela a de sábado"), "QUAL_RESERVA");
+});
+
+Deno.test("#809 qual reserva: nossa pergunta confirmada pelo cliente identifica", () => {
+  assertEquals(qual([falou("quero mudar", 1), falou("É a de sexta?", 2, "bot"), falou("isso", 3)]), "ok");
+  assertEquals(qual([falou("cancela tudo", 1)], "b", [sexta, segunda], "cancela tudo"), "ok");
+});
+
+Deno.test("#809 cancelamento: paga, pergunta, troca de dia e parte das passagens não cancelam", () => {
+  const cancelar = (texto: string, extra: { paga?: boolean; quantidade?: number } = {}) =>
+    codigo(conferirCancelamento("a", [{ ...sexta, quantidade: extra.quantidade ?? 1 }], [falou(texto, 1)], texto, extra.paga ?? false));
+  assertEquals(cancelar("não vou mais"), "ok");
+  assertEquals(cancelar("não vou mais", { paga: true }), "RESERVA_PAGA");
+  assertEquals(cancelar("posso cancelar?"), "CANCELAMENTO_A_CONFERIR");
+  assertEquals(cancelar("desmarca, quero trocar o dia"), "CANCELAMENTO_A_CONFERIR");
+  assertEquals(cancelar("cancela só uma passagem", { quantidade: 2 }), "CANCELAMENTO_A_CONFERIR");
+  assertEquals(codigo(conferirCancelamento("a", [sexta], [falou("oi", 1)], "cancela por favor", false)), "CANCELAMENTO_A_CONFERIR");
+});
+
+Deno.test("#809 data corrigida (sexta -> terça): o dia antigo vira pergunta", () => {
+  const falas = [falou("Quero uma passagem sexta à tarde", 1), falou("Terça-feira à tarde, que tenho consulta na quarta", 2)];
+  assertEquals(diaCorrigido(falas, "2026-12-11", "2026-12-10"), ["2026-12-15", "2026-12-16"]);
+  assertEquals(codigo(conferirPedidoDoAtendente(ida, falas, ctx)), "NAO_BATE_COM_O_CLIENTE");
+  assertEquals(codigo(conferirPedidoDoAtendente({ ...ida, data: "2026-12-15" }, falas, ctx)), "ok");
+  // confirmou o antigo depois: vale
+  assertEquals(codigo(conferirPedidoDoAtendente(ida, [...falas, falou("Então é sexta?", 3, "bot"), falou("sim", 4)], ctx)), "ok");
+  // ida e volta são duas viagens, não correção
+  assertEquals(diaCorrigido([falou("ida sexta", 1), falou("e volta terça", 2)], "2026-12-11", "2026-12-10"), null);
+});
+
+Deno.test("#809 história longa: compromisso não vira data; sem o dia da viagem, pergunta", () => {
+  const historia = [falou("Minha mãe fez cirurgia e eu preciso resolver umas coisas", 1), falou("queria uma passagem", 2)];
+  assertEquals(codigo(conferirPedidoDoAtendente(ida, historia, ctx)), "DIA_SEM_PROVA");
+  const comDia = [falou("Tenho médico dia 20, mas vou amanhã uma passagem", 1)];
+  assertEquals(codigo(conferirPedidoDoAtendente({ ...ida, data: "2026-12-12" }, comDia, ctx)), "NAO_BATE_COM_O_CLIENTE");
+});
+
+Deno.test("#809 alteração: só o que muda é conferido", () => {
+  const nada = { dia: false, sentido: false, ponto: false, embarque: false, quantidade: false, quantidadeAntes: 2 };
+  const reserva = { ...ida, quantidade: 3 };
+  // muda só a quantidade: não exige o dia escrito; "mais uma" vale como o acréscimo
+  const soQuantidade = { ...ctx, alteracao: { ...nada, quantidade: true } };
+  assertEquals(codigo(conferirPedidoDoAtendente(reserva, [falou("quero mais uma passagem", 1)], soQuantidade)), "ok");
+  assertEquals(codigo(conferirPedidoDoAtendente(reserva, [falou("aumenta aí", 1)], soQuantidade)), "QUANTIDADE_SEM_PROVA");
+  assertEquals(codigo(conferirPedidoDoAtendente(reserva, [falou("quero 4 passagens", 1)], soQuantidade)), "NAO_BATE_COM_O_CLIENTE");
+  // muda o dia: tem de estar escrito e bater
+  const soDia = { ...ctx, alteracao: { ...nada, dia: true } };
+  assertEquals(codigo(conferirPedidoDoAtendente(reserva, [falou("quero mudar o dia", 1)], soDia)), "DIA_SEM_PROVA");
+  assertEquals(codigo(conferirPedidoDoAtendente(reserva, [falou("muda pra amanhã", 1)], soDia)), "ok");
+  // muda a Volta de cidade sem o cliente dizer qual
+  const volta = { data: "2026-12-11", direcao: "volta" as const, ponto: "cantanhede", quantidade: 1 };
+  const soPonto = { ...ctx, alteracao: { ...nada, ponto: true, quantidadeAntes: 1 } };
+  assertEquals(codigo(conferirPedidoDoAtendente(volta, [falou("vou sair de outro lugar", 1)], soPonto)), "CIDADE_DA_VOLTA");
+});
+
+Deno.test("#809 data corrigida depois de perguntarmos o endereço também é pega", () => {
+  const falas = [falou("duas passagens pra sexta-feira à tarde", 1), falou("Qual o endereço?", 2, "equipe"), falou("é pra terça-feira à tarde", 5)];
+  assertEquals(diaCorrigido(falas, "2026-12-11", "2026-12-10"), ["2026-12-15"]);
+  // se fomos nós que falamos de outro dia, é outra conversa
+  assertEquals(diaCorrigido([falou("sexta", 1), falou("E a volta, terça?", 2, "equipe"), falou("terça", 3)], "2026-12-11", "2026-12-10"), null);
 });
