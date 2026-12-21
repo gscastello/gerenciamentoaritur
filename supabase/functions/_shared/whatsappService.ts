@@ -532,7 +532,8 @@ export const whatsappService = {
    * O cliente deu o nome completo e o cadastro tinha só um nome/apelido: completa o
    * cadastro (pela edição da reserva, que também deixa rastro). Melhor esforço.
    */
-  async completarNomeDoCliente(reservationId: string, customerId: string, nome: string) {
+  async completarNomeDoCliente(conversationId: string, reservationId: string, customerId: string, nome: string) {
+    await assertAiIsAllowedToAct(conversationId);
     if (emSombra()) {
       await notaSombra(`Completaria o nome do cadastro para "${nome}".`);
       return;

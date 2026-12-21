@@ -562,3 +562,8 @@ Deno.test("instruções do revisor: despachar o agendamento é desistir; na dúv
   const itens = FERRAMENTA_DA_REVISAO.input_schema.properties.cancelamentos.items;
   assert(itens.required.includes("quem_desiste"));
 });
+
+Deno.test("revisor: passagem e encomenda na mesma viagem não são repetidas", () => {
+  const encomenda = { ...base, id: "r2", tipo: "encomenda" as const, criada_em: "2026-11-12T11:00:18Z" };
+  assertEquals(duplicadasDaRevisao([base, encomenda]), { cancelar: [], pendentes: [] });
+});
