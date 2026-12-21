@@ -215,3 +215,16 @@ Deno.test("bairro que o cliente escreveu em duas mensagens já está confirmado"
   assertEquals(bairroRepetidoPeloCliente("Residencial Exemplo", [cli("bairro Residencial Exemplo"), cli("é no Residencial Exemplo mesmo")]), true);
   assertEquals(bairroRepetidoPeloCliente("Residencial Exemplo", [cli("bairro Residencial Exemplo")]), false);
 });
+
+Deno.test("mesmo endereço com 2+ telefones de outras pessoas é recusado até o cliente confirmar", () => {
+  const proprio = "5598900000000";
+  const end = "Rua Beta, 5";
+  const conferir = (texto: string, conferido = false) =>
+    conferirUmaReservaPorEndereco(2, [end, end], end, [cli(texto)], proprio, conferido);
+  const dois = "Rua Beta, 5\n(98) 91111-1111 Rua Alfa 10\n98 9 2222 2222 Rua Gama, 1234";
+  const r = conferir(dois);
+  assertEquals(!r.ok && r.codigo, "UMA_RESERVA_POR_ENDERECO");
+  assertEquals(conferir(dois, true).ok, true);
+  assertEquals(conferir("Rua Beta, 5, o outro é 98 91111-1111, casa 1234, R$ 150,00").ok, true);
+  assertEquals(conferir("Rua Beta, 5. Meu número 98 90000-0000 e o dela 91111-1111").ok, true);
+});
