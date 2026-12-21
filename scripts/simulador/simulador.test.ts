@@ -218,3 +218,15 @@ Deno.test("cliente simulado: bairro e terminal respondem com o bairro e o detalh
   assertEquals(responderPorRegra("Esse terminal fica na Cohab Anil?", g, NOME), "Praça Um, bairro Centro");
   assertEquals(responderPorRegra("Esse terminal fica na Cohab Anil?", GAB, NOME), null);
 });
+
+Deno.test("cliente simulado: cidade de cada endereço", () => {
+  const g = ["Rua A", "Rua B", "Rua C"].map((d) => ({ ...GAB[0], quantity: 1, pickup_detail: d }));
+  const igual = "Os três são em Pirapemas";
+  const fones = "Rua A: 98 90000-0001; Rua B: 98 90000-0002; Rua C: 98 90000-0003";
+  const primeira = "A Travessa X é em Pirapemas ou em Cantanhede? E me manda o endereço e o telefone de cada um dos outros dois passageiros.";
+  assertEquals(responderPorRegra(primeira, g, NOME), `${igual}. ${fones}`);
+  assertEquals(responderPorRegra("Agora preciso só da cidade de cada endereço. Cada um é de Pirapemas ou de Cantanhede?", g, NOME), igual);
+  assertEquals(responderPorRegra("Me fala a cidade de cada endereço (Pirapemas ou Cantanhede)", g, NOME), igual);
+  const misto = [g[0], { ...g[1], route_point_code: "cantanhede" }];
+  assertEquals(responderPorRegra("Me fala a cidade de cada endereço", misto, (c) => c), "Rua A: pirapemas; Rua B: cantanhede");
+});
