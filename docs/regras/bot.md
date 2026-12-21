@@ -517,6 +517,9 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   Liga/desliga em `settings.lembrete_viagem.ativo` (autorizado pelo dono em 14/11; ligado em 17/11, modelo `aviso_horario` aprovado na Meta).
 - **Dados na marca** (issue #420, `marcaDaEquipe.ts`): "Agendado ☑️ seg Ida Estiva 2P" — dia, sentido, quantidade,
   ponto/local, bairro e cidade da Volta escritos pela equipe na marca **vencem a leitura**. A marca sozinha continua igual.
+  **Aprendizado e localização** (#807, `database/188`): a base de São Luís aprende também quando o bairro da reserva vem com sobra
+  ("<bairro> condomínio X") ou é apelido confirmado; localização enviada vira bairro (`fn_bairro_pela_localizacao`) só com 2+
+  clientes a até 400 m no mesmo bairro, com aviso para conferir.
 
 ## Passagem marcada por outra pessoa (#608)
 
