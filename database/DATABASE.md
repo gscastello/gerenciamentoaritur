@@ -208,3 +208,6 @@ exatamente esses blobs em um único JSON.
   `fn_parada_reserva_sem_marca`, sem `reservar_sem_marca` em `bot_autonomia`, sem job no cron) e nenhuma Edge Function,
   tela ou outra função a usa. O bot não lança reserva sem a marca (decisão do dono); se um dia voltar, nasce como
   migração nova com teste.
+- O banco novo difere do de produção em três travas finais (`96`, `155`, `168`): o endurecimento de grants e a carga de
+  bairros foram aplicados em produção sem arquivo em `database/`. `scripts/sql-ci.sh` tolera só essas três (lista
+  `TOLERADAS`) e imprime o aviso; qualquer outra migração que falhar quebra o job. Recriar esses arquivos tira a tolerância.
