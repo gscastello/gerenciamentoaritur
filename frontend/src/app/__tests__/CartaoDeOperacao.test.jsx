@@ -1,6 +1,9 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import CartaoDeOperacao, { linhasDaProposta } from "../arion/CartaoDeOperacao.jsx";
+import CartaoDeOperacao, {
+  blocosDaProposta,
+  linhasDaProposta,
+} from "../arion/CartaoDeOperacao.jsx";
 import Conversa from "../arion/Conversa.jsx";
 
 const FUTURO = new Date(Date.now() + 600_000).toISOString();
@@ -97,6 +100,52 @@ describe("linhasDaProposta", () => {
   });
   it("texto vazio não gera linhas", () => {
     expect(linhasDaProposta("")).toEqual([]);
+  });
+});
+
+const CRIAR =
+  "Passageiro: Ana\nViagem: Ida 12/11\nTipo: Passagem\nCampo: Quantidade\nNovo: 2\nCampo: Embarque\nNovo: Periz, Rua B\nCampo: Valor da tabela\nNovo: R$ 40,00 cada (total R$ 80,00)";
+const ENDERECO =
+  "Passageiro: Ana\nReserva: 0b8b204c\nViagem: Volta 10/11\nCampo: Embarque\nAtual: Rua A\nNovo: Rua C";
+const QUANTIDADE =
+  "Passageiro: Ana\nReserva: 0b8b204c\nViagem: Volta 10/11\nCampo: Quantidade\nAtual: 1\nNovo: 3";
+const CANCELAR = "Passageiro: Ana\nReserva: 0b8b204c\nViagem: Volta 10/11";
+
+describe("blocosDaProposta e o cartão estruturado", () => {
+  it("criar: cabeçalho no topo e um bloco por campo, sem Atual", () => {
+    const { topo, campos } = blocosDaProposta(CRIAR);
+    expect(topo.map((l) => l.rotulo)).toEqual(["Passageiro", "Viagem", "Tipo"]);
+    expect(campos).toEqual([
+      { rotulo: "Quantidade", atual: null, novo: "2" },
+      { rotulo: "Embarque", atual: null, novo: "Periz, Rua B" },
+      { rotulo: "Valor da tabela", atual: null, novo: "R$ 40,00 cada (total R$ 80,00)" },
+    ]);
+  });
+  it("mudar endereço e quantidade: Atual e Novo no mesmo bloco", () => {
+    expect(blocosDaProposta(ENDERECO).campos).toEqual([
+      { rotulo: "Embarque", atual: "Rua A", novo: "Rua C" },
+    ]);
+    expect(blocosDaProposta(QUANTIDADE).campos[0]).toEqual({
+      rotulo: "Quantidade",
+      atual: "1",
+      novo: "3",
+    });
+  });
+  it("cancelar: só o cabeçalho", () => {
+    const r = blocosDaProposta(CANCELAR);
+    expect(r.campos).toEqual([]);
+    expect(r.topo.map((l) => l.rotulo)).toEqual(["Passageiro", "Reserva", "Viagem"]);
+  });
+  it("descrição antiga (sem Campo:) continua como antes", () => {
+    const d = "Mudar Volta 10/11, 1 passagem → embarque Rua A";
+    expect(blocosDaProposta(d)).toEqual({ topo: linhasDaProposta(d), campos: [] });
+  });
+  it("o cartão mostra o Atual riscado e o Novo em destaque no bloco do campo", () => {
+    render(<CartaoDeOperacao acao={acao({ descricao: ENDERECO })} {...cb()} />);
+    const bloco = screen.getByRole("list", { name: "O que muda" }).querySelector("li");
+    expect(bloco).toHaveTextContent("EmbarqueAtual: Rua ANovo: Rua C");
+    expect(screen.getByText("Rua A")).toHaveClass("line-through");
+    expect(screen.getByText("Reserva")).toBeInTheDocument();
   });
 });
 

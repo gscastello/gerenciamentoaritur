@@ -25,6 +25,7 @@ export default function Controles({
   onFechar,
   estado = "ocioso",
   autonomia,
+  leitura,
   onNovaConversa,
   onAbrirAntigo,
 }) {
@@ -56,6 +57,19 @@ export default function Controles({
           </ul>
         </section>
         <div className="ar-controles-acoes">
+          {leitura && (
+            <button
+              type="button"
+              className="ar-botao-2 btn-press"
+              aria-pressed={leitura.ligada}
+              onClick={() => {
+                if (!leitura.ligada) leitura.falar("Vou ler as respostas.");
+                leitura.alternar();
+              }}
+            >
+              {leitura.ligada ? "Parar de ler as respostas" : "Ler as respostas em voz alta"}
+            </button>
+          )}
           {onNovaConversa && (
             <button type="button" className="ar-botao-2 btn-press" onClick={onNovaConversa}>
               Nova conversa

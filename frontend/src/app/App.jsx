@@ -1791,7 +1791,16 @@ function AppInner() {
                           pedidoLancar={pedidoLancar}
                         />
                       )}
-                      {tab === "arion" && <ArionTela />}
+                      {tab === "arion" && (
+                        <ArionTela
+                          nome={profile?.name}
+                          papel={role}
+                          telas={TELAS}
+                          pendencias={pendenciasCount}
+                          onIr={mudarAba}
+                          onAbrirAntigo={() => abrirAssistente()}
+                        />
+                      )}
                       {tab === "gestao" && <GestaoTab deepLink={deepLink} />}
                       {tab === "operacao" && <OperacaoTab />}
                       {tab === "vencimentos" && <VencimentosTab />}

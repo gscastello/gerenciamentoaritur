@@ -68,6 +68,26 @@ export function linhasDaProposta(descricao) {
   return linhas;
 }
 
+/**
+ * Formato estruturado do servidor: cabeçalho "Rótulo: valor" e, por alteração, o trio Campo/Atual/Novo.
+ * Devolve { topo, campos }. Sem nenhuma linha "Campo:" (descrição antiga) tudo fica em `topo`, como em linhasDaProposta.
+ */
+export function blocosDaProposta(descricao) {
+  const texto = String(descricao ?? "");
+  if (!/^Campo:\s/m.test(texto)) return { topo: linhasDaProposta(texto), campos: [] };
+  const topo = [];
+  const campos = [];
+  for (const l of texto.split("\n").filter(Boolean)) {
+    const m = l.match(/^([^:]{2,24}):\s+(.+)$/);
+    const atual = campos.at(-1);
+    if (m?.[1] === "Campo") campos.push({ rotulo: m[2], atual: null, novo: null });
+    else if (atual && m && (m[1] === "Atual" || m[1] === "Novo"))
+      atual[m[1] === "Atual" ? "atual" : "novo"] = m[2];
+    else if (!atual) topo.push(m ? { rotulo: m[1], valor: m[2] } : { rotulo: "Detalhe", valor: l });
+  }
+  return { topo, campos };
+}
+
 const brl = (v) => `R$ ${String(v).replace(".", ",")}`;
 
 const botao =
@@ -80,7 +100,7 @@ export default function CartaoDeOperacao({ acao, onConfirmar, onCorrigir, onCanc
   const executando = estado === "executando";
   const ruim = estado === "falhou" || estado === "expirada" || Boolean(acao.erro);
   const apagado = ["recusada", "substituida", "expirada"].includes(estado);
-  const linhas = linhasDaProposta(acao.descricao);
+  const { topo: linhas, campos } = blocosDaProposta(acao.descricao);
   const fim = acao.resultado || TEXTO_FIXO[estado];
   const cor = ruim ? "var(--arion-laranja)" : "var(--arion-ambar)";
 
@@ -151,6 +171,39 @@ export default function CartaoDeOperacao({ acao, onConfirmar, onCorrigir, onCanc
             {ENSINO.has(acao.tipo) ? "Ensino do Arion" : "Operação administrativa"}
           </dd>
         </dl>
+
+        {campos.length > 0 && (
+          <ul className="list-none m-0 mt-3 p-0 grid gap-2.5" aria-label="O que muda">
+            {campos.map((c, i) => (
+              <li
+                key={`${c.rotulo}-${i}`}
+                data-campo={c.rotulo}
+                className="rounded-xl px-3 py-2"
+                style={{ background: "var(--arion-superficie-alta)" }}
+              >
+                <p className="m-0 text-[13px]" style={{ color: "var(--arion-texto-suave)" }}>
+                  {c.rotulo}
+                </p>
+                {c.atual != null && (
+                  <p
+                    className="m-0 mt-0.5 text-[14px] line-through"
+                    style={{ color: "var(--arion-texto-suave)" }}
+                  >
+                    <span className="sr-only">Atual: </span>
+                    {c.atual}
+                  </p>
+                )}
+                <p
+                  className="m-0 mt-0.5 text-[15px] font-semibold"
+                  style={{ color: "var(--arion-ambar)" }}
+                >
+                  <span className="sr-only">Novo: </span>
+                  {c.novo}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
 
         {acao.aviso && (
           <p className="text-[13px] mt-2.5" style={{ color: "var(--arion-texto-suave)" }}>
