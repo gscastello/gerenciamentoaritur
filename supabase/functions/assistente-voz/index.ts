@@ -13,10 +13,9 @@
 //
 // Deploy: verify_jwt = false (a autenticação é a chave). Secrets: ANTHROPIC_API_KEY.
 
-import { conversar, decidirProposta, gastoDoMes, montarContexto, registrarUso } from "../_shared/assistente.ts";
+import { conversar, decidirProposta, encerrarPendentes, gastoDoMes, montarContexto, registrarUso } from "../_shared/assistente.ts";
 import { PEDIDO_DE_CONFIRMACAO_EXPLICITA, recusaDaChave, rotaDaFala } from "../_shared/assistenteDecidir.ts";
 import {
-  avisoDaPropostaPendente,
   falaDaSiri,
   historicoValido,
   type MensagemDoChat,
@@ -148,6 +147,9 @@ async function atender(req: Request): Promise<Resposta> {
       return falar(PEDIDO_DE_CONFIRMACAO_EXPLICITA, true);
     }
 
+    // correção ou outro pedido: as propostas antigas não valem mais; só uma proposta nova desta fala pode receber o "sim"
+    if (pendentes.length) await encerrarPendentes(pendentes.map((p) => p.id), ctx);
+
     const { gasto, teto } = await gastoDoMes();
     if (gasto >= teto) {
       evento("assistente_teto", { correlation_id: correlationId, gasto, teto, canal: "voz" });
@@ -155,20 +157,20 @@ async function atender(req: Request): Promise<Resposta> {
     }
 
     // o assistente fica sabendo da proposta que ainda espera o "sim" (issue #305)
-    const aviso = avisoDaPropostaPendente(pendentes.map((p) => ({ descricao: p.resumo })));
+    // as antigas foram recusadas: a IA deve propor DE NOVO, com a intenção completa da fala (seção 3.5)
+    const aviso = pendentes.length
+      ? `PROPOSTA ANTERIOR CANCELADA PELA CORREÇÃO (não vale mais; proponha de novo com o que a pessoa acabou de dizer, ou pergunte): ${pendentes.map((p) => p.resumo.replace(/\n/g, "; ")).join(" | ")}`
+      : "";
     historico = [...historico, { papel: "usuario", texto: aviso ? `${texto}\n\n${aviso}` : texto }];
     const inicio = Date.now();
     const r = await conversar(historico, ctx, { voz: true });
     await registrarUso(userId, r.modelo, r.uso, r.custo);
-    // a proposta não some se o assistente não propôs outra: continua esperando o "sim"
-    // (proposta nova substitui as antigas no banco; sem proposta nova, as antigas continuam valendo)
-    const aguardando = r.acoes.length
-      ? r.acoes.map((a) => ({ id: a.proposta_id, descricao: a.descricao }))
-      : pendentes.map((p) => ({ id: p.id, descricao: p.resumo }));
+    // as pendentes já foram encerradas acima: só a proposta nova desta fala espera o "sim"
+    const aguardando = r.acoes.map((a) => ({ id: a.proposta_id, descricao: a.descricao }));
     const fala = falaDaSiri(r.texto, aguardando.length > 0);
     const descricoes = aguardando.map((a) => `[proposta: ${a.descricao}]`).join("\n");
     await guardar([...historico, { papel: "assistente", texto: [r.texto, descricoes].filter(Boolean).join("\n") }], aguardando.map((a) => a.id));
-    evento("assistente_pedido", { correlation_id: correlationId, papel, canal: "voz", modelo: r.modelo, acoes: r.acoes.length, mantidas: r.acoes.length ? 0 : pendentes.length, custo: r.custo, ms: Date.now() - inicio });
+    evento("assistente_pedido", { correlation_id: correlationId, papel, canal: "voz", modelo: r.modelo, acoes: r.acoes.length, encerradas: pendentes.length, custo: r.custo, ms: Date.now() - inicio });
     return falar(fala, aguardando.length > 0 || /\?\s*$/.test(fala));
   } catch (err) {
     evento("bot_erro", { etapa: "assistente_voz", correlation_id: correlationId, erro: String(err).slice(0, 300) });

@@ -42,7 +42,7 @@ import {
   validarCostume,
   validarInstrucaoDoCliente,
 } from "./assistentePuro.ts";
-import { decidirPropostaVia, type Decidida, gravarPropostaVia } from "./assistenteDecidir.ts";
+import { decidirPropostaVia, type Decidida, encerrarPendentesDaCorrecao, gravarPropostaVia } from "./assistenteDecidir.ts";
 import { argsDeCriacao, argsDeMudanca, codigoParaTexto, type PropostaParaGravar, valorSolicitado } from "./propostaPura.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 import { lugaresContraOSentido } from "./ladoDaRota.ts";
@@ -856,6 +856,11 @@ export async function decidirProposta(propostaId: string, decisao: "confirmar" |
     correlationId: ctx.correlationId,
     precoAtual: (linha) => precoDaProposta(ctx, linha),
   });
+}
+
+/** Correção ou outro pedido durante o "Confirma?": as propostas pendentes são recusadas no banco (um "sim" depois não as confirma). */
+export async function encerrarPendentes(ids: string[], ctx: Contexto): Promise<number> {
+  return await encerrarPendentesDaCorrecao(supabaseAdmin, { ids, userId: ctx.userId, correlationId: ctx.correlationId });
 }
 
 // ---------------------------------------------------------------------------

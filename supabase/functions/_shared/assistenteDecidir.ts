@@ -160,3 +160,26 @@ export function recusaDaChave(
   if (usuario?.somente_leitura) return "Esta chave é de demonstração: não grava nada.";
   return null;
 }
+
+/**
+ * "sim, mas na sexta" / "na verdade quero cancelar": a fala muda o pedido, então as propostas pendentes deixam de valer.
+ * Recusa por id pela RPC do 196 (estado final, auditado); um "sim" depois não confirma mais a proposta antiga.
+ * Retorna quantas ficaram de fato encerradas. Falha ao recusar não segue calada: a proposta presa vence em 10 min e a conta volta no log.
+ */
+export async function encerrarPendentesDaCorrecao(
+  banco: BancoDePropostas,
+  o: { ids: string[]; userId: string; correlationId: string },
+  log: Registro = registroPadrao,
+): Promise<number> {
+  let encerradas = 0;
+  for (const id of o.ids) {
+    const r = await decidirPropostaVia(
+      banco,
+      { propostaId: id, decisao: "recusar", userId: o.userId, correlationId: o.correlationId, precoAtual: () => Promise.resolve(null) },
+      log,
+    );
+    if (r.ok) encerradas++;
+    else log("assistente_pendente_nao_encerrada", { correlation_id: o.correlationId, proposta_id: id, codigo: r.codigo });
+  }
+  return encerradas;
+}

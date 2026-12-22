@@ -2,6 +2,7 @@ import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.t
 import {
   type BancoDePropostas,
   decidirPropostaVia,
+  encerrarPendentesDaCorrecao,
   gravarPropostaVia,
   lerPedidoDeDecisao,
   PEDIDO_DE_CONFIRMACAO_EXPLICITA,
@@ -167,4 +168,57 @@ Deno.test("voz: chave somente_leitura, inativa ou de papel sem acesso é recusad
   assert(recusaDaChave(chave({ active: false }), papeis)?.includes("não vale mais"));
   assert(recusaDaChave(chave({ role: "motorista" }), papeis)?.includes("não vale mais"));
   assert(recusaDaChave(null, papeis)?.includes("não vale mais"));
+});
+
+/** Banco falso com estado: reproduz o que rpc_assistente_decidir (196) faz com dono e estado da proposta. */
+function bancoComEstado(props: Record<string, { user_id: string; estado: string }>) {
+  const executadas: string[] = [];
+  const b: BancoDePropostas = {
+    rpc: (_n, a) => {
+      const p = props[String(a.p_proposta_id)];
+      let data: Linha;
+      if (!p) data = { success: false, codigo: "NAO_ENCONTRADA" };
+      else if (p.user_id !== a.p_actor) data = { success: false, codigo: "PROPOSTA_DE_OUTRO" };
+      else if (p.estado !== "aguardando") data = { success: false, codigo: p.estado.toUpperCase(), mensagem: "A proposta não está mais valendo." };
+      else if (a.p_decisao === "recusar") {
+        p.estado = "recusada";
+        data = { success: true, codigo: "RECUSADA" };
+      } else {
+        p.estado = "concluida";
+        executadas.push(String(a.p_proposta_id));
+        data = { success: true, codigo: "CONCLUIDA", mensagem: "Feito." };
+      }
+      return Promise.resolve({ data, error: null });
+    },
+    from: (_t: string) => ({
+      select: () => ({ eq: (_c: string, id: string) => ({ maybeSingle: () => Promise.resolve({ data: props[id] ? { id, ...props[id], tipo: "cancelar" } : null, error: null }) }) }),
+    }),
+  };
+  return { b, executadas };
+}
+const NOVA = "55555555-5555-4555-8555-555555555555";
+
+Deno.test("voz: 'sim, mas na sexta' sem proposta nova encerra a antiga; o 'sim' seguinte não confirma nada", async () => {
+  const props = { [ID]: { user_id: EU, estado: "aguardando" } };
+  const { b, executadas } = bancoComEstado(props);
+  assertEquals(rotaDaFala("sim, mas na sexta"), "interpretar");
+  assertEquals(await encerrarPendentesDaCorrecao(b, { ids: [ID], userId: EU, correlationId: CORR }, mudo), 1);
+  assertEquals(props[ID].estado, "recusada");
+  const sim = await decidirPropostaVia(b, { propostaId: ID, decisao: "confirmar", userId: EU, correlationId: CORR, precoAtual: () => Promise.resolve(null) }, mudo);
+  assert(!sim.ok);
+  assertEquals(executadas, []);
+});
+
+Deno.test("voz: com proposta nova, o 'sim' confirma só a nova; a de outro usuário nunca é encerrada nem confirmada", async () => {
+  const props = {
+    [ID]: { user_id: EU, estado: "aguardando" },
+    [OUTRO]: { user_id: OUTRO, estado: "aguardando" },
+    [NOVA]: { user_id: EU, estado: "aguardando" },
+  };
+  const { b, executadas } = bancoComEstado(props);
+  // a sessão tinha uma proposta minha e (por defeito) uma de outro usuário
+  assertEquals(await encerrarPendentesDaCorrecao(b, { ids: [ID, OUTRO], userId: EU, correlationId: CORR }, mudo), 1);
+  assertEquals(props[OUTRO].estado, "aguardando");
+  for (const id of [ID, NOVA, OUTRO]) await decidirPropostaVia(b, { propostaId: id, decisao: "confirmar", userId: EU, correlationId: CORR, precoAtual: () => Promise.resolve(null) }, mudo);
+  assertEquals(executadas, [NOVA]);
 });
