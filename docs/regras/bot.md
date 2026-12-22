@@ -619,3 +619,9 @@ Limites ditos na tela: `whatsapp_messages` não diz se a saída é do bot ou da 
   (código 1, não publica); senão é variação. A nota é sempre do código. Mudança só de código (mesmo texto) reaproveita as
   respostas guardadas: grátis e sem variação. O `avaliar-bot` (função) e o CI não gastam API.
 
+## Autoaperfeiçoamento do Arion (P3, #833)
+Rotina diária `arion-autoaperfeicoamento` (04:50, chama `sentinela-pedidos` com `{"autoaperfeicoar":1}`; sem IA paga).
+`autoaperfeicoamentoPura`: correção recorrente da equipe (`bot_correcoes`, 2+ iguais, sem dado pessoal nem preço) vira lição
+`proposta` (origem `arion`), testada pela regressão offline (`regressaoDaLicaoPura`). Reprovada nasce `recusada`; aprovada
+espera o dono. Nunca ativa sozinha: ativar é do dono no painel (`bot_licoes_trava`). `decidirDaProposta` aceita um replay
+(erros antes/depois) para os agentes Claude do plano; sem replay não há como ser `ativar`. Log: `bot_autoaperfeicoamento`.
