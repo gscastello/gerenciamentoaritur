@@ -70,7 +70,6 @@ export function cartaoDaDecisao({ ok, estado, replay, mensagem }) {
  * Cartão da tela com o que o banco diz (linha de assistente_propostas: { estado, expira_em, motivo }).
  * Estado final do servidor vence o da tela; "aguardando" vencida vira "expirada"; um cartão que já terminou
  * nunca volta a "aguardando"; sem linha, nada muda. Devolve o mesmo objeto quando nada muda.
- * @public (a tela ARION, passo 2.1, passa a usar; até lá o knip não vê consumidor)
  */
 export function cartaoComEstadoDoServidor(acao, linha, agora = Date.now()) {
   if (!linha) return acao;

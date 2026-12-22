@@ -6,7 +6,13 @@
 // aguardando → executando → concluida | falhou | expirada | recusada | substituida.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { cartaoDaDecisao, cartaoRestaurado, marcarSubstituidas } from "../domain/assistente";
+import {
+  cartaoComEstadoDoServidor,
+  cartaoDaDecisao,
+  cartaoRestaurado,
+  marcarSubstituidas,
+} from "../domain/assistente";
+import { EVENTS, emit } from "../observability/events";
 import { assistenteService } from "../services/assistenteService";
 import { useAsyncAction } from "./useAsyncAction";
 
@@ -79,6 +85,9 @@ export function useAssistente() {
                 id: novoId(),
                 papel: "assistente",
                 texto: r.texto,
+                em: Date.now(),
+                correlationId: r.correlationId ?? null,
+                rotas: r.rotas ?? [],
                 acoes: (r.acoes ?? []).map((a) => ({
                   ...a,
                   id: a.proposta_id,
@@ -114,10 +123,21 @@ export function useAssistente() {
       mudarAcao(acao.id, { estado: "executando", decisao, resultado: null, erro: null });
       try {
         const r = await assistenteService.decidir(acao.proposta_id, decisao);
-        mudarAcao(acao.id, { ...cartaoDaDecisao(r), decisao: null });
+        const novo = cartaoDaDecisao(r);
+        emit(EVENTS.ASSISTENTE_DECISAO, {
+          codigo: r.codigo,
+          replay: r.replay,
+          estado: novo.estado,
+        });
+        mudarAcao(acao.id, {
+          ...novo,
+          decisao: null,
+          ...(novo.estado === "concluida" ? { concluidaEm: Date.now() } : {}),
+        });
       } catch (err) {
         // sem resposta do servidor não se sabe se gravou: o cartão volta a aguardar e repetir é seguro (replay)
         const msg = err?.message ?? "Não consegui falar com o servidor.";
+        emit(EVENTS.ASSISTENTE_DECISAO, { codigo: null, replay: false, estado: "aguardando" });
         mudarAcao(acao.id, {
           estado: "aguardando",
           decisao: null,
@@ -132,6 +152,45 @@ export function useAssistente() {
 
   const confirmar = useCallback((acao) => decidir(acao, "confirmar"), [decidir]);
   const descartar = useCallback((acao) => decidir(acao, "recusar"), [decidir]);
+
+  /** Relê no banco o estado dos cartões abertos. Falha de leitura não muda nada. */
+  const sincronizarEstados = useCallback(async () => {
+    const abertos = ref.current
+      .flatMap((m) => m.acoes ?? [])
+      .filter((a) => a.estado === "aguardando" || a.estado === "executando")
+      .map((a) => a.proposta_id)
+      .filter(Boolean);
+    if (!abertos.length) return;
+    let linhas;
+    try {
+      linhas = await assistenteService.estadosDasPropostas(abertos);
+    } catch {
+      return;
+    }
+    const porId = new Map(linhas.map((l) => [l.id, l]));
+    const agora = Date.now();
+    setMensagens((prev) =>
+      prev.map((m) =>
+        m.acoes?.length
+          ? {
+              ...m,
+              acoes: m.acoes.map((a) => {
+                const novo = cartaoComEstadoDoServidor(a, porId.get(a.proposta_id), agora);
+                return novo !== a && novo.estado === "concluida"
+                  ? { ...novo, concluidaEm: agora }
+                  : novo;
+              }),
+            }
+          : m,
+      ),
+    );
+  }, []);
+
+  useEffect(() => {
+    const aoVoltar = () => document.visibilityState === "visible" && sincronizarEstados();
+    document.addEventListener("visibilitychange", aoVoltar);
+    return () => document.removeEventListener("visibilitychange", aoVoltar);
+  }, [sincronizarEstados]);
 
   const limpar = useCallback(() => setMensagens([]), []);
 
@@ -154,6 +213,7 @@ export function useAssistente() {
     confirmar,
     descartar,
     limpar,
+    sincronizarEstados,
     pensando: conversa.loading,
     erro: conversa.error,
   };

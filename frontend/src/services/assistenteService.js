@@ -39,7 +39,30 @@ export const assistenteService = {
       acoes: data.acoes ?? [],
       substituidas: data.substituidas ?? [],
       correcoes: data.correcoes ?? [],
+      correlationId: data.correlation_id ?? null,
+      rotas: data.rotas ?? [],
     };
+  },
+
+  /** Grupos por correlation_id das propostas da própria pessoa (modo `historico`, sem IA). */
+  async historico(limite = 30) {
+    const data = await chamar({ modo: "historico", limite });
+    return data.grupos ?? [];
+  },
+
+  /** Estado real (no banco) dos cartões abertos; só os ids pedidos, só da própria pessoa. */
+  async estadosDasPropostas(ids) {
+    if (!ids?.length) return [];
+    const uid = await getCurrentUserId();
+    const { data, error } = await supabase
+      .from("assistente_propostas")
+      .select("id, estado, expira_em, motivo")
+      .eq("user_id", uid)
+      .in("id", ids)
+      .limit(ids.length);
+    if (error)
+      throw new ServiceError(`assistente.estadosDasPropostas: ${error.message}`, { cause: error });
+    return data ?? [];
   },
 
   /** Fala gravada no aparelho → texto (issue #516). */
