@@ -22,6 +22,7 @@ import {
   cidadePelaBase,
   agendadoPrecisaReler,
   cidadeEscritaPeloCliente,
+  cidadeDeducaoContraCostume,
   lugarDeOutraCidade,
   viagemDeHojeJaSaiu,
   viagemDeHojePeloAgendado,
@@ -1269,4 +1270,15 @@ Deno.test("#488: a parte fixa da leitura não muda com o dia nem com o passageir
   assertEquals(blocos[0].cache_control, { type: "ephemeral", ttl: "1h" });
   assertEquals(blocos.length, 2);
   assertEquals(sistemaComCache(a.fixa, "").length, 1);
+});
+
+Deno.test("cidade lida sem o cliente escrever, contra o costume: vale o costume (Rua do Sol / Campo do Melado)", () => {
+  const textos = ["daqui da Rua do Sol da Casa da Paixão, depois no campo do Melado"];
+  const base = { cidadeLida: "cantanhede", trechoDoCliente: textos[0], textosDoCliente: textos, costume: "pirapemas" };
+  assertEquals(cidadeDeducaoContraCostume(base), "pirapemas");
+  // o cliente escreveu a cidade: ela vence o costume
+  assertEquals(cidadeDeducaoContraCostume({ ...base, textosDoCliente: [...textos, "saio de Cantanhede"] }), null);
+  // concorda com o costume ou sem costume: nada muda
+  assertEquals(cidadeDeducaoContraCostume({ ...base, cidadeLida: "pirapemas" }), null);
+  assertEquals(cidadeDeducaoContraCostume({ ...base, costume: null }), null);
 });
