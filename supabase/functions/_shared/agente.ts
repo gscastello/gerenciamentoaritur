@@ -38,7 +38,7 @@ import {
 } from "./agentePuro.ts";
 import { confereComResultado } from "./comunicacaoPura.ts";
 import { clienteAntesDe, type ContextoDoAgente, executarFerramenta, FERRAMENTAS } from "./agenteFerramentas.ts";
-import { custoUsd } from "./assistentePuro.ts";
+import { custoUsd } from "./custoPuro.ts";
 import { categoriaDaFerramenta, conferirSaida, type FonteComCategoria } from "./provaPorCampoPura.ts";
 import { nomeParaChamar } from "./nomeParaChamar.ts";
 import { montarFatos } from "./botAnswer.ts";

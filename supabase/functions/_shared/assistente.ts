@@ -9,7 +9,7 @@
 // o que o navegador mandou. Regras puras em assistentePuro.ts / propostaPura.ts.
 
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-import { acharPonto, lugaresNasCidades, valorDoPedido } from "./agenteFerramentas.ts";
+import { acharPonto, lugaresNasCidades, valorDoPedido } from "./precoDoPedido.ts";
 import {
   areaDoDesembarque,
   calendarioParaOPrompt,

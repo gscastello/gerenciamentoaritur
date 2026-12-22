@@ -16,13 +16,8 @@ const doArion = (n: string) => /^agente[A-Z.]/.test(n) && n !== "agente.test.ts"
 // o que é do atendente do WhatsApp: motor, ferramentas, conversa, pedido do cliente e prompts (leitor do Agendado, revisor, comprovante…)
 const DO_ATENDENTE = /^(agente\.ts|agenteFerramentas\.ts|conversationEngine.*|pedidoDoCliente.*|rascunhoPuro\.ts|revisaoPura\.ts|revisor\.ts|outraReservaPura\.ts|documentoPuro\.ts|comprovantePuro\.ts)$/;
 
-// Exceções que JÁ existiam quando o teste nasceu, cada uma com o motivo. Nova exceção = decisão explícita do dono, nunca "para passar".
-const EXCECOES = new Set([
-  // preço único: o Assistente deriva o valor com a MESMA função do atendente (valorDoPedido), nunca uma cópia. Mover para módulo neutro exige mexer em agente*.ts.
-  "assistente.ts -> agenteFerramentas.ts",
-  // custoUsd mora em assistentePuro.ts e o atendente a usa para o teto de gasto. Mover exige mexer em agente.ts.
-  "agente.ts -> assistentePuro.ts",
-]);
+// Sem exceções (issue #841): preço e custo moram em módulos neutros (precoDoPedido.ts, custoPuro.ts).
+const EXCECOES = new Set<string>();
 
 Deno.test("assistente*.ts, roteador, autorizacaoPura e contratoArion não importam o motor do atendente", async () => {
   const violacoes: string[] = [];
