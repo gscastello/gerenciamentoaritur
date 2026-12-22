@@ -24,6 +24,10 @@
 --                             alvo_id = cliente.            instruir_cliente: p_texto, p_substituir; alvo_id = cliente.
 --   ensinar                 : p_tipo, p_titulo, p_conteudo.      ensinar_lugar: p_cidade, p_nome, p_bairro.
 --
+-- Preço: a Edge Function sempre deriva preco_oficial da tabela e manda p_preco_conferido na confirmação; proposta com preço
+-- (fn_proposta_preco) sem a conferência não executa (PRECO_NAO_CONFERIDO). Só quando a tabela não tem preço (preco_oficial nulo)
+-- a conferência é nula: o valor da proposta então só passa com exceção aprovada. mudar nunca apaga preço (unit_price nulo recusado).
+--
 -- Limite conhecido: a versão da reserva é reservations.updated_at; mudar só pagamento (payments) ou passageiros não a move.
 -- A conferência de preço usa o preço oficial gravado na proposta (calcular_valor é TypeScript; o banco não recalcula).
 
@@ -107,6 +111,10 @@ begin
   if p_tipo = 'mudar' and jsonb_typeof(p_args -> 'move') is distinct from 'object' and jsonb_typeof(p_args -> 'edit') is distinct from 'object' then
     return jsonb_build_object('success', false, 'codigo', 'DADOS_INVALIDOS', 'mensagem', 'Não há nada a mudar.');
   end if;
+  -- mudar não apaga preço: unit_price presente em p_details e nulo é recusado
+  if p_tipo = 'mudar' and (p_args #> '{edit,p_details}') ? 'unit_price' and nullif(p_args #>> '{edit,p_details,unit_price}', '') is null then
+    return jsonb_build_object('success', false, 'codigo', 'DADOS_INVALIDOS', 'mensagem', 'Mudar a reserva não apaga o valor.');
+  end if;
 
   if p_reserva_id is not null then
     select * into v_res from reservations where id = p_reserva_id and deleted_at is null;
@@ -122,7 +130,7 @@ begin
 
   if p_substituir then
     update assistente_propostas
-       set estado = 'substituida', motivo = 'SUBSTITUIDA', decidida_em = now()
+       set estado = 'substituida', motivo = 'SUBSTITUIDA', decidida_por = v_ator, decidida_em = now()
      where user_id = v_ator and origem = p_origem and estado = 'aguardando';
   end if;
 
@@ -167,6 +175,7 @@ declare
   v_msg    text;
   v_texto  text;
   v_ok     boolean := true;
+  v_state  text;
 begin
   if p_decisao is null or p_decisao not in ('confirmar', 'recusar') then
     return jsonb_build_object('success', false, 'codigo', 'DECISAO_INVALIDA', 'mensagem', 'Decisão inválida.');
@@ -199,7 +208,7 @@ begin
     return jsonb_build_object('success', false, 'codigo', upper(p.estado), 'mensagem', 'A proposta não está mais valendo.');
   end if;
   if now() > p.expira_em then
-    update assistente_propostas set estado = 'expirada', motivo = 'EXPIRADA', decidida_em = now() where id = p.id;
+    update assistente_propostas set estado = 'expirada', motivo = 'EXPIRADA', decidida_por = v_ator, decidida_em = now() where id = p.id;
     return jsonb_build_object('success', false, 'codigo', 'EXPIRADA', 'mensagem', 'A proposta expirou.');
   end if;
 
@@ -218,23 +227,27 @@ begin
     select * into v_res from reservations where id = p.reserva_id and deleted_at is null for update;
     if not found or v_res.updated_at is distinct from p.reserva_versao
        or (p.tipo in ('mudar', 'cancelar') and v_res.status = 'cancelada') then
-      update assistente_propostas set estado = 'expirada', motivo = 'RESERVA_MUDOU', decidida_em = now() where id = p.id;
+      update assistente_propostas set estado = 'expirada', motivo = 'RESERVA_MUDOU', decidida_por = v_ator, decidida_em = now() where id = p.id;
       return jsonb_build_object('success', false, 'codigo', 'RESERVA_MUDOU', 'mensagem', 'A reserva mudou depois da proposta.');
     end if;
   end if;
 
   -- 6) preço: só o oficial, ou um valor diferente com exceção APROVADA para esta proposta com os mesmos valores
   v_preco := public.fn_proposta_preco(p.tipo, p.args);
+  -- proposta com preço só executa conferida contra a tabela (a Edge Function sempre manda o oficial; nulo = sem preço na tabela)
+  if v_preco is not null and p.preco_oficial is not null and p_preco_conferido is null then
+    return jsonb_build_object('success', false, 'codigo', 'PRECO_NAO_CONFERIDO', 'mensagem', 'O preço da tabela não foi conferido.');
+  end if;
   if v_preco is not null and v_preco is distinct from p.preco_oficial then
     select * into v_exc from excecoes_de_preco where id = p.excecao_preco_id;
-    if not found or v_exc.estado <> 'aprovada' or v_exc.valor_solicitado <> v_preco
+    if not found or v_exc.proposta_id is distinct from p.id or v_exc.estado <> 'aprovada' or v_exc.valor_solicitado <> v_preco
        or v_exc.valor_oficial is distinct from p.preco_oficial then
       return jsonb_build_object('success', false, 'codigo', 'PRECO_SEM_AUTORIZACAO',
                                 'mensagem', 'O valor é diferente da tabela e não tem exceção aprovada.');
     end if;
   end if;
   if p_preco_conferido is not null and p_preco_conferido is distinct from p.preco_oficial then
-    update assistente_propostas set estado = 'expirada', motivo = 'PRECO_MUDOU', decidida_em = now() where id = p.id;
+    update assistente_propostas set estado = 'expirada', motivo = 'PRECO_MUDOU', decidida_por = v_ator, decidida_em = now() where id = p.id;
     return jsonb_build_object('success', false, 'codigo', 'PRECO_MUDOU', 'mensagem', 'O preço da tabela mudou.');
   end if;
 
@@ -255,6 +268,13 @@ begin
           select * into v_draft from reservation_drafts where id = p.alvo_id for update;
           if not found or v_draft.status <> 'pronta' then
             raise exception 'Essa reserva pronta já foi lançada ou descartada.' using errcode = 'P0001';
+          end if;
+          -- os args têm de ser os do rascunho (mesma data, sentido e telefone, quando o rascunho tem telefone)
+          if v_draft.trip_date is distinct from (v_a ->> 'p_trip_date')::date
+             or v_draft.direction is distinct from (v_a ->> 'p_direction')::trip_direction
+             or (v_draft.phone is not null
+                 and v_draft.phone <> all (public.fn_variantes_telefone(public.fn_normalizar_telefone(v_a ->> 'p_customer_phone')))) then
+            raise exception 'Os dados da proposta não são os do rascunho.' using errcode = 'P0001';
           end if;
         end if;
         v_extra := coalesce(v_a -> 'p_extra_data', '{}'::jsonb) || jsonb_build_object('origem', 'assistente');
@@ -291,6 +311,11 @@ begin
           p_customer_phone_secondary => v_a ->> 'p_customer_phone_secondary');
         perform public.fn_assistente_exige_sucesso(v_r);
         v_res_id := (v_r ->> 'reservation_id')::uuid;
+        if p.tipo = 'lancar_rascunho' then
+          -- o gatilho da 122 só fecha o rascunho quando telefone/cliente batem; aqui fecha sempre (repetir não cria 2ª reserva)
+          update reservation_drafts set status = 'lancada', reservation_id = v_res_id, resolved_by = p.user_id, resolved_at = now()
+           where id = p.alvo_id and status = 'pronta';
+        end if;
         v_texto := 'Reserva lançada na Agenda.';
 
       when 'mudar' then
@@ -314,6 +339,9 @@ begin
           perform public.fn_assistente_exige_sucesso(v_r);
         end if;
         if v_ed is not null then
+          if (v_ed -> 'p_details') ? 'unit_price' and nullif(v_ed #>> '{p_details,unit_price}', '') is null then
+            raise exception 'Mudar a reserva não apaga o valor.' using errcode = 'P0001';
+          end if;
           -- a versão de 10 parâmetros, com casts explícitos (há duas versões de rpc_edit_reservation, como na 154)
           v_r := rpc_edit_reservation(
             p.reserva_id, nullif(v_ed -> 'p_details', 'null'::jsonb), (v_ed ->> 'p_quantity')::int,
@@ -381,7 +409,11 @@ begin
         raise exception 'Tipo de proposta desconhecido.' using errcode = 'P0001';
     end case;
   exception when others then
-    get stacked diagnostics v_msg = message_text;
+    get stacked diagnostics v_msg = message_text, v_state = returned_sqlstate;
+    -- deadlock e falha de serialização não são falha da proposta: sobem, a transação inteira desfaz e a chamada pode repetir
+    if v_state in ('40P01', '40001') then
+      raise;
+    end if;
     v_ok := false;
     v_res_id := null;
   end;

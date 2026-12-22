@@ -113,7 +113,8 @@ create trigger trg_somente_leitura before insert or update or delete on public.a
   for each statement execute function public.fn_trava_somente_leitura();
 
 -- Só 'aguardando' sai do lugar (para qualquer outro estado, uma vez). O conteúdo da proposta nunca muda depois de criado;
--- única exceção: excecao_preco_id, enquanto aguarda (a 194 liga a exceção de preço à proposta).
+-- única exceção: excecao_preco_id, que só vai de nulo para um valor, enquanto aguarda (a 194 liga a exceção de preço à proposta).
+-- 'concluida' e 'falhou' só existem com operação (operacao_id), que é a prova de que o executor rodou.
 create or replace function public.fn_proposta_confere_transicao()
 returns trigger language plpgsql set search_path to 'public', 'pg_temp' as $$
 begin
@@ -125,8 +126,13 @@ begin
      or new.alvo_id is distinct from old.alvo_id or new.reserva_versao is distinct from old.reserva_versao
      or new.preco_oficial is distinct from old.preco_oficial or new.valor_solicitado is distinct from old.valor_solicitado
      or new.correlation_id is distinct from old.correlation_id or new.expira_em is distinct from old.expira_em
-     or new.origem is distinct from old.origem or new.motor is distinct from old.motor then
+     or new.origem is distinct from old.origem or new.motor is distinct from old.motor
+     or new.estado_original is distinct from old.estado_original or new.sessao is distinct from old.sessao
+     or (old.excecao_preco_id is not null and new.excecao_preco_id is distinct from old.excecao_preco_id) then
     raise exception 'O conteúdo da proposta não muda depois de criado.' using errcode = '23514';
+  end if;
+  if new.estado in ('concluida', 'falhou') and new.operacao_id is null then
+    raise exception 'Proposta % só encerra com a operação que a executou.', new.estado using errcode = '23514';
   end if;
   return new;
 end;
@@ -158,9 +164,10 @@ begin
       values ('proposta', new.id, old.estado, new.estado, left(new.motivo, 400), new.decidida_por);
     end if;
   elsif tg_op = 'INSERT' then
-    insert into bot_transicoes (entidade, entidade_id, de, para) values ('operacao', new.id, null, new.estado);
+    insert into bot_transicoes (entidade, entidade_id, de, para, por) values ('operacao', new.id, null, new.estado, new.confirmado_por);
   else
-    insert into bot_transicoes (entidade, entidade_id, de, para, motivo) values ('operacao', new.id, old.estado, new.estado, left(new.erro, 400));
+    insert into bot_transicoes (entidade, entidade_id, de, para, motivo, por)
+    values ('operacao', new.id, old.estado, new.estado, left(new.erro, 400), new.confirmado_por);
   end if;
   return null;
 end;
