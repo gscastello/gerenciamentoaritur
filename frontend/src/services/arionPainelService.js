@@ -38,6 +38,7 @@ async function operacoesComProblema() {
   const { data, error } = await supabase
     .from("bot_operacoes")
     .select("id, acao, estado, erro, criado_em")
+    .eq("motor", "arion") // coluna da migração 193: falhas do Assistente não entram no painel do Arion
     .in("estado", ESTADOS_COM_PROBLEMA)
     .order("criado_em", { ascending: false })
     .order("id", { ascending: false })
