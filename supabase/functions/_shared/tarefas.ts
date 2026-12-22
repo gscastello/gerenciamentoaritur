@@ -1,7 +1,7 @@
 // Livro-razão das rodadas agendadas (database/162) — I/O, MELHOR ESFORÇO: NUNCA lança.
 // Só registra rodada que FALHOU (exceção) ou terminou com falhas; rodada normal não grava nada.
 // O erro original é sempre relançado: o chamador se comporta exatamente como antes.
-import { chaveDaRodada, classificar, erroCurto, type TipoDeTarefa } from "./tarefaPura.ts";
+import { chaveDaComunicacao, chaveDaRodada, classificar, erroCurto, type TipoDeTarefa } from "./tarefaPura.ts";
 
 export type Contagens = Record<string, number>;
 export type DepsTarefa = {
@@ -30,10 +30,12 @@ const padrao: DepsTarefa = {
   },
 };
 
-async function registrarFalha(tipo: TipoDeTarefa, contagens: Contagens, erro: unknown, deps: DepsTarefa): Promise<void> {
+async function registrarFalha(
+  tipo: TipoDeTarefa, contagens: Contagens, erro: unknown, deps: DepsTarefa, chave = chaveDaRodada(tipo, deps.agora()), gravidade = classificar(erro).gravidade,
+): Promise<void> {
   try {
-    const id = await deps.iniciar(tipo, chaveDaRodada(tipo, deps.agora()), contagens);
-    if (id) await deps.terminar(id, contagens, erroCurto(erro), classificar(erro).gravidade);
+    const id = await deps.iniciar(tipo, chave, contagens);
+    if (id) await deps.terminar(id, contagens, erroCurto(erro), gravidade);
   } catch (err) {
     logErro("registrar", err);
   }
@@ -58,3 +60,7 @@ export async function comTarefa<T>(
   if ((contagens.falhas ?? 0) > 0) await registrarFalha(tipo, contagens, `${contagens.falhas} falha(s) na rodada`, deps);
   return resultado;
 }
+
+/** Operação gravada mas o envio ao passageiro falhou (D1): pendência da equipe na hora (gravidade alta), sem nova mensagem. */
+export const registrarFalhaDeComunicacao = (conversationId: string, mensagemId: string, feitos: number, erro: unknown, deps: DepsTarefa = padrao) =>
+  registrarFalha("comunicacao", { feitos }, erro, deps, chaveDaComunicacao(conversationId, mensagemId), "alta");

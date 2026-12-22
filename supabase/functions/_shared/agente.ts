@@ -46,6 +46,7 @@ import { getBotContext } from "./botContext.ts";
 import { blocoDasLicoes, blocoDoClienteAtual } from "./botLicoes.ts";
 import { chatwootClient } from "./chatwootClient.ts";
 import { mensagensComTranscricoesDoBot } from "./transcricao.ts";
+import { registrarFalhaDeComunicacao } from "./tarefas.ts";
 import { registrarTurno } from "./piloto.ts";
 import { carregarPedido, salvarFimDoTurno } from "./pedidoDoAtendente.ts";
 import { resumoParaOCliente } from "./pedidoPuro.ts";
@@ -546,11 +547,18 @@ export async function responderComAgente(
     conversa: historico,
   };
 
-  const enviar = (texto: string, comBotoes = false) =>
-    whatsappService.reply(entrada.conversationId, entrada.telefone, () => whatsappClient.sendText(entrada.telefone, texto, comBotoes), {
-      type: "text",
-      content: { text: texto, agente: true },
-    });
+  const enviar = async (texto: string, comBotoes = false) => {
+    try {
+      return await whatsappService.reply(entrada.conversationId, entrada.telefone, () => whatsappClient.sendText(entrada.telefone, texto, comBotoes), {
+        type: "text",
+        content: { text: texto, agente: true },
+      });
+    } catch (err) {
+      // já gravou e o cliente não soube: pendência recuperável da equipe (nunca lança, não manda mensagem nova)
+      if (grava && ctx.feitos?.length) await registrarFalhaDeComunicacao(entrada.conversationId, String(mensagemId), ctx.feitos.length, err);
+      throw err;
+    }
+  };
 
   const doPedido = () => ({ itens: ctx.anotado?.itens, desistiu: ctx.anotado?.desistiu, feitos: ctx.feitos, codigos: ctx.perguntasDoCodigo });
 
