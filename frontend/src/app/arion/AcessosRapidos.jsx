@@ -20,12 +20,15 @@ const ITENS = [
   { chave: "historico", rotulo: "Histórico de operações", icone: History, historico: true },
 ];
 
-export default function AcessosRapidos({ telas = [], onIr, onPreencher, onHistorico }) {
+export default function AcessosRapidos({ telas = [], papel, onIr, onPreencher, onHistorico }) {
   const ids = new Set(telas.map((t) => t?.id ?? t));
   const visiveis = ITENS.map((item) => ({
     ...item,
     destino: item.ir?.find((id) => ids.has(id)),
-  })).filter((item) => !item.ir || item.destino);
+  }))
+    .filter((item) => !item.ir || item.destino)
+    // ensinar grava: o financeiro só consulta (mesma regra das sugestões de boas-vindas)
+    .filter((item) => !(item.chave === "ensinar" && papel === "financeiro"));
 
   return (
     <nav className="ar-acessos" aria-label="Acessos rápidos">

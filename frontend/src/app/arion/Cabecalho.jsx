@@ -35,6 +35,7 @@ export default function Cabecalho({
           {TEXTO_DO_ESTADO[chave]}
         </output>
       </div>
+      <span aria-hidden="true" className="ar-quebra" />
       {autonomia?.texto && (
         <span className="ar-chip-nivel" data-nivel={autonomia.nivel} data-testid="arion-autonomia">
           <span aria-hidden="true" className="ar-chip-ponto" />

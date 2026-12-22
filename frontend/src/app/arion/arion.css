@@ -12,6 +12,9 @@
   /* cor da luz do estado (local; o âmbar vira laranja só em atenção) */
   --luz: var(--arion-ambar);
 }
+.arion-tela .arion-personagem[data-tamanho="compacto"] {
+  overflow: hidden;
+}
 .arion-tela .arion-personagem[data-estado="atencao"] {
   --luz: var(--arion-laranja);
 }
@@ -395,14 +398,28 @@
 .arion-tela .ar-chip-nivel[data-nivel="execucao"] .ar-chip-ponto {
   background: var(--arion-laranja);
 }
-@media (max-width: 400px) {
-  .arion-tela .ar-chip-nivel {
-    max-width: 30vw;
-    font-size: 11px;
-    padding: 4px 8px;
+.arion-tela .ar-quebra {
+  display: none;
+}
+@media (max-width: 480px) {
+  .arion-tela .ar-cabecalho {
+    flex-wrap: wrap;
+    row-gap: 2px;
   }
-  .arion-tela .ar-chip-ponto {
-    display: none;
+  .arion-tela .ar-estado {
+    white-space: normal;
+  }
+  .arion-tela .ar-quebra {
+    display: block;
+    order: 1;
+    flex: 0 0 100%;
+    height: 0;
+  }
+  .arion-tela .ar-chip-nivel {
+    order: 2;
+    max-width: calc(100% - 52px);
+    margin-left: 52px;
+    font-size: 12px;
   }
 }
 .arion-tela .ar-icone {
@@ -556,6 +573,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-areas: "cab" "acessos" "centro";
+  grid-template-rows: auto auto minmax(0, 1fr);
   min-height: calc(100dvh - var(--topo-h, 0px) - var(--barra) - env(safe-area-inset-bottom));
   margin: -1rem 0 -11rem;
 }
@@ -578,6 +596,9 @@
 .arion-tela .ar-conversa {
   flex: 1;
   padding: 16px 14px calc(var(--barra) + env(safe-area-inset-bottom) + 16px);
+}
+.arion-tela .ar-fim {
+  scroll-margin-bottom: calc(var(--ar-entrada-baixo) + 100px);
 }
 .arion-tela .ar-entrada {
   position: sticky;
@@ -607,12 +628,22 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+@media (max-height: 720px) {
+  .arion-tela .ar-boasvindas {
+    padding-top: 8px;
+  }
+  .arion-tela .ar-boasvindas .arion-personagem {
+    width: 96px;
+    height: auto;
+  }
+}
 @media (min-width: 768px) {
   .arion-tela.ar-tela {
     --barra: 0px;
     --ar-entrada-baixo: 16px !important;
     grid-template-columns: minmax(0, 760px) 220px;
     grid-template-areas: "cab cab" "centro acessos";
+    grid-template-rows: auto minmax(0, 1fr);
     justify-content: center;
     column-gap: 24px;
     min-height: calc(100dvh - 24px);

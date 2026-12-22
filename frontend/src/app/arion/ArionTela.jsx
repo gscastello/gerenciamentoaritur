@@ -157,6 +157,7 @@ export default function ArionTela({
       <div className="ar-area-acessos">
         <AcessosRapidos
           telas={telas}
+          papel={papel}
           onIr={onIr}
           onPreencher={preencher}
           onHistorico={() => setHistorico(true)}
@@ -182,7 +183,7 @@ export default function ArionTela({
               onCancelar={descartar}
             />
           )}
-          <div ref={fim} aria-hidden="true" />
+          <div ref={fim} className="ar-fim" aria-hidden="true" />
         </div>
         <div className="ar-entrada">
           <Presence when={Boolean(falha)} duration={180}>
