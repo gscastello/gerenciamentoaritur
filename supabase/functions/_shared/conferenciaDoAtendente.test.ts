@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { conferirOutroEmBairro, soFlagsPerguntadas, telefoneNaConversa, bairroRepetidoPeloCliente, cidadeDeCostumeDaVolta, conferirComProva, conferirUmaReservaPorEndereco, conferirPedidoDoAtendente, diasAindaSemReserva, trechoDoPedidoAtual } from "./conferenciaDoAtendente.ts";
+import { conferirOutroEmBairro, soFlagsPerguntadas, telefoneNaConversa, bairroRepetidoPeloCliente, cidadeDeCostumeDaVolta, conferirComProva, conferirUmaReservaPorEndereco, conferirPedidoDoAtendente, conferirMudancaDoAtendente, conferirReservaCitada, diasAindaSemReserva, trechoDoPedidoAtual } from "./conferenciaDoAtendente.ts";
 import { PERGUNTA_ILEGIVEL } from "./pedidoPuro.ts";
 
 // 10/12/2026 (quinta) às 10h de São Luís = 13h UTC; dados inventados
@@ -270,4 +270,34 @@ Deno.test("apelido confirmado vale como o bairro da tabela; não confirmado não
     ]);
   assertEquals(ver(true)?.erro.includes('o bairro "Vila Exemplo I"'), true);
   assertEquals(ver(false), null);
+});
+
+// alterar: dia e quantidade novos passam pela conferência (frente 6); a reserva citada confere com a escolhida (frente 4)
+const cod = (r: { ok: boolean; codigo?: string }) => (r.ok ? "ok" : r.codigo);
+Deno.test("alterar: quantidade nova sem número escrito pergunta; total ou acréscimo escrito vale", () => {
+  const q = { nova: 3, atual: 2 };
+  assertEquals(cod(conferirMudancaDoAtendente({ quantidade: q }, [cli("muda pra 3 passagens")], ctx)), "ok");
+  assertEquals(cod(conferirMudancaDoAtendente({ quantidade: q }, [cli("coloca mais 1 passagem")], ctx)), "ok");
+  assertEquals(cod(conferirMudancaDoAtendente({ quantidade: q }, [cli("coloca mais gente")], ctx)), "QUANTIDADE_SEM_PROVA");
+  assertEquals(cod(conferirMudancaDoAtendente({ quantidade: q }, [cli("agora são 5 passagens")], ctx)), "QUANTIDADE_SEM_PROVA");
+  assertEquals(cod(conferirMudancaDoAtendente({ quantidade: q }, [cli("agora são 5 passagens")], { ...ctx, conferido: true })), "ok");
+});
+
+Deno.test("alterar: dia novo precisa estar escrito e bater", () => {
+  assertEquals(cod(conferirMudancaDoAtendente({ data: "2026-12-12" }, [cli("passa pra sábado")], ctx)), "ok");
+  assertEquals(cod(conferirMudancaDoAtendente({ data: "2026-12-12" }, [cli("passa pra segunda")], ctx)), "NAO_BATE_COM_O_CLIENTE");
+  assertEquals(cod(conferirMudancaDoAtendente({ data: "2026-12-12" }, [cli("quero mudar")], ctx)), "DIA_SEM_PROVA");
+});
+
+Deno.test("cancelar/alterar: reserva escolhida tem de ser a que o cliente citou", () => {
+  const reservas = [
+    { id: "a", data: "2026-12-11", direcao: "ida" as const }, // sexta
+    { id: "b", data: "2026-12-14", direcao: "volta" as const }, // segunda
+  ];
+  assertEquals(cod(conferirReservaCitada("a", reservas, [cli("cancela a de sexta")])), "ok");
+  assertEquals(cod(conferirReservaCitada("b", reservas, [cli("cancela a de sexta")])), "RESERVA_NAO_BATE");
+  assertEquals(cod(conferirReservaCitada("b", reservas, [cli("cancela a volta")])), "ok");
+  assertEquals(cod(conferirReservaCitada("a", reservas, [cli("cancela a volta")])), "RESERVA_NAO_BATE");
+  assertEquals(cod(conferirReservaCitada("b", reservas, [cli("quero cancelar")])), "ok"); // sem citação: quem confirma é o sim ao resumo
+  assertEquals(cod(conferirReservaCitada("b", reservas, [cli("cancela a de sexta"), cli("e a de segunda também")])), "ok");
 });
