@@ -36,6 +36,7 @@ import {
   ultimaPerguntaDaEmpresa,
   USO_ZERADO,
 } from "./agentePuro.ts";
+import { confereComResultado } from "./comunicacaoPura.ts";
 import { clienteAntesDe, type ContextoDoAgente, executarFerramenta, FERRAMENTAS } from "./agenteFerramentas.ts";
 import { custoUsd } from "./assistentePuro.ts";
 import { categoriaDaFerramenta, conferirSaida, type FonteComCategoria } from "./provaPorCampoPura.ts";
@@ -595,6 +596,9 @@ export async function responderComAgente(
     if (ctx.silencio) {
       evento("bot_agente_silencio", { conversa: bot.chatwootConversationId, motivo: "nao_responder" });
     } else if (resposta) {
+      // só observação (#841): confere o texto contra o gravado; só códigos e contagem no log
+      const conf = confereComResultado(resposta, ctx.feitos ?? []);
+      if (!conf.ok) evento("bot_confirmacao_divergente", { conversa: bot.chatwootConversationId, divergencias: conf.divergencias, gravados: (ctx.feitos ?? []).length });
       // resumo que espera o "sim": botões Confirmar/Corrigir só se a flag estiver ligada e o número for da lista de teste (#823)
       await enviar(resposta, !!ctx.aResumir?.length && (await botoesLigados(entrada.telefone)));
     } else if (ctx.transferiu) {
