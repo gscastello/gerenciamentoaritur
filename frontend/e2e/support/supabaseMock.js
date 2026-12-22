@@ -962,7 +962,7 @@ export async function mockSupabase(page, opts = {}) {
         },
       ];
     else if (table === "route_points") rows = ROUTE_POINTS;
-    else if (table === "settings") rows = SETTINGS;
+    else if (table === "settings") rows = [...SETTINGS, ...(opts.settings ?? [])];
     else if (table === "v_reservations_flat" && url.searchParams.get("customer_id"))
       // histórico do passageiro no CRM (issue #436)
       rows = reservations.filter(

@@ -83,7 +83,8 @@ async function abrir(page, opts = {}) {
     await page.getByRole("button", { name: "Mais" }).click();
   }
   await page.getByRole("button", { name: /^Sistema$/ }).click();
-  await page.getByRole("button", { name: "Arion", exact: true }).click();
+  // o menu também tem "Arion" (tela ARION): a sub-aba é a que tem aria-pressed
+  await page.locator("button[aria-pressed]", { hasText: /^Arion$/ }).click();
   return mock;
 }
 
