@@ -514,6 +514,8 @@ export function sentidoEscrito(textos: string[]): "ida" | "volta" | null {
       achados.push("ida");
       continue;
     }
+    // "Sou aqui de Pirapemas… tem vaga pra Pirapemas?": quem está na cidade não vai pra ela; mensagem sem sentido
+    if (/ (sou|to|tou|estou) aqui (de|em) (pirapemas|cantanhede) /.test(n)) continue;
     // o DESTINO vence a palavra ida/volta (issue #476): quem mora no interior chama de "ida" a viagem
     // para São Luís ("Ida pra São Luís" saindo de Pirapemas = Volta) e de "volta" a viagem para casa
     // ("volta pra Pirapemas" = Ida). Só um destino na mensagem; os dois = segue para o rótulo.

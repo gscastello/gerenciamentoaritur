@@ -70,6 +70,7 @@ import {
   localDeOutros,
   agendadoPrecisaReler,
   cidadeEscritaPeloCliente,
+  cidadeDeducaoContraCostume,
   perguntaAoCliente,
   proximaViagemPeloLugar,
   viagemDeHojeJaSaiu,
@@ -874,6 +875,21 @@ async function lerEGravar(
       if (escrita && ehVolta) {
         p.cidade_dita = escrita;
         p.direcao = "volta";
+      }
+    }
+    // a cidade lida sem o cliente escrever nenhuma, contra o costume dele ("Campo do Melado" virou Cantanhede), não vale
+    if (opcoes.confirmadoPelaEquipe && (p.tipo ?? "passagem") !== "encomenda" && p.direcao === "volta" && !dadosMarca.cidade && !cidadeDoEndereco) {
+      const doCostume = cidadeDeducaoContraCostume({
+        cidadeLida: p.cidade_dita,
+        trechoDoCliente: p.trecho_do_cliente,
+        textosDoCliente,
+        costume: costume?.volta?.route_point_code,
+      });
+      if (doCostume) {
+        evento("bot_cidade_deduzida_descartada", { conversa: entrada.chatwootConversationId, lida: p.cidade_dita ?? null, costume: doCostume });
+        const lida = p.cidade_dita;
+        p.cidade_dita = doCostume;
+        p.duvida = [p.duvida, `A cidade lida (${lida}) não foi escrita pelo cliente; vale a do costume (${doCostume}). Confira.`].filter(Boolean).join(" ");
       }
     }
     // Agendado ☑️ numa Volta sem cidade dita: a base de lugares decide se só uma cidade conhece o lugar (issue #286)

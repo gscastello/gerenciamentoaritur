@@ -1308,6 +1308,24 @@ export function cidadeEscritaPeloCliente(textos: (string | null | undefined)[]):
 }
 
 /**
+ * A cidade que o leitor pôs na Volta SEM o cliente ter escrito nenhuma (ela veio de "Campo do Melado",
+ * de rua ou de referência, que se repetem nas duas cidades) e que CONTRARIA o costume dele: vale o costume,
+ * nunca a dedução (regra do dono: a cidade só vale se dita ou de costume). Devolve a cidade do costume ou null.
+ */
+export function cidadeDeducaoContraCostume(a: {
+  cidadeLida: unknown;
+  trechoDoCliente: unknown;
+  textosDoCliente: (string | null | undefined)[];
+  costume: string | null | undefined;
+}): (typeof CIDADES_DA_VOLTA)[number] | null {
+  const lida = cidadeDaVolta(a.cidadeLida);
+  const costume = (CIDADES_DA_VOLTA as readonly string[]).includes(String(a.costume)) ? (a.costume as (typeof CIDADES_DA_VOLTA)[number]) : null;
+  if (!lida || !costume || lida === costume) return null;
+  if (cidadeDaVolta(a.trechoDoCliente) || cidadeEscritaPeloCliente(a.textosDoCliente)) return null;
+  return costume;
+}
+
+/**
  * O "Agendado ☑️" ia ficar pendente por falta de leitura (cidade, endereço, dia, sentido
  * ou nenhum pedido)? Então vale reler com o modelo mais capaz antes de desistir (issue #301).
  */
