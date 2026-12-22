@@ -2,14 +2,16 @@
 //
 // Assistente da equipe (issue #288) — aba "Assistente" do app. A pessoa logada
 // (admin, atendente ou financeiro) conversa; o assistente consulta o app com as
-// permissões DELA e propõe reservas, mudanças e cancelamentos. Gravar só com
-// { modo: "executar", acao } — o toque em "Confirmar" no cartão.
+// permissões DELA e propõe reservas, mudanças e cancelamentos (cada proposta fica
+// guardada no banco). Gravar só com { modo: "decidir", proposta_id, decisao } — o
+// toque em "Confirmar"/"Recusar" no cartão; o banco executa por id.
 //
 // Deploy: verify_jwt = true. Secrets: ANTHROPIC_API_KEY (+ os de sempre da Supabase).
 // Teto de gasto: settings.assistant_budget = { usd_mensal } (padrão US$ 20).
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-import { conversar, executarAcao, gastoDoMes, montarContexto, registrarUso } from "../_shared/assistente.ts";
+import { conversar, decidirProposta, gastoDoMes, montarContexto, registrarUso } from "../_shared/assistente.ts";
+import { lerPedidoDeDecisao } from "../_shared/assistenteDecidir.ts";
 import { historicoValido } from "../_shared/assistentePuro.ts";
 import { transcreverFala, transcricaoPropriaLigada } from "../_shared/transcricao.ts";
 
@@ -84,19 +86,25 @@ Deno.serve(async (req: Request) => {
     return json({ success: true, texto });
   }
 
-  try {
-    const ctx = await montarContexto(db, userId, papel);
+  // app antigo: ação vinda do navegador nunca executa
+  if (body?.modo === "executar") return json({ success: false, message: "Atualize o app para confirmar propostas.", codigo: "ATUALIZE_O_APP" }, 400);
 
-    if (body?.modo === "executar") {
-      const r = await executarAcao(body.acao ?? {}, ctx);
-      return json({ success: r.ok, message: r.mensagem });
+  const correlationId = crypto.randomUUID();
+  try {
+    const ctx = await montarContexto(db, userId, papel, { origem: "web", correlationId });
+
+    if (body?.modo === "decidir") {
+      const pedido = lerPedidoDeDecisao(body);
+      if (!pedido.ok) return json({ success: false, message: pedido.mensagem }, pedido.status);
+      const r = await decidirProposta(pedido.propostaId, pedido.decisao, ctx);
+      return json({ success: r.ok, message: r.mensagem, codigo: r.codigo, replay: r.replay });
     }
 
     const historico = historicoValido(body?.mensagens);
     if (!historico.length) return json({ success: false, message: "Escreva o pedido." }, 400);
     const { gasto, teto } = await gastoDoMes();
     if (gasto >= teto) {
-      evento("assistente_teto", { gasto, teto });
+      evento("assistente_teto", { correlation_id: correlationId, gasto, teto });
       return json({
         success: false,
         message: `O assistente atingiu o teto de gasto do mês (US$ ${teto}). Use a Agenda normalmente; o dono pode aumentar o teto na aba Sistema.`,
@@ -105,10 +113,10 @@ Deno.serve(async (req: Request) => {
     const inicio = Date.now();
     const r = await conversar(historico, ctx);
     await registrarUso(userId, r.modelo, r.uso, r.custo);
-    evento("assistente_pedido", { papel, modelo: r.modelo, acoes: r.acoes.length, custo: r.custo, ms: Date.now() - inicio });
+    evento("assistente_pedido", { correlation_id: correlationId, papel, modelo: r.modelo, acoes: r.acoes.length, custo: r.custo, ms: Date.now() - inicio });
     return json({ success: true, texto: r.texto, acoes: r.acoes, correcoes: r.correcoes, modelo: r.modelo });
   } catch (err) {
-    evento("bot_erro", { etapa: "assistente", erro: String(err).slice(0, 300) });
+    evento("bot_erro", { etapa: "assistente", correlation_id: correlationId, erro: String(err).slice(0, 300) });
     return json({ success: false, message: "O assistente não conseguiu responder agora. Tente de novo em instantes." }, 500);
   }
 });

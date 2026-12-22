@@ -816,22 +816,6 @@ export const FERRAMENTAS_DO_ASSISTENTE = [
 // Pela Siri (issue #290)
 // ---------------------------------------------------------------------------
 
-const semAcentos = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
-const limpa = (t: string) => semAcentos(t).replace(/[.!?,;]/g, " ").replace(/\s+/g, " ").trim();
-
-/** "Não", "cancela", "deixa", "esquece"… (resposta curta). */
-export function ehRecusa(texto: string): boolean {
-  const t = limpa(texto);
-  return t.split(" ").length <= 5 && /^(nao|n|negativo|cancela|cancelar|deixa|deixa pra la|esquece|para|pare|errado)(\s|$)/.test(t);
-}
-
-/** "Sim", "confirma", "pode gravar", "isso mesmo"… (resposta curta à pergunta "Confirma?"). */
-export function ehConfirmacao(texto: string): boolean {
-  const t = limpa(texto);
-  if (!t || t.split(" ").length > 5 || ehRecusa(texto)) return false;
-  return /^(sim|s|confirma|confirmo|confirmar|confirmado|pode|pode sim|pode gravar|pode confirmar|isso|isso mesmo|isso ai|ok|okay|beleza|certo|correto|manda|grava|fechado|positivo)(\s|$)/.test(t);
-}
-
 /** Texto bom para a Siri ler: sem markdown, listas, emojis nem quebras. */
 export function paraVoz(texto: string): string {
   return String(texto ?? "")
