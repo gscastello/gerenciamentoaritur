@@ -59,6 +59,7 @@ import {
 import { transcreverAudio, transcricaoPropriaLigada } from "../_shared/transcricao.ts";
 import { responderComAgente } from "../_shared/agente.ts";
 import { drenarFila, processarPelaFila } from "../_shared/filaDeMensagens.ts";
+import { executarReenvios } from "../_shared/reenvio.ts";
 import { assinaturaChatwootValida } from "../_shared/chatwootSignature.ts";
 import { handleIncomingMessage } from "../_shared/conversationEngine.ts";
 import { registrarObservacao } from "../_shared/observacoes.ts";
@@ -446,7 +447,7 @@ Deno.serve(async (req: Request) => {
   if (rotina) {
     const { data: ok } = await supabaseAdmin.rpc("fn_rotina_autorizada", { p_nome: "fila", p_token: rotina });
     if (ok !== true) return new Response("Unauthorized", { status: 401 });
-    const t = drenarFila(processar, evento).catch((err) => evento("bot_erro", { etapa: "fila", erro: String(err).slice(0, 300) }));
+    const t = Promise.all([drenarFila(processar, evento), executarReenvios()]).catch((err) => evento("bot_erro", { etapa: "fila", erro: String(err).slice(0, 300) }));
     // biome-ignore lint/suspicious/noExplicitAny: global do runtime de Edge Functions
     const rt = (globalThis as any).EdgeRuntime;
     if (rt?.waitUntil) rt.waitUntil(t);

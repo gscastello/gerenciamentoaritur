@@ -555,8 +555,10 @@ export async function responderComAgente(
         content: { text: texto, agente: true },
       });
     } catch (err) {
-      // já gravou e o cliente não soube: pendência recuperável da equipe (nunca lança, não manda mensagem nova)
-      if (grava && ctx.feitos?.length) await registrarFalhaDeComunicacao(entrada.conversationId, String(mensagemId), ctx.feitos.length, err);
+      // já gravou e o cliente não soube: o bot reenvia o MESMO texto (1/5/15 min); só esgotando vira pendência da equipe
+      if (grava && ctx.feitos?.length) {
+        await registrarFalhaDeComunicacao(entrada.conversationId, String(mensagemId), { chatwoot: bot.chatwootConversationId, texto, botoes: comBotoes, feitos: ctx.feitos.length }, err);
+      }
       throw err;
     }
   };

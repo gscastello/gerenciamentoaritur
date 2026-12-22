@@ -61,6 +61,26 @@ export async function comTarefa<T>(
   return resultado;
 }
 
-/** Operação gravada mas o envio ao passageiro falhou (D1): pendência da equipe na hora (gravidade alta), sem nova mensagem. */
-export const registrarFalhaDeComunicacao = (conversationId: string, mensagemId: string, feitos: number, erro: unknown, deps: DepsTarefa = padrao) =>
-  registrarFalha("comunicacao", { feitos }, erro, deps, chaveDaComunicacao(conversationId, mensagemId), "alta");
+export type DepsReenvioAgendado = { agendar: (chave: string, dados: Record<string, unknown>) => Promise<void> };
+const agendarPadrao: DepsReenvioAgendado = {
+  async agendar(chave, dados) {
+    const { supabaseAdmin } = await import("./supabaseAdmin.ts");
+    const { error } = await supabaseAdmin.rpc("rpc_comunicacao_agendar", { p_chave: chave, p_dados: dados });
+    if (error) throw error;
+  },
+};
+
+/**
+ * Operação gravada mas o envio ao passageiro falhou (D1): o BOT reenvia o mesmo texto (1, 5 e 15 min, database/199, executor em reenvio.ts);
+ * só esgotando as tentativas vira pendência da equipe. Guarda o texto aprovado na tarefa (admin lê; nunca vai a issue/log). Nunca lança.
+ */
+export async function registrarFalhaDeComunicacao(
+  conversationId: string, mensagemId: string, dados: { chatwoot: number; texto: string; botoes: boolean; feitos: number }, erro: unknown,
+  deps: DepsReenvioAgendado = agendarPadrao,
+): Promise<void> {
+  try {
+    await deps.agendar(chaveDaComunicacao(conversationId, mensagemId), { conversation_id: conversationId, ...dados, erro: erroCurto(erro) });
+  } catch (err) {
+    logErro("agendar_reenvio", err);
+  }
+}
