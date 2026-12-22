@@ -1,0 +1,217 @@
+/* Tela ARION (issue #841). Tudo escopado em .arion-tela; as variáveis --arion-* vêm de domain/arionPaleta.js.
+   Movimento só em transform/opacity; prefers-reduced-motion desliga tudo e cada estado continua legível parado. */
+
+.arion-tela {
+  background: var(--arion-fundo);
+  color: var(--arion-texto);
+}
+
+.arion-tela .arion-personagem {
+  display: block;
+  overflow: visible;
+  /* cor da luz do estado (local; o âmbar vira laranja só em atenção) */
+  --luz: var(--arion-ambar);
+}
+.arion-tela .arion-personagem[data-estado="atencao"] {
+  --luz: var(--arion-laranja);
+}
+
+.arion-tela .p-olho {
+  fill: var(--luz);
+}
+.arion-tela .p-halo-cor {
+  stop-color: var(--luz);
+}
+.arion-tela .p-aro {
+  stroke: var(--luz);
+  stroke-opacity: 0.35;
+}
+.arion-tela .p-barra {
+  fill: var(--luz);
+}
+.arion-tela .p-peito {
+  fill: var(--luz);
+  opacity: 0.45;
+}
+.arion-tela .p-anel,
+.arion-tela .p-arco {
+  stroke: var(--luz);
+}
+.arion-tela .p-selo-ambar {
+  fill: var(--arion-ambar);
+}
+.arion-tela .p-selo-laranja {
+  fill: var(--arion-laranja);
+}
+.arion-tela .p-selo-tinta {
+  stroke: var(--arion-texto-sobre-ambar);
+}
+.arion-tela .p-selo-tinta-fill {
+  fill: var(--arion-texto-sobre-ambar);
+}
+.arion-tela .p-selo-tinta-laranja {
+  stroke: var(--arion-texto-sobre-laranja);
+}
+.arion-tela .p-selo-tinta-laranja-fill {
+  fill: var(--arion-texto-sobre-laranja);
+}
+
+/* Transformações de elementos SVG: caixa do próprio elemento, origem no centro. */
+.arion-tela .p-olhos,
+.arion-tela .p-barra,
+.arion-tela .p-anel,
+.arion-tela .p-arco,
+.arion-tela .p-selo,
+.arion-tela .p-varredura {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.arion-tela .p-figura {
+  transform-box: view-box;
+  transform-origin: 80px 180px;
+}
+
+/* Tudo que é de estado começa apagado; o estado liga o que precisa. */
+.arion-tela .p-barras,
+.arion-tela .p-anel,
+.arion-tela .p-arco,
+.arion-tela .p-selo {
+  opacity: 0;
+}
+.arion-tela .p-halo {
+  opacity: 0.8;
+}
+
+/* ocioso: respira devagar e pisca raro */
+.arion-tela [data-estado="ocioso"] .p-figura {
+  animation: arion-respirar 5.5s ease-in-out infinite;
+}
+.arion-tela [data-estado="ocioso"] .p-olhos {
+  animation: arion-piscar 7s ease-in-out infinite;
+}
+
+/* ouvindo: anel que segue o nível de voz (--arion-nivel de 0 a 1) */
+.arion-tela [data-estado="ouvindo"] .p-anel {
+  opacity: calc(0.35 + var(--arion-nivel, 0) * 0.65);
+  transform: scale(calc(1 + var(--arion-nivel, 0) * 0.1));
+  transition: transform 120ms var(--ease-out-quart, ease-out), opacity 120ms linear;
+}
+.arion-tela [data-estado="ouvindo"] .p-anel-2 {
+  opacity: calc(0.15 + var(--arion-nivel, 0) * 0.4);
+  transform: scale(calc(1 + var(--arion-nivel, 0) * 0.16));
+}
+.arion-tela [data-estado="ouvindo"] .p-figura {
+  animation: arion-respirar 3.2s ease-in-out infinite;
+}
+
+/* pensando: os olhos varrem o visor */
+.arion-tela [data-estado="pensando"] .p-varredura {
+  animation: arion-varrer 1.8s ease-in-out infinite alternate;
+}
+
+/* respondendo: barras curtas no lugar dos olhos */
+.arion-tela [data-estado="respondendo"] .p-olhos,
+.arion-tela [data-estado="respondendo"] .p-halo {
+  opacity: 0;
+}
+.arion-tela [data-estado="respondendo"] .p-barras {
+  opacity: 1;
+}
+.arion-tela [data-estado="respondendo"] .p-barra {
+  animation: arion-barra 0.9s ease-in-out infinite alternate;
+}
+
+/* executando: arco girando em volta */
+.arion-tela [data-estado="executando"] .p-arco {
+  opacity: 0.95;
+  animation: arion-girar 1.4s linear infinite;
+}
+.arion-tela [data-estado="executando"] .p-anel-2 {
+  opacity: 0.2;
+}
+
+/* aguardando: brilho fixo mais forte e a marca "?" */
+.arion-tela [data-estado="aguardando"] .p-halo {
+  opacity: 1;
+}
+.arion-tela [data-estado="aguardando"] .p-selo-pergunta {
+  opacity: 1;
+  animation: arion-selo 320ms var(--ease-out-quart, ease-out) both;
+}
+
+/* concluído: o traço de confirmação aparece uma vez e fica */
+.arion-tela [data-estado="concluido"] .p-selo-check {
+  opacity: 1;
+  animation: arion-selo 360ms var(--ease-out-quart, ease-out) both;
+}
+
+/* atenção: laranja, selo e um tremor curto uma vez */
+.arion-tela [data-estado="atencao"] .p-selo-atencao {
+  opacity: 1;
+  animation: arion-selo 320ms var(--ease-out-quart, ease-out) both;
+}
+.arion-tela [data-estado="atencao"] .p-figura {
+  animation: arion-tremer 420ms ease-in-out 1;
+}
+
+@keyframes arion-respirar {
+  50% {
+    transform: scale(1.012) translateY(-1px);
+  }
+}
+@keyframes arion-piscar {
+  0%,
+  94%,
+  100% {
+    transform: scaleY(1);
+  }
+  97% {
+    transform: scaleY(0.1);
+  }
+}
+@keyframes arion-varrer {
+  from {
+    transform: translateX(-5px);
+  }
+  to {
+    transform: translateX(5px);
+  }
+}
+@keyframes arion-barra {
+  from {
+    transform: scaleY(0.45);
+  }
+  to {
+    transform: scaleY(1.25);
+  }
+}
+@keyframes arion-girar {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes arion-selo {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+@keyframes arion-tremer {
+  20% {
+    transform: translateX(-2.5px);
+  }
+  45% {
+    transform: translateX(2.5px);
+  }
+  70% {
+    transform: translateX(-1.5px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arion-tela .arion-personagem *,
+  .arion-tela .arion-personagem {
+    animation: none !important;
+    transition: none !important;
+  }
+}
