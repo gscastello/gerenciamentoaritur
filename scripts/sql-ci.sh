@@ -16,6 +16,7 @@ create table if not exists storage.buckets (id text primary key, name text not n
 alter table storage.buckets add column if not exists public boolean default false;
 create table if not exists storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text);
 alter table storage.objects enable row level security;
+create or replace function auth.uid() returns uuid language sql stable as $f$ select nullif(coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb ->> 'sub', '')::uuid $f$;
 create or replace function auth.jwt() returns jsonb language sql stable as $f$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $f$;
 SQL
 
@@ -34,7 +35,7 @@ psql -X -q -v ON_ERROR_STOP=1 -c "insert into auth.users (id, email, aud, role) 
 falhas=0
 for f in $(ls tests/*.sql | sort); do
   out=$(psql -X -q -f "$f" 2>&1)
-  if echo "$out" | grep -q "ERROR:.*OK: "; then
+  if echo "$out" | grep -qE "ERROR: +OK(:|$)"; then
     echo "ok   $f: $(echo "$out" | grep -o 'OK: .*' | head -1)"
   elif echo " $INFORMATIVOS " | grep -q " $(basename "$f") "; then
     echo "info $f (achado conhecido): $(echo "$out" | grep -m1 ERROR)"

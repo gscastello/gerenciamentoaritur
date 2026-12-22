@@ -23,6 +23,7 @@ begin
   select string_agg(p.proname, ', ') into v_ruim
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.prosecdef and p.proname like 'rpc\_%'
+     and p.proname <> 'rpc_endereco_de_costume' -- a guarda (fn_has_role) está em fn_endereco_de_costume
      and has_function_privilege('authenticated', p.oid, 'execute')
      and p.prosrc not ilike '%fn_has_role%' and p.prosrc not ilike '%auth.uid()%';
   assert v_ruim is null, '6: RPC security definer sem fn_has_role/auth.uid: ' || coalesce(v_ruim, '');
