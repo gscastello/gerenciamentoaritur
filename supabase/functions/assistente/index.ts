@@ -97,7 +97,7 @@ Deno.serve(async (req: Request) => {
       const pedido = lerPedidoDeDecisao(body);
       if (!pedido.ok) return json({ success: false, message: pedido.mensagem }, pedido.status);
       const r = await decidirProposta(pedido.propostaId, pedido.decisao, ctx);
-      return json({ success: r.ok, message: r.mensagem, codigo: r.codigo, replay: r.replay });
+      return json({ success: r.ok, message: r.mensagem, codigo: r.codigo, estado: r.estado, replay: r.replay });
     }
 
     const historico = historicoValido(body?.mensagens);
@@ -114,7 +114,7 @@ Deno.serve(async (req: Request) => {
     const r = await conversar(historico, ctx);
     await registrarUso(userId, r.modelo, r.uso, r.custo);
     evento("assistente_pedido", { correlation_id: correlationId, papel, modelo: r.modelo, acoes: r.acoes.length, custo: r.custo, ms: Date.now() - inicio });
-    return json({ success: true, texto: r.texto, acoes: r.acoes, correcoes: r.correcoes, modelo: r.modelo });
+    return json({ success: true, texto: r.texto, acoes: r.acoes, substituidas: r.substituidas, correcoes: r.correcoes, modelo: r.modelo });
   } catch (err) {
     evento("bot_erro", { etapa: "assistente", correlation_id: correlationId, erro: String(err).slice(0, 300) });
     return json({ success: false, message: "O assistente não conseguiu responder agora. Tente de novo em instantes." }, 500);

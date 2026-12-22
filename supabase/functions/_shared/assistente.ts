@@ -390,7 +390,7 @@ async function executarFerramenta(nome: string, a: Linha, ctx: Contexto): Promis
       if (aviso) avisos.push(aviso);
       const pedido = valorSolicitado(v.acao.valor_dito, valor);
       if (pedido != null) {
-        avisos.push(`Você pediu R$ ${pedido}, mas a tabela diz ${valor == null ? "sem valor" : `R$ ${valor}`}: vale a tabela; o valor pedido fica anotado na proposta (exceção de preço é aprovada à parte).`);
+        avisos.push(`Você pediu R$ ${pedido}, mas a tabela diz ${valor == null ? "sem valor" : `R$ ${valor}`}: vale a tabela; para outro valor, peça a exceção ao admin.`);
       }
       const [{ data: ocup }, { semDdi }] = [
         await ctx.db.from("v_trip_occupancy").select("available").eq("trip_date", v.acao.data).eq("direction", v.acao.sentido).maybeSingle(),
@@ -658,10 +658,14 @@ export async function conversar(historico: MensagemDoChat[], ctx: Contexto, opco
   // cada ação pedida vira uma proposta no banco; na voz a nova vale no lugar das que esperavam (só a primeira do lote substitui)
   const propostas: Proposta[] = [];
   const recusas: string[] = [];
+  const substituidas: string[] = [];
   for (const a of ctx.acoes) {
     try {
       const g = await gravarProposta(a, ctx, ctx.origem === "voz" && propostas.length === 0);
-      if (g.ok) propostas.push(g.proposta);
+      if (g.ok) {
+        propostas.push(g.proposta);
+        substituidas.push(...g.substituidas);
+      }
       else recusas.push(g.mensagem);
     } catch (err) {
       evento("bot_erro", { etapa: "assistente_propor", correlation_id: ctx.correlationId, erro: String(err).slice(0, 300) });
@@ -673,6 +677,7 @@ export async function conversar(historico: MensagemDoChat[], ctx: Contexto, opco
   return {
     texto,
     acoes: propostas,
+    substituidas,
     correcoes: ctx.correcoes,
     modelo,
     uso,
@@ -777,10 +782,11 @@ async function propostaDaAcao(a: Acao, ctx: Contexto): Promise<PropostaParaGrava
   }
 }
 
-type Proposta = { proposta_id: string; estado: "aguardando"; expira_em: string; descricao: string; tipo: Acao["tipo"]; aviso: string | null; valor_solicitado: number | null };
+// `id` = proposta_id: o app antigo em cache lê `id` (sem ele o cartão quebrava); ele não confirma mais (400 "Atualize o app").
+type Proposta = { id: string; proposta_id: string; estado: "aguardando"; expira_em: string; descricao: string; tipo: Acao["tipo"]; aviso: string | null; valor_solicitado: number | null };
 
 /** Grava a proposta no banco (rpc_assistente_propor com o ator verificado). `substituir`: a nova vale no lugar das que esperavam (voz). */
-async function gravarProposta(a: Acao, ctx: Contexto, substituir: boolean): Promise<{ ok: true; proposta: Proposta } | { ok: false; mensagem: string }> {
+async function gravarProposta(a: Acao, ctx: Contexto, substituir: boolean): Promise<{ ok: true; proposta: Proposta; substituidas: string[] } | { ok: false; mensagem: string }> {
   const p = await propostaDaAcao(a, ctx);
   if ("erro" in p) return { ok: false, mensagem: p.erro };
   const g = await gravarPropostaVia(supabaseAdmin, p, {
@@ -793,7 +799,9 @@ async function gravarProposta(a: Acao, ctx: Contexto, substituir: boolean): Prom
   if (!g.ok) return { ok: false, mensagem: g.mensagem };
   return {
     ok: true,
+    substituidas: g.substituidas,
     proposta: {
+      id: g.propostaId,
       proposta_id: g.propostaId,
       estado: "aguardando",
       expira_em: g.expiraEm,

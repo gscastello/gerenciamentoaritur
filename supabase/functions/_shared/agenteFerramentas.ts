@@ -1331,7 +1331,7 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
       waMessageId: chaveDaReservaDoAgente(ctx.mensagemId, "agente", pedido.data, pedido.direcao, outro ? telPassageiro : null),
     });
     ctx.escrita.criou = true;
-    (ctx.feitos ??= []).push({ acao: "criar", reservation_id: r.reservation_id, trip_date: pedido.data, direction: pedido.direcao, quantidade: pedido.quantidade, valor_unitario: valorFalta ? null : valorUnitario, valor_total: valorFalta ? null : calcularTotal(valorUnitario, pedido.quantidade) });
+    (ctx.feitos ??= []).push({ acao: "criar", reservation_id: r.reservation_id, trip_date: pedido.data, direction: pedido.direcao, quantidade: pedido.quantidade, valor_unitario: preco.ok ? valorUnitario : null, valor_total: preco.ok ? calcularTotal(valorUnitario, pedido.quantidade) : null }); // o que o banco gravou (preço incerto grava o da tabela, marcado a_confirmar)
     ctx.reservasCache = undefined;
     // nome completo dado pelo cliente completa o cadastro que tinha só um nome/apelido
     if (!outro && cliente && nomeDeveSerCompletado(cliente.name, pedido.nomeCliente)) {

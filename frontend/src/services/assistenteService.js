@@ -34,7 +34,12 @@ export const assistenteService = {
   /** @param {{papel: "usuario"|"assistente", texto: string}[]} mensagens */
   async conversar(mensagens) {
     const data = await chamar({ modo: "conversar", mensagens });
-    return { texto: data.texto ?? "", acoes: data.acoes ?? [], correcoes: data.correcoes ?? [] };
+    return {
+      texto: data.texto ?? "",
+      acoes: data.acoes ?? [],
+      substituidas: data.substituidas ?? [],
+      correcoes: data.correcoes ?? [],
+    };
   },
 
   /** Fala gravada no aparelho → texto (issue #516). */
@@ -104,7 +109,7 @@ export const assistenteService = {
 
   /**
    * Confirma ou recusa uma proposta guardada no servidor. O servidor decide e responde o estado:
-   * { ok, codigo, mensagem, replay }. Erro de rede ou "Atualize o app" (400) vira ServiceError.
+   * { ok, codigo, estado, mensagem, replay }. Erro de rede ou "Atualize o app" (400) vira ServiceError.
    */
   async decidir(propostaId, decisao) {
     const data = await chamar(
@@ -114,6 +119,7 @@ export const assistenteService = {
     return {
       ok: data.success === true,
       codigo: data.codigo ?? null,
+      estado: data.estado ?? null,
       mensagem: data.message ?? "",
       replay: data.replay === true,
     };

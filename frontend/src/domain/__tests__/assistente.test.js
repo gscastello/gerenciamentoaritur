@@ -3,6 +3,7 @@ import {
   cartaoDaDecisao,
   cartaoRestaurado,
   estadoDoCartao,
+  marcarSubstituidas,
   pedidoDaPendencia,
   pendenciaProntaParaFechar,
   propostaParaAVoz,
@@ -129,28 +130,54 @@ describe("assistente na tela (#516)", () => {
     ).toBeNull();
   });
 
-  it("a resposta do servidor decide o estado do cartão", () => {
-    expect(cartaoDaDecisao({ ok: true, codigo: "CONCLUIDA", mensagem: "Feito." })).toEqual({
-      estado: "concluida",
-      resultado: "Feito.",
-      replay: false,
-    });
-    expect(cartaoDaDecisao({ ok: true, replay: true, mensagem: "Reserva lançada." })).toMatchObject(
-      {
-        estado: "concluida",
-        replay: true,
-      },
+  it("o estado do cartão é o que o servidor devolve, sem inferir de código", () => {
+    expect(
+      cartaoDaDecisao({ ok: true, codigo: "CONCLUIDA", estado: "concluida", mensagem: "Feito." }),
+    ).toEqual({ estado: "concluida", resultado: "Feito.", erro: null, replay: false });
+    expect(
+      cartaoDaDecisao({ ok: true, estado: "concluida", replay: true, mensagem: "Lançada." }),
+    ).toMatchObject({ estado: "concluida", replay: true });
+    expect(cartaoDaDecisao({ ok: true, codigo: "RECUSADA", estado: "recusada" }).estado).toBe(
+      "recusada",
     );
-    expect(cartaoDaDecisao({ ok: false, codigo: "JA_EXECUTADA" })).toMatchObject({
-      estado: "concluida",
-      replay: true,
+    // a reserva ou o preço mudou: o servidor expira a proposta e o texto manda pedir de novo
+    const mudou = cartaoDaDecisao({
+      ok: false,
+      codigo: "RESERVA_MUDOU",
+      estado: "expirada",
+      mensagem: "A reserva mudou depois da proposta. Peça de novo.",
     });
-    expect(cartaoDaDecisao({ ok: true, codigo: "RECUSADA" }).estado).toBe("recusada");
-    expect(cartaoDaDecisao({ ok: false, codigo: "EXPIRADA" }).estado).toBe("expirada");
-    expect(cartaoDaDecisao({ ok: false, codigo: "SUBSTITUIDA" }).estado).toBe("substituida");
-    expect(cartaoDaDecisao({ ok: false, codigo: "FALHOU" }).estado).toBe("falhou");
-    expect(cartaoDaDecisao({ ok: false, codigo: "INTERROMPIDA" }).estado).toBe("falhou");
-    expect(cartaoDaDecisao({ ok: false }).estado).toBe("falhou");
+    expect(mudou).toMatchObject({ estado: "expirada", resultado: expect.stringContaining("Peça") });
+    expect(cartaoDaDecisao({ ok: false, estado: "substituida" }).estado).toBe("substituida");
+    expect(cartaoDaDecisao({ ok: false, estado: "falhou", mensagem: "x" }).estado).toBe("falhou");
+    // falha que não encerra a proposta (sem permissão, preço sem autorização) ou resposta sem estado: segue aguardando
+    expect(
+      cartaoDaDecisao({
+        ok: false,
+        codigo: "SEM_PERMISSAO",
+        estado: "aguardando",
+        mensagem: "Sem.",
+      }),
+    ).toMatchObject({ estado: "aguardando", erro: "Sem." });
+    expect(cartaoDaDecisao({ ok: false, codigo: "JA_EXECUTADA" }).estado).toBe("aguardando");
+    expect(cartaoDaDecisao({ ok: true, codigo: "RECUSADA" }).estado).toBe("aguardando");
+  });
+
+  it("proposta trocada por outra mais nova vira 'substituida' só no cartão que ainda esperava", () => {
+    const msgs = [
+      {
+        acoes: [
+          { proposta_id: "a", estado: "aguardando" },
+          { proposta_id: "b", estado: "concluida" },
+        ],
+      },
+      { acoes: [{ proposta_id: "c", estado: "aguardando" }] },
+      { papel: "usuario" },
+    ];
+    const r = marcarSubstituidas(msgs, ["a", "b"]);
+    expect(r[0].acoes.map((x) => x.estado)).toEqual(["substituida", "concluida"]);
+    expect(r[1]).toBe(msgs[1]);
+    expect(marcarSubstituidas(msgs, [])).toBe(msgs);
   });
 
   it("ao restaurar a sessão, 'executando' volta a 'aguardando'", () => {

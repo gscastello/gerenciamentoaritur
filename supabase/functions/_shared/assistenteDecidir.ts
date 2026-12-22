@@ -45,7 +45,38 @@ export function textoDoErro(codigo: string, mensagemDoServidor?: string | null):
   return m && (String(codigo).toUpperCase() === "FALHOU" || base === generico) ? `${base} ${m}` : base;
 }
 
-export type Gravada = { ok: true; propostaId: string; expiraEm: string } | { ok: false; codigo: string; mensagem: string };
+export type Gravada =
+  | { ok: true; propostaId: string; expiraEm: string; substituidas: string[] }
+  | { ok: false; codigo: string; mensagem: string };
+
+/**
+ * A rpc_assistente_propor com p_substituir encerra TODAS as propostas abertas da pessoa naquele canal. No web só se liga
+ * quando há pendente do mesmo tipo e alvo e TODAS as abertas são desse tipo e alvo (nada de outra reserva some do cartão).
+ * Devolve os ids que serão substituídos ([] = não substitui).
+ */
+export function pendentesSubstituiveis(
+  abertas: Linha[],
+  nova: { tipo: string; reservaId: string | null; alvoId: string | null },
+): string[] {
+  const igual = (a: Linha) => a.tipo === nova.tipo && (a.reserva_id ?? null) === nova.reservaId && (a.alvo_id ?? null) === nova.alvoId;
+  return abertas.length > 0 && abertas.every(igual) ? abertas.map((a) => String(a.id)) : [];
+}
+
+/** Propostas abertas (não vencidas) da pessoa no canal web que a nova vai substituir. Falha ao ler = não substitui. */
+async function substituiveisNoWeb(banco: BancoDePropostas, userId: string, p: PropostaParaGravar): Promise<string[]> {
+  try {
+    const { data } = await banco
+      .from("assistente_propostas")
+      .select("id, tipo, reserva_id, alvo_id")
+      .eq("user_id", userId)
+      .eq("origem", "web")
+      .eq("estado", "aguardando")
+      .gt("expira_em", new Date().toISOString());
+    return pendentesSubstituiveis(Array.isArray(data) ? data : [], p);
+  } catch {
+    return [];
+  }
+}
 
 export async function gravarPropostaVia(
   banco: BancoDePropostas,
@@ -53,6 +84,7 @@ export async function gravarPropostaVia(
   o: { userId: string; origem: "web" | "voz"; sessao: string | null; correlationId: string; substituir: boolean },
   log: Registro = registroPadrao,
 ): Promise<Gravada> {
+  const web = o.origem === "web" && !o.substituir ? await substituiveisNoWeb(banco, o.userId, p) : [];
   const { data, error } = await banco.rpc("rpc_assistente_propor", {
     p_actor: o.userId,
     p_origem: o.origem,
@@ -66,7 +98,7 @@ export async function gravarPropostaVia(
     p_valor_solicitado: p.valorSolicitado,
     p_correlation_id: o.correlationId,
     p_validade_min: 10,
-    p_substituir: o.substituir,
+    p_substituir: o.substituir || web.length > 0,
     p_motor: "assistente",
   });
   if (error || !data?.success) {
@@ -75,10 +107,24 @@ export async function gravarPropostaVia(
     return { ok: false, codigo, mensagem: textoDoErro(codigo, error ? null : data?.mensagem) };
   }
   log("assistente_proposta", { correlation_id: o.correlationId, tipo: p.tipo, proposta_id: data.proposta_id, origem: o.origem });
-  return { ok: true, propostaId: String(data.proposta_id), expiraEm: String(data.expira_em) };
+  return { ok: true, propostaId: String(data.proposta_id), expiraEm: String(data.expira_em), substituidas: web };
 }
 
-export type Decidida = { ok: boolean; codigo: string; mensagem: string; replay: boolean };
+/** Estado da proposta no banco depois da decisão (o do servidor, nunca inferido de código). null = não se sabe. */
+export type EstadoDaProposta = "aguardando" | "concluida" | "falhou" | "recusada" | "expirada" | "substituida";
+export type Decidida = { ok: boolean; codigo: string; mensagem: string; replay: boolean; estado: EstadoDaProposta | null };
+const ESTADOS = new Set(["aguardando", "concluida", "falhou", "recusada", "expirada", "substituida"]);
+// de quem não é a proposta (ou que não existe) não se lê o estado
+const SEM_LEITURA = new Set(["NAO_ENCONTRADA", "PROPOSTA_DE_OUTRO", "SEM_IDENTIDADE", "DECISAO_INVALIDA"]);
+
+async function estadoReal(banco: BancoDePropostas, id: string, userId: string): Promise<EstadoDaProposta | null> {
+  try {
+    const { data } = await banco.from("assistente_propostas").select("estado").eq("id", id).eq("user_id", userId).maybeSingle();
+    return ESTADOS.has(String(data?.estado)) ? (data?.estado as EstadoDaProposta) : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Confirma ou recusa POR ID. Para criar/mudar/lançar a proposta é relida, o preço é recalculado na tabela (`precoAtual`)
@@ -102,10 +148,10 @@ export async function decidirPropostaVia(
       .select("id, user_id, tipo, estado, args, reserva_id, alvo_id, preco_oficial")
       .eq("id", o.propostaId)
       .maybeSingle();
-    if (!linha) return { ok: false, codigo: "NAO_ENCONTRADA", mensagem: textoDoErro("NAO_ENCONTRADA"), replay: false };
+    if (!linha) return { ok: false, codigo: "NAO_ENCONTRADA", mensagem: textoDoErro("NAO_ENCONTRADA"), replay: false, estado: null };
     if (linha.user_id !== o.userId) {
       log("assistente_decisao", { correlation_id: o.correlationId, proposta_id: o.propostaId, codigo: "PROPOSTA_DE_OUTRO" });
-      return { ok: false, codigo: "PROPOSTA_DE_OUTRO", mensagem: textoDoErro("PROPOSTA_DE_OUTRO", "Essa proposta é de outra pessoa."), replay: false };
+      return { ok: false, codigo: "PROPOSTA_DE_OUTRO", mensagem: textoDoErro("PROPOSTA_DE_OUTRO", "Essa proposta é de outra pessoa."), replay: false, estado: null };
     }
     if (linha.estado === "aguardando" && ["criar", "mudar", "lancar_rascunho"].includes(String(linha.tipo))) {
       conferido = await o.precoAtual(linha);
@@ -119,7 +165,7 @@ export async function decidirPropostaVia(
   });
   if (error || !data) {
     log("assistente_decisao", { correlation_id: o.correlationId, proposta_id: o.propostaId, codigo: "FALHOU", erro: error?.message?.slice(0, 200) });
-    return { ok: false, codigo: "FALHOU", mensagem: textoDoErro("FALHOU"), replay: false };
+    return { ok: false, codigo: "FALHOU", mensagem: textoDoErro("FALHOU"), replay: false, estado: null };
   }
   const codigo = String(data.codigo ?? (data.success ? "CONCLUIDA" : "FALHOU"));
   log("assistente_decisao", {
@@ -131,11 +177,19 @@ export async function decidirPropostaVia(
     replay: data.replay === true,
     operacao_id: data.operacao_id ?? null,
   });
+  const estado = SEM_LEITURA.has(codigo) ? null : await estadoReal(banco, o.propostaId, o.userId);
   if (data.success === true) {
     const mensagem = codigo === "RECUSADA" ? codigoParaTexto("RECUSADA") : String(data.mensagem ?? "Feito.");
-    return { ok: true, codigo, mensagem, replay: data.replay === true };
+    return { ok: true, codigo, mensagem, replay: data.replay === true, estado };
   }
-  return { ok: false, codigo, mensagem: textoDoErro(codigo, data.mensagem), replay: data.replay === true };
+  return { ok: false, codigo, mensagem: textoDoErro(codigo, data.mensagem), replay: data.replay === true, estado };
+}
+
+/** Propostas da sessão de voz: as que ainda esperam o "sim" e as que venceram sem resposta (um "sim" tardio ouve "expirou"). */
+export function separarPendentesDaVoz(linhas: Linha[], agora: number): { validas: Linha[]; vencidas: Linha[] } {
+  const abertas = linhas.filter((l) => l.estado === "aguardando" || l.estado === "expirada");
+  const venceu = (l: Linha) => l.estado === "expirada" || Date.parse(String(l.expira_em)) <= agora;
+  return { validas: abertas.filter((l) => !venceu(l)), vencidas: abertas.filter(venceu) };
 }
 
 /** O que a Siri faz com a fala quando há proposta esperando: só `confirmar` grava. */

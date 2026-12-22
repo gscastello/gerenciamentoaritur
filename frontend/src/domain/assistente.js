@@ -43,19 +43,45 @@ export function estadoDoCartao(proposta, agora = Date.now()) {
   return estado === "aguardando" && vence <= agora ? "expirada" : estado;
 }
 
-/** Resposta do modo "decidir" → o que o cartão passa a mostrar. Nunca devolve sucesso sem o servidor dizer. */
-export function cartaoDaDecisao({ ok, codigo, replay, mensagem }) {
-  const c = String(codigo ?? "").toUpperCase();
-  if (ok && c === "RECUSADA") return { estado: "recusada", resultado: mensagem, replay: false };
-  if (ok || c === "JA_EXECUTADA" || c === "ENVIO_PENDENTE")
+const ESTADOS_FINAIS = new Set(["concluida", "falhou", "recusada", "expirada", "substituida"]);
+
+/**
+ * Resposta do modo "decidir" → o que o cartão passa a mostrar. O estado é o que o servidor devolve (`estado`, lido do banco):
+ * nada é inferido de código. Sem estado final (erro de permissão, preço não conferido, função antiga) o cartão segue
+ * "aguardando" com a mensagem; repetir é seguro (o servidor responde replay).
+ */
+export function cartaoDaDecisao({ ok, estado, replay, mensagem }) {
+  if (ESTADOS_FINAIS.has(estado))
     return {
-      estado: "concluida",
+      estado,
       resultado: mensagem,
-      replay: Boolean(replay) || c === "JA_EXECUTADA",
+      erro: null,
+      replay: estado === "concluida" && Boolean(replay),
     };
-  if (c === "EXPIRADA") return { estado: "expirada", resultado: mensagem, replay: false };
-  if (c === "SUBSTITUIDA") return { estado: "substituida", resultado: mensagem, replay: false };
-  return { estado: "falhou", resultado: mensagem, replay: false };
+  return {
+    estado: "aguardando",
+    resultado: null,
+    erro: ok ? "Não consegui confirmar o resultado. Toque de novo." : mensagem || "Não gravou.",
+    replay: false,
+  };
+}
+
+/** Propostas que o servidor trocou por outra mais nova: o cartão antigo que ainda esperava vira "substituida". */
+export function marcarSubstituidas(mensagens, ids) {
+  const trocadas = new Set(ids ?? []);
+  if (!trocadas.size) return mensagens;
+  return mensagens.map((m) =>
+    m.acoes?.some((a) => trocadas.has(a.proposta_id) && a.estado === "aguardando")
+      ? {
+          ...m,
+          acoes: m.acoes.map((a) =>
+            trocadas.has(a.proposta_id) && a.estado === "aguardando"
+              ? { ...a, estado: "substituida", resultado: null }
+              : a,
+          ),
+        }
+      : m,
+  );
 }
 
 /** Cartão guardado na sessão: o que estava "executando" volta a "aguardando" (repetir é seguro, o servidor responde replay). */

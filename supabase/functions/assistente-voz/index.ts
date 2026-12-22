@@ -14,7 +14,8 @@
 // Deploy: verify_jwt = false (a autenticação é a chave). Secrets: ANTHROPIC_API_KEY.
 
 import { conversar, decidirProposta, encerrarPendentes, gastoDoMes, montarContexto, registrarUso } from "../_shared/assistente.ts";
-import { PEDIDO_DE_CONFIRMACAO_EXPLICITA, recusaDaChave, rotaDaFala } from "../_shared/assistenteDecidir.ts";
+import { PEDIDO_DE_CONFIRMACAO_EXPLICITA, recusaDaChave, rotaDaFala, separarPendentesDaVoz } from "../_shared/assistenteDecidir.ts";
+import { codigoParaTexto } from "../_shared/propostaPura.ts";
 import {
   falaDaSiri,
   historicoValido,
@@ -100,20 +101,21 @@ async function atender(req: Request): Promise<Resposta> {
       .maybeSingle();
     const valida = sessaoValida(sessao?.updated_at, agora);
     let historico: MensagemDoChat[] = valida ? historicoValido(sessao?.historico) : [];
-    // a sessão guarda só ids de proposta; quem ainda espera o "sim" é conferido no banco (dono, estado e validade)
-    const ids: string[] = (valida && Array.isArray(sessao?.pendentes) ? sessao.pendentes : []).filter(
+    // a sessão guarda só ids de proposta; quem ainda espera o "sim" é conferido no banco (dono, estado e validade).
+    // Os ids valem mesmo com a conversa vencida: um "sim" tardio ouve "expirou" em vez de ir para a IA.
+    const ids: string[] = (Array.isArray(sessao?.pendentes) ? sessao.pendentes : []).filter(
       (x: unknown): x is string => typeof x === "string" && /^[0-9a-f-]{36}$/i.test(x),
     );
     const { data: linhas } = ids.length
       ? await supabaseAdmin
         .from("assistente_propostas")
-        .select("id, resumo, expira_em")
+        .select("id, resumo, expira_em, estado")
         .in("id", ids)
         .eq("user_id", userId)
-        .eq("estado", "aguardando")
-        .gt("expira_em", new Date().toISOString())
+        .in("estado", ["aguardando", "expirada"])
       : { data: [] };
-    const pendentes: { id: string; resumo: string }[] = (linhas ?? []).map((l: { id: string; resumo: string }) => ({ id: l.id, resumo: l.resumo }));
+    const { validas, vencidas } = separarPendentesDaVoz(linhas ?? [], Date.now());
+    const pendentes: { id: string; resumo: string }[] = validas.map((l) => ({ id: String(l.id), resumo: String(l.resumo) }));
     const guardar = (h: MensagemDoChat[], p: string[]) =>
       supabaseAdmin.from("assistente_voz_sessao").upsert({
         user_id: userId,
@@ -126,6 +128,12 @@ async function atender(req: Request): Promise<Resposta> {
     const ctx = await montarContexto(supabaseAdmin, userId, papel, { origem: "voz", correlationId });
 
     // resposta ao "Confirma?": só a fala inteira "sim" grava; ambígua pergunta de novo; o resto segue para a IA
+    // um "sim" depois que a proposta venceu não vai para a IA: o servidor diz que expirou
+    if (!pendentes.length && vencidas.length && rotaDaFala(texto) === "confirmar") {
+      const fala = codigoParaTexto("EXPIRADA");
+      await guardar([...historico, { papel: "usuario", texto }, { papel: "assistente", texto: fala }], []);
+      return falar(fala);
+    }
     const rota = pendentes.length ? rotaDaFala(texto) : "interpretar";
     if (rota === "confirmar") {
       const resultados = [];

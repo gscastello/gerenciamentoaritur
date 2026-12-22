@@ -32,6 +32,7 @@ test("Assistente: propõe a reserva e só grava depois do Confirmar", async ({ p
         body: JSON.stringify({
           success: true,
           codigo: "CONCLUIDA",
+          estado: "concluida",
           message: "Reserva lançada na Agenda.",
           replay,
         }),
@@ -110,6 +111,7 @@ test("Assistente: cartão vencido não é executável e erro do servidor não vi
       return ok({
         success: false,
         codigo: "FALHOU",
+        estado: "falhou",
         message: "A alteração não foi concluída. Nenhum dado foi modificado.",
       });
     }
@@ -171,6 +173,7 @@ test("Assistente: erro do servidor aparece e Cancelar recusa a proposta no servi
         body: JSON.stringify({
           success: true,
           codigo: "RECUSADA",
+          estado: "recusada",
           message: "Proposta recusada. Nada foi alterado.",
         }),
       });

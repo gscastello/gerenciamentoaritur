@@ -6,7 +6,7 @@
 // aguardando → executando → concluida | falhou | expirada | recusada | substituida.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { cartaoDaDecisao, cartaoRestaurado } from "../domain/assistente";
+import { cartaoDaDecisao, cartaoRestaurado, marcarSubstituidas } from "../domain/assistente";
 import { assistenteService } from "../services/assistenteService";
 import { useAsyncAction } from "./useAsyncAction";
 
@@ -71,20 +71,25 @@ export function useAssistente() {
       ref.current = historico;
       try {
         const r = await conversa.run(historico.map(paraOModelo));
-        setMensagens((prev) => [
-          ...prev,
-          {
-            id: novoId(),
-            papel: "assistente",
-            texto: r.texto,
-            acoes: (r.acoes ?? []).map((a) => ({
-              ...a,
-              id: a.proposta_id,
-              estado: a.estado ?? "aguardando",
-            })),
-            correcoes: r.correcoes ?? [],
-          },
-        ]);
+        setMensagens((prev) =>
+          marcarSubstituidas(
+            [
+              ...prev,
+              {
+                id: novoId(),
+                papel: "assistente",
+                texto: r.texto,
+                acoes: (r.acoes ?? []).map((a) => ({
+                  ...a,
+                  id: a.proposta_id,
+                  estado: a.estado ?? "aguardando",
+                })),
+                correcoes: r.correcoes ?? [],
+              },
+            ],
+            r.substituidas,
+          ),
+        );
         return r;
       } catch {
         // o erro fica em conversa.error; a fala continua na tela para tentar de novo

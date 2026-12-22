@@ -1,6 +1,5 @@
 // Passo 1.5 (#841): classifica a resposta do sócio a uma proposta pendente pela fala INTEIRA.
-// Puro (sem I/O). Não liga em nada ainda: assistente-voz/assistente continuam com ehConfirmacao/ehRecusa
-// (assistentePuro.ts) até o passo 1.6 trocar os chamadores. Sem regex de prefixo: só confirma a fala
+// Puro (sem I/O). Usado pela Siri (assistente-voz) via assistenteDecidir.rotaDaFala. Sem regex de prefixo: só confirma a fala
 // cujas palavras são TODAS de confirmação; só recusa a fala cujas palavras são TODAS de recusa.
 
 export type Resposta = "confirmar" | "corrigir" | "recusar" | "outra_intencao" | "ambiguo";

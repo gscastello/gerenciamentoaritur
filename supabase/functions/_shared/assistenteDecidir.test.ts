@@ -1,9 +1,11 @@
-import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
+import { assert, assertEquals, assertStringIncludes } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
   type BancoDePropostas,
   decidirPropostaVia,
   encerrarPendentesDaCorrecao,
   gravarPropostaVia,
+  pendentesSubstituiveis,
+  separarPendentesDaVoz,
   lerPedidoDeDecisao,
   PEDIDO_DE_CONFIRMACAO_EXPLICITA,
   recusaDaChave,
@@ -11,7 +13,7 @@ import {
   rotaDaFala,
   textoDoErro,
 } from "./assistenteDecidir.ts";
-import type { PropostaParaGravar } from "./propostaPura.ts";
+import { codigoParaTexto, type PropostaParaGravar } from "./propostaPura.ts";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const EU = "22222222-2222-4222-8222-222222222222";
@@ -29,9 +31,26 @@ function banco(linha: Linha | null, responder: (nome: string, args: Linha) => Li
       chamadas.push({ nome, args });
       return Promise.resolve({ data: responder(nome, args), error: null });
     },
-    from: () => ({ select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: linha, error: null }) }) }) }),
+    from: () => cadeia(() => linha),
   };
   return { b, chamadas };
+}
+/** Cadeia do query builder: select/eq/in/gt devolvem a mesma cadeia; no fim, `resolver` recebe os filtros eq e devolve a(s) linha(s). */
+// biome-ignore lint/suspicious/noExplicitAny: query builder falso
+function cadeia(resolver: (f: Record<string, unknown>) => any): any {
+  const f: Record<string, unknown> = {};
+  // biome-ignore lint/suspicious/noExplicitAny: query builder falso
+  const c: any = {
+    select: () => c,
+    eq: (col: string, v: unknown) => ((f[col] = v), c),
+    in: () => c,
+    gt: () => c,
+    maybeSingle: () => Promise.resolve({ data: resolver(f), error: null }),
+    // biome-ignore lint/suspicious/noThenProperty: lista sem maybeSingle
+    // biome-ignore lint/suspicious/noExplicitAny: callbacks do await
+    then: (ok: any, ko: any) => Promise.resolve({ data: resolver(f), error: null }).then(ok, ko),
+  };
+  return c;
 }
 const proposta = (extra: Linha = {}): Linha => ({
   id: ID,
@@ -89,7 +108,7 @@ Deno.test("EXPIRADA e PRECO_MUDOU vêm do banco e viram o texto fixo", async () 
   assert(!m.ok);
   assertEquals(m.codigo, "PRECO_MUDOU");
   assertEquals(mudou.chamadas[0].args.p_preco_conferido, 80);
-  assertEquals(m.mensagem, "O preço da tabela mudou. Vou propor de novo.");
+  assertStringIncludes(m.mensagem, "O preço da tabela mudou. Peça de novo");
 });
 
 Deno.test("replay: a mesma proposta confirmada de novo devolve o resultado de antes sem executar de novo", async () => {
@@ -190,9 +209,7 @@ function bancoComEstado(props: Record<string, { user_id: string; estado: string 
       }
       return Promise.resolve({ data, error: null });
     },
-    from: (_t: string) => ({
-      select: () => ({ eq: (_c: string, id: string) => ({ maybeSingle: () => Promise.resolve({ data: props[id] ? { id, ...props[id], tipo: "cancelar" } : null, error: null }) }) }),
-    }),
+    from: (_t: string) => cadeia((f) => (props[String(f.id)] ? { id: f.id, ...props[String(f.id)], tipo: "cancelar" } : null)),
   };
   return { b, executadas };
 }
@@ -221,4 +238,88 @@ Deno.test("voz: com proposta nova, o 'sim' confirma só a nova; a de outro usuá
   assertEquals(props[OUTRO].estado, "aguardando");
   for (const id of [ID, NOVA, OUTRO]) await decidirPropostaVia(b, { propostaId: id, decisao: "confirmar", userId: EU, correlationId: CORR, precoAtual: () => Promise.resolve(null) }, mudo);
   assertEquals(executadas, [NOVA]);
+});
+
+Deno.test("decidir devolve o estado REAL da proposta no banco, não um palpite pelo código", async () => {
+  const casos: [Linha, Linha, string][] = [
+    [{ success: true, codigo: "CONCLUIDA", mensagem: "ok" }, { estado: "concluida" }, "concluida"],
+    [{ success: false, codigo: "FALHOU", mensagem: "x" }, { estado: "falhou" }, "falhou"],
+    [{ success: true, codigo: "RECUSADA" }, { estado: "recusada" }, "recusada"],
+    [{ success: false, codigo: "EXPIRADA" }, { estado: "expirada" }, "expirada"],
+    [{ success: false, codigo: "RESERVA_MUDOU" }, { estado: "expirada" }, "expirada"],
+    [{ success: false, codigo: "PRECO_MUDOU" }, { estado: "expirada" }, "expirada"],
+    [{ success: false, codigo: "SUBSTITUIDA" }, { estado: "substituida" }, "substituida"],
+    [{ success: false, codigo: "SEM_PERMISSAO" }, { estado: "aguardando" }, "aguardando"], // continua esperando
+  ];
+  for (const [rpc, lida, esperado] of casos) {
+    const r = await decidir(banco(proposta(lida), () => rpc).b);
+    assertEquals(r.estado, esperado, String(rpc.codigo));
+  }
+  const rec = await decidir(banco(proposta({ estado: "recusada" }), () => ({ success: true, codigo: "RECUSADA", replay: true })).b, null, "recusar");
+  assertEquals([rec.estado, rec.replay], ["recusada", true]);
+  // de outra pessoa ou inexistente: nada é lido nem revelado
+  assertEquals((await decidir(banco(proposta({ user_id: OUTRO }), () => ({})).b)).estado, null);
+  assertEquals((await decidir(banco(null, () => ({})).b)).estado, null);
+});
+
+Deno.test("RESERVA_MUDOU e PRECO_MUDOU mandam pedir de novo; RECUSADA é recusada, não falha; código morto saiu", async () => {
+  assertStringIncludes(textoDoErro("RESERVA_MUDOU", "A reserva mudou depois da proposta."), "Peça de novo");
+  assertStringIncludes(textoDoErro("PRECO_MUDOU"), "Peça de novo");
+  const r = await decidir(banco(proposta({ estado: "recusada" }), () => ({ success: true, codigo: "RECUSADA" })).b);
+  assert(r.ok && r.estado === "recusada" && r.mensagem === "Proposta recusada. Nada foi alterado.");
+  // o servidor nunca devolve estes dois: sem texto próprio, caem no genérico
+  assertEquals(textoDoErro("JA_EXECUTADA"), textoDoErro("FALHOU"));
+  assertEquals(textoDoErro("ENVIO_PENDENTE"), textoDoErro("FALHOU"));
+});
+
+Deno.test("web: a proposta nova do mesmo tipo e alvo substitui a aberta (p_substituir=true) e devolve o id trocado", async () => {
+  const ANTIGA = "66666666-6666-4666-8666-666666666666";
+  const mudar: PropostaParaGravar = { ...criar, tipo: "mudar", reservaId: OUTRO };
+  const { b, chamadas } = banco(null, () => ({ success: true, proposta_id: ID, expira_em: "2026-12-22T10:00:00Z" }));
+  b.from = () => cadeia(() => [{ id: ANTIGA, tipo: "mudar", reserva_id: OUTRO, alvo_id: null }]);
+  const g = await gravarPropostaVia(b, mudar, { userId: EU, origem: "web", sessao: null, correlationId: CORR, substituir: false }, mudo);
+  assert(g.ok);
+  if (g.ok) assertEquals(g.substituidas, [ANTIGA]);
+  assertEquals(chamadas[0].args.p_substituir, true);
+  // aberta de OUTRA reserva: nada some (a RPC encerraria todas), então não substitui
+  b.from = () => cadeia(() => [{ id: ANTIGA, tipo: "mudar", reserva_id: ID, alvo_id: null }]);
+  const h = await gravarPropostaVia(b, mudar, { userId: EU, origem: "web", sessao: null, correlationId: CORR, substituir: false }, mudo);
+  assert(h.ok && h.substituidas.length === 0);
+  assertEquals(chamadas[1].args.p_substituir, false);
+  // nada aberto, ou falha ao ler: não substitui
+  b.from = () => cadeia(() => []);
+  await gravarPropostaVia(b, mudar, { userId: EU, origem: "web", sessao: null, correlationId: CORR, substituir: false }, mudo);
+  assertEquals(chamadas[2].args.p_substituir, false);
+  b.from = () => { throw new Error("rede"); };
+  await gravarPropostaVia(b, mudar, { userId: EU, origem: "web", sessao: null, correlationId: CORR, substituir: false }, mudo);
+  assertEquals(chamadas[3].args.p_substituir, false);
+  // voz mantém o comportamento de antes (flag do chamador) e não lê nada
+  const { b: v, chamadas: cv } = banco(null, () => ({ success: true, proposta_id: ID, expira_em: "x" }));
+  v.from = () => { throw new Error("não deve ler"); };
+  await gravarPropostaVia(v, criar, { userId: EU, origem: "voz", sessao: "voz:x", correlationId: CORR, substituir: true }, mudo);
+  assertEquals(cv[0].args.p_substituir, true);
+});
+
+Deno.test("pendentesSubstituiveis: só quando TODAS as abertas são do mesmo tipo e alvo", () => {
+  const nova = { tipo: "cancelar", reservaId: ID, alvoId: null };
+  assertEquals(pendentesSubstituiveis([{ id: "a", tipo: "cancelar", reserva_id: ID }], nova), ["a"]);
+  assertEquals(pendentesSubstituiveis([{ id: "a", tipo: "cancelar", reserva_id: ID }, { id: "b", tipo: "mudar", reserva_id: ID }], nova), []);
+  assertEquals(pendentesSubstituiveis([], nova), []);
+});
+
+Deno.test("voz: 'sim' depois que a proposta venceu é detectado como vencida, não vai para a IA", () => {
+  const agora = Date.parse("2026-12-22T12:00:00Z");
+  const r = separarPendentesDaVoz(
+    [
+      { id: "a", estado: "aguardando", expira_em: "2026-12-22T11:55:00Z" },
+      { id: "b", estado: "aguardando", expira_em: "2026-12-22T12:05:00Z" },
+      { id: "c", estado: "expirada", expira_em: "2026-12-22T12:05:00Z" },
+      { id: "d", estado: "concluida", expira_em: "2026-12-22T11:00:00Z" },
+    ],
+    agora,
+  );
+  assertEquals(r.validas.map((l) => l.id), ["b"]);
+  assertEquals(r.vencidas.map((l) => l.id), ["a", "c"]);
+  assertEquals(codigoParaTexto("EXPIRADA"), "A proposta expirou. Vou atualizar as informações.");
+  assertEquals(rotaDaFala("sim"), "confirmar");
 });

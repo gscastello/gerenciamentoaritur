@@ -91,7 +91,11 @@ test("Pendências: resolve com o assistente e só depois sai da lista", async ({
     const b = route.request().postDataJSON();
     pedidos.push(b);
     if (b.modo === "decidir")
-      return responder(route, { codigo: "CONCLUIDA", message: "Reserva lançada." });
+      return responder(route, {
+        codigo: "CONCLUIDA",
+        estado: "concluida",
+        message: "Reserva lançada.",
+      });
     return responder(route, {
       texto: "Eram 2 adultos e uma criança de colo.",
       acoes: [
@@ -167,7 +171,11 @@ test("Assistente por voz: a fala vira pedido e o sim confirma a proposta", async
     pedidos.push(b);
     if (b.modo === "transcrever") return responder(route, { texto: falas.shift() });
     if (b.modo === "decidir")
-      return responder(route, { codigo: "CONCLUIDA", message: "Reserva cancelada." });
+      return responder(route, {
+        codigo: "CONCLUIDA",
+        estado: "concluida",
+        message: "Reserva cancelada.",
+      });
     return responder(route, {
       texto: "Vou cancelar.",
       acoes: [{ ...PROPOSTA, tipo: "cancelar", descricao: "Cancelar: Ida 25/11 · Maria" }],
