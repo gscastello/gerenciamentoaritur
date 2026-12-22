@@ -921,7 +921,7 @@ export async function registrarUso(
   modelo: string,
   uso: Required<Omit<Uso, "cache_creation">>,
   custo: number,
-  correlationId: string,
+  correlationId?: string, // ler-documento não tem conversa: fica sem correlação
 ) {
   const { error } = await supabaseAdmin.from("assistente_uso").insert({
     user_id: userId,
@@ -931,7 +931,7 @@ export async function registrarUso(
     cache_leitura: uso.cache_read_input_tokens,
     cache_escrita: uso.cache_creation_input_tokens,
     custo_usd: custo,
-    correlation_id: correlationId,
+    correlation_id: correlationId ?? null,
   });
   if (error) evento("bot_aviso", { aviso: "assistente_uso_nao_gravado", correlation_id: correlationId, erro: error.message.slice(0, 200) });
 }
