@@ -115,6 +115,36 @@ begin
   reset role;
   assert v_r->>'codigo' = 'PROPOSTA_ENCERRADA', '7: aprovar para proposta recusada: ' || v_r::text;
 
+  -- 9) a exceção é ligada à proposta (proposta_id) e o vínculo só vai de nulo para um valor
+  set local role service_role;
+  v_p := rpc_assistente_propor(v_aten, 'web', 'teste-15', 'criar', v_args || '{"p_customer_phone":"98900001505"}'::jsonb, 'Exceção emprestada', null, null, 100, 80, gen_random_uuid());
+  reset role;
+  update assistente_propostas set excecao_preco_id = v_exid where id = (v_p->>'proposta_id')::uuid;   -- nulo -> valor: o gatilho deixa; o executor confere
+  set local role service_role;
+  v_r := rpc_assistente_decidir((v_p->>'proposta_id')::uuid, 'confirmar', v_aten, 100);
+  reset role;
+  assert v_r->>'codigo' = 'PRECO_SEM_AUTORIZACAO', '9: exceção aprovada de outra proposta não vale: ' || v_r::text;
+  set local role service_role;
+  v_p := rpc_assistente_propor(v_aten, 'web', 'teste-15', 'criar', v_args || '{"p_customer_phone":"98900001506"}'::jsonb, 'Trocar vínculo', null, null, 100, 80, gen_random_uuid());
+  v_ex := rpc_solicitar_excecao_preco((v_p->>'proposta_id')::uuid, 80, 'Desconto de teste nove', v_aten);
+  reset role;
+  begin
+    update assistente_propostas set excecao_preco_id = v_exid where id = (v_p->>'proposta_id')::uuid;
+    raise exception 'FALHOU: o vínculo da exceção foi trocado';
+  exception when check_violation then null;
+  end;
+
+  -- 10) D2 do dono: o admin aprova a PRÓPRIA exceção (vale); fica registrado quem pediu e quem aprovou
+  set local role service_role;
+  v_p := rpc_assistente_propor(v_admin, 'web', 'teste-15', 'criar', v_args || '{"p_customer_phone":"98900001507"}'::jsonb, 'Admin com desconto', null, null, 100, 80, gen_random_uuid());
+  v_ex := rpc_solicitar_excecao_preco((v_p->>'proposta_id')::uuid, 80, 'Desconto do próprio admin', v_admin);
+  v_r := rpc_decidir_excecao_preco((v_ex->>'excecao_id')::uuid, true, v_admin);
+  assert (v_r->>'success')::boolean and v_r->>'estado' = 'aprovada', '10: admin aprova a própria exceção: ' || v_r::text;
+  v_r := rpc_assistente_decidir((v_p->>'proposta_id')::uuid, 'confirmar', v_admin, 100);
+  reset role;
+  assert (v_r->>'success')::boolean and (select unit_price from reservations where id = (v_r->>'reserva_id')::uuid) = 80, '10: executa com o valor aprovado: ' || v_r::text;
+  assert exists (select 1 from excecoes_de_preco where id = (v_ex->>'excecao_id')::uuid and created_by = v_admin and decidida_por = v_admin), '10: pediu e aprovou registrados';
+
   -- 8) acesso: ninguém de fora chama, ninguém lê tabela sem grant
   assert not has_table_privilege('anon', 'excecoes_de_preco', 'select'), '8: anon sem grant';
   assert not has_table_privilege('authenticated', 'excecoes_de_preco', 'update'), '8: authenticated só lê';

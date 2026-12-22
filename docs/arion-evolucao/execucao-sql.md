@@ -26,7 +26,7 @@ Migrações: 190 arquivos numerados aplicados, 0 quebrados (96, 155 e 168 tolera
 | 01, 01b, 02, 03, 04, 05, 05b, 06, 08, 12 | passaram |
 | 07 (inclui §6, Assistente) | passou |
 | 09, 10 | passaram (após ajuste do teste, abaixo) |
-| 14 propostas do Assistente | passou |
+| 14 propostas do Assistente (inclui §m–§r) | passou |
 | 15 exceção de preço | passou |
 | 17 sem preço zero e comunicação | passou |
 | 18 reenvio da confirmação | passou |
@@ -43,6 +43,26 @@ Migrações: 190 arquivos numerados aplicados, 0 quebrados (96, 155 e 168 tolera
 3. **09**: o `insert` em `bot_observations` não passava `chatwoot_conversation_id` (NOT NULL na 64); em produção a coluna
    evidentemente difere. O teste agora informa o campo.
 4. **10**: dependia de já existir um caso em `bot_casos`; agora cria o seu caso sintético velho.
+
+## Revisão adversarial (8 achados), corrigida nas 193 e 196 e nos testes 14/15
+
+Rodada completa em 22/12/2026: 190 migrações, 0 quebradas; todos os testes OK, menos 04b e 07b (conhecidas). Cada achado tem teste que
+falhou contra as migrações antigas e passa nas novas (conferido rodando os testes novos contra 193/196 de antes):
+
+| Achado | Correção | Teste |
+|---|---|---|
+| 1 lançar rascunho | fecha o rascunho (lancada, reserva, quem); args têm de bater (data, sentido, telefone) | 14 §o |
+| 3 preço | `PRECO_NAO_CONFERIDO` se a proposta traz preço e a tabela tem preço | 14 §m, §n |
+| 4 exceção | exceção tem de ser da proposta (`proposta_id`); vínculo só de nulo para valor | 15 §9 |
+| 5 apagar preço | `unit_price` nulo em `mudar` recusado ao propor e ao executar | 14 §n |
+| 6 ator nulo | `decidida_por` em vencida/RESERVA_MUDOU/PRECO_MUDOU/substituída; `por = confirmado_por` nas transições da operação | 14 §q |
+| 7 imutabilidade | gatilho cobre `estado_original` e `sessao`; concluida/falhou só com `operacao_id` | 14 §p |
+| 8 deadlock | `40P01` e `40001` sobem (nada vira falha definitiva) | 14 §r |
+| 9 testes | admin aprova a própria exceção (D2, já valia: passava antes); preço via mudar; args recusado; lançar repetido | 15 §10, 14 §n, §o, §p |
+
+Escolha: com `preco_oficial` nulo (tabela sem preço) a conferência nula é aceita, pois o valor da proposta então só passa com exceção
+aprovada; senão esse fluxo legítimo ficaria impossível. Deadlock/serialização foi provado com um gatilho temporário que lança `40001`
+(não há corrida real aqui). O 14 §p no teste antigo já passava em `args`; falhava em `estado_original`.
 
 ## O que o ambiente local NÃO cobre
 

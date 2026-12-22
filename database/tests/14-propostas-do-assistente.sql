@@ -9,7 +9,7 @@ declare
   v_veic  uuid := (select id from vehicles where is_default and active and deleted_at is null limit 1);
   v_corr  uuid := gen_random_uuid();
   v_p jsonb; v_pid uuid; v_r jsonb; v_r2 jsonb; v_res uuid; v_res2 uuid; v_op uuid; v_ex jsonb;
-  v_antes jsonb; v_antes_pax jsonb; v_args jsonb; v_n int; v_tkt uuid;
+  v_antes jsonb; v_antes_pax jsonb; v_args jsonb; v_n int; v_tkt uuid; v_draft uuid;
 begin
   select id into v_outro from users where id <> v_admin and active and deleted_at is null and not somente_leitura order by created_at limit 1;
   if v_outro is null then
@@ -286,6 +286,132 @@ begin
   assert coalesce((v_r->'operacoes'->>'falhou')::int, 0)
          = (select count(*) from bot_operacoes where motor = 'arion' and estado = 'falhou' and criado_em >= now() - interval '7 days'),
     'l: o painel do Arion conta só o motor arion: ' || v_r::text;
+
+  -- m) preço obrigatório na confirmação quando a proposta traz preço e a tabela tem preço
+  set local role service_role;
+  v_p := rpc_assistente_propor(v_admin, 'web', 'teste-14', 'criar', v_args || '{"p_customer_phone":"98900001410"}'::jsonb, 'Sem conferência', null, null, 50, null, gen_random_uuid());
+  v_pid := (v_p->>'proposta_id')::uuid;
+  v_r := rpc_assistente_decidir(v_pid, 'confirmar', v_admin, null);
+  reset role;
+  assert v_r->>'codigo' = 'PRECO_NAO_CONFERIDO' and (select estado from assistente_propostas where id = v_pid) = 'aguardando'
+         and not exists (select 1 from reservations where whatsapp_source_message_id = 'assistente-' || v_pid), 'm: ' || v_r::text;
+  set local role service_role;
+  v_r := rpc_assistente_decidir(v_pid, 'confirmar', v_admin, 50);
+  reset role;
+  assert (v_r->>'success')::boolean, 'm: com a conferência passa: ' || v_r::text;
+
+  -- n) preço pelo mudar (details.unit_price): conferência, exceção e nunca apagar o preço
+  v_r := rpc_create_reservation(p_trip_date => '2099-05-10', p_direction => 'ida', p_customer_name => 'Teste Sintetico Quatorze N',
+    p_customer_phone => '98900001411', p_quantity => 1, p_unit_price => 50, p_whatsapp_source_message_id => 'teste-14-n',
+    p_created_by => v_admin, p_customer_phone_secondary => null);
+  v_res := (v_r->>'reservation_id')::uuid;
+  set local role service_role;
+  v_p := rpc_assistente_propor(v_admin, 'web', 'teste-14', 'mudar',
+    jsonb_build_object('edit', jsonb_build_object('p_details', jsonb_build_object('unit_price', 80))), 'Mudar preço N', v_res, null, 50, 80, gen_random_uuid());
+  v_pid := (v_p->>'proposta_id')::uuid;
+  v_r := rpc_assistente_decidir(v_pid, 'confirmar', v_admin, null);
+  v_r2 := rpc_assistente_decidir(v_pid, 'confirmar', v_admin, 50);
+  reset role;
+  assert v_r->>'codigo' = 'PRECO_NAO_CONFERIDO' and v_r2->>'codigo' = 'PRECO_SEM_AUTORIZACAO', 'n: ' || v_r::text || v_r2::text;
+  assert (select unit_price from reservations where id = v_res) = 50, 'n: preço intacto sem exceção';
+  set local role service_role;
+  v_ex := rpc_solicitar_excecao_preco(v_pid, 80, 'Desconto combinado com a direção', v_admin);
+  v_r2 := rpc_decidir_excecao_preco((v_ex->>'excecao_id')::uuid, true, v_admin);
+  v_r := rpc_assistente_decidir(v_pid, 'confirmar', v_admin, 50);
+  reset role;
+  assert (v_r->>'success')::boolean and (select unit_price from reservations where id = v_res) = 80, 'n: mudar preço com exceção aprovada: ' || v_r::text;
+  -- unit_price nulo não apaga o preço: recusado ao propor e, se alguém gravar direto, recusado ao executar
+  set local role service_role;
+  v_p := rpc_assistente_propor(v_admin, 'web', 'teste-14', 'mudar',
+    jsonb_build_object('edit', jsonb_build_object('p_details', jsonb_build_object('unit_price', null, 'dropoff_location', 'Teste Destino N'))),
+    'Apagar preço N', v_res, null, 50, null, gen_random_uuid());
+  reset role;
+  assert v_p->>'codigo' = 'DADOS_INVALIDOS', 'n: propor com unit_price nulo: ' || v_p::text;
+  insert into assistente_propostas (user_id, origem, tipo, args, resumo, reserva_id, reserva_versao, correlation_id, expira_em)
+  select v_admin, 'web', 'mudar', jsonb_build_object('edit', jsonb_build_object('p_details', jsonb_build_object('unit_price', null, 'dropoff_location', 'Teste Destino N'))),
+         'Apagar preço N direto', v_res, r.updated_at, gen_random_uuid(), now() + interval '10 minutes'
+    from reservations r where r.id = v_res
+  returning id into v_pid;
+  set local role service_role;
+  v_r := rpc_assistente_decidir(v_pid, 'confirmar', v_admin, null);
+  reset role;
+  assert v_r->>'codigo' = 'FALHOU' and (select unit_price from reservations where id = v_res) = 80
+         and (select dropoff_location from reservations where id = v_res) is distinct from 'Teste Destino N', 'n: executor recusa unit_price nulo: ' || v_r::text;
+
+  -- o) rascunho: lançar fecha o rascunho; repetir não cria 2ª reserva; args têm de ser os do rascunho
+  insert into reservation_drafts (phone, customer_name, trip_date, direction, quantity) values (null, 'Teste Sintetico Rascunho', '2099-05-10', 'ida', 1)
+    returning id into v_draft;
+  set local role service_role;
+  v_p := rpc_assistente_propor(v_admin, 'web', 'teste-14', 'lancar_rascunho', v_args || '{"p_customer_phone":"98900001412"}'::jsonb, 'Lançar rascunho', null, v_draft, 50, null, gen_random_uuid());
+  v_r := rpc_assistente_decidir((v_p->>'proposta_id')::uuid, 'confirmar', v_admin, 50);
+  reset role;
+  assert (v_r->>'success')::boolean, 'o: lançar: ' || v_r::text;
+  assert exists (select 1 from reservation_drafts where id = v_draft and status = 'lancada' and reservation_id = (v_r->>'reserva_id')::uuid
+                    and resolved_by = v_admin and resolved_at is not null), 'o: o rascunho ficou lancada, com a reserva e quem lançou';
+  set local role service_role;
+  v_p := rpc_assistente_propor(v_admin, 'web', 'teste-14', 'lancar_rascunho', v_args || '{"p_customer_phone":"98900001413"}'::jsonb, 'Lançar de novo', null, v_draft, 50, null, gen_random_uuid());
+  v_r2 := rpc_assistente_decidir((v_p->>'proposta_id')::uuid, 'confirmar', v_admin, 50);
+  reset role;
+  assert v_r2->>'codigo' = 'FALHOU' and not exists (select 1 from reservations where whatsapp_source_message_id = 'assistente-' || (v_p->>'proposta_id')),
+    'o: repetir o lançamento não cria 2ª reserva: ' || v_r2::text;
+  insert into reservation_drafts (phone, customer_name, trip_date, direction, quantity)
+    values (fn_normalizar_telefone('98900001414'), 'Teste Sintetico Rascunho 2', '2099-05-10', 'ida', 1) returning id into v_draft;
+  set local role service_role;
+  v_p := rpc_assistente_propor(v_admin, 'web', 'teste-14', 'lancar_rascunho', v_args || '{"p_customer_phone":"98900001414","p_trip_date":"2099-05-11"}'::jsonb,
+                               'Data diferente', null, v_draft, 50, null, gen_random_uuid());
+  v_r := rpc_assistente_decidir((v_p->>'proposta_id')::uuid, 'confirmar', v_admin, 50);
+  v_p := rpc_assistente_propor(v_admin, 'web', 'teste-14', 'lancar_rascunho', v_args || '{"p_customer_phone":"98900001499"}'::jsonb,
+                               'Telefone diferente', null, v_draft, 50, null, gen_random_uuid());
+  v_r2 := rpc_assistente_decidir((v_p->>'proposta_id')::uuid, 'confirmar', v_admin, 50);
+  reset role;
+  assert v_r->>'codigo' = 'FALHOU' and v_r2->>'codigo' = 'FALHOU' and (select status from reservation_drafts where id = v_draft) = 'pronta',
+    'o: args de outra data ou outro telefone não lançam o rascunho: ' || v_r::text || v_r2::text;
+
+  -- p) conteúdo da proposta não muda (args, estado_original, sessao); concluída/falhou só com operação
+  v_pid := (select id from assistente_propostas where estado = 'aguardando' and user_id = v_admin order by criada_em desc limit 1);
+  assert v_pid is not null, 'p: sem proposta aguardando para o teste';
+  begin update assistente_propostas set args = '{"x":1}'::jsonb where id = v_pid; raise exception 'FALHOU: args mudou';
+  exception when check_violation then null; end;
+  begin update assistente_propostas set estado_original = '{"x":1}'::jsonb where id = v_pid; raise exception 'FALHOU: estado_original mudou';
+  exception when check_violation then null; end;
+  begin update assistente_propostas set sessao = 'outra' where id = v_pid; raise exception 'FALHOU: sessao mudou';
+  exception when check_violation then null; end;
+  begin update assistente_propostas set estado = 'concluida' where id = v_pid; raise exception 'FALHOU: concluida sem operação';
+  exception when check_violation then null; end;
+  begin update assistente_propostas set estado = 'falhou' where id = v_pid; raise exception 'FALHOU: falhou sem operação';
+  exception when check_violation then null; end;
+
+  -- q) nenhuma saída deixa ator nulo no histórico: vencida, reserva mudou, preço mudou, substituída, operação
+  set local role service_role;
+  v_p := rpc_assistente_propor(v_admin, 'web', 'teste-14', 'criar', v_args || '{"p_customer_phone":"98900001415"}'::jsonb, 'Subst 1', null, null, 50, null, gen_random_uuid());
+  v_p := rpc_assistente_propor(v_admin, 'web', 'teste-14', 'criar', v_args || '{"p_customer_phone":"98900001416"}'::jsonb, 'Subst 2', null, null, 50, null, gen_random_uuid(), 10, true);
+  reset role;
+  assert (select count(*) from assistente_propostas where user_id = v_admin and motivo = 'SUBSTITUIDA') >= 1, 'q: houve substituída';
+  assert not exists (select 1 from bot_transicoes bt where bt.entidade = 'proposta' and bt.por is null
+                       and bt.entidade_id in (select id from assistente_propostas where user_id = v_admin)),
+    'q: transição de proposta sem ator';
+  assert not exists (select 1 from bot_transicoes bt where bt.entidade = 'operacao' and bt.por is null
+                       and bt.entidade_id in (select id from bot_operacoes where motor = 'assistente')),
+    'q: transição de operação do Assistente sem ator';
+
+  -- r) deadlock e falha de serialização sobem (a proposta continua aguardando, nada de falha definitiva)
+  insert into support_tickets (source, subject, detail, status) values ('manual', 'Teste Sintetico 14 r', 'teste', 'aberta') returning id into v_tkt;
+  create function pg_temp.fn_teste_14_serializacao() returns trigger language plpgsql as $f$
+  begin raise exception 'teste de serializacao' using errcode = '40001'; end $f$;
+  create trigger trg_teste_14_serializacao before update on support_tickets for each row execute function pg_temp.fn_teste_14_serializacao();
+  set local role service_role;
+  v_p := rpc_assistente_propor(v_admin, 'voz', 'teste-14', 'resolver_pendencia', '{}'::jsonb, 'Resolver r', null, v_tkt, null, null, gen_random_uuid());
+  reset role;
+  begin
+    set local role service_role;
+    perform rpc_assistente_decidir((v_p->>'proposta_id')::uuid, 'confirmar', v_admin, null);
+    reset role;
+    raise exception 'FALHOU: o erro de serialização foi engolido';
+  exception when serialization_failure then reset role;
+  end;
+  assert (select estado from assistente_propostas where id = (v_p->>'proposta_id')::uuid) = 'aguardando'
+         and not exists (select 1 from bot_operacoes where proposta_id = (v_p->>'proposta_id')::uuid), 'r: proposta intacta depois do erro retentável';
+  drop trigger trg_teste_14_serializacao on support_tickets;
 
   raise exception 'OK: propostas persistidas, executor atômico com trava, replay, papel verificado, preço e auditoria';
 end $$;
