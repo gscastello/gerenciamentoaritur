@@ -19,7 +19,7 @@ begin
   assert v_n >= 30, '1: a consulta enxerga as funções (' || v_n || ')';
 
   -- 2) authenticated: só as RPCs de painel/conferência (cada uma confere o papel por dentro)
-  v_esperado := array['rpc_arion_painel', 'rpc_bot_acerto', 'rpc_bot_casos_a_conferir', 'rpc_bot_learning_stats', 'rpc_caso_da_correcao',
+  v_esperado := array['rpc_arion_painel', 'rpc_arion_qualidade', 'rpc_bot_acerto', 'rpc_bot_casos_a_conferir', 'rpc_bot_learning_stats', 'rpc_caso_da_correcao',
                       'rpc_licao_reverter', 'rpc_pedido_da_conversa', 'rpc_pedido_salvar', 'rpc_tarefa_resolver', 'rpc_tarefas_painel'];
   select coalesce(array_agg(distinct p.proname order by p.proname), '{}') into v_auth
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace

@@ -12,7 +12,9 @@ begin
   assert v_s = 'ativa', 'reforço não derruba';
   update bot_learnings set content = 'outro texto da licao', needs_review = true where id = v_id returning status into v_s;
   assert v_s = 'proposta', 'texto novo pede aprovação';
-  update bot_casos set criado_em = now() - interval '181 days' where id = (select id from bot_casos limit 1);
+  -- caso sintético velho: o teste não depende de haver casos reais no banco
+  insert into bot_casos (chatwoot_conversation_id, mensagem_id, marca_em, telefone, criado_em)
+  values (989000001, 989000001, now() - interval '181 days', '98900000010', now() - interval '181 days');
   r := fn_bot_anonimizar_antigos();
   assert (r ->> 'casos')::int >= 1, 'anonimiza o caso velho';
   raise exception 'OK';

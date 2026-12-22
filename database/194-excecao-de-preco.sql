@@ -34,7 +34,7 @@ exception when duplicate_object then null;
 end $$;
 
 alter table public.excecoes_de_preco enable row level security;
-revoke all on public.excecoes_de_preco from anon, authenticated, public;
+revoke all on public.excecoes_de_preco from anon, authenticated, public, service_role;
 grant select on public.excecoes_de_preco to authenticated;
 grant select, insert, update on public.excecoes_de_preco to service_role;   -- sem DELETE
 drop policy if exists excecoes_de_preco_select on public.excecoes_de_preco;

@@ -101,7 +101,7 @@ create index if not exists idx_assistente_propostas_correlacao on public.assiste
 create index if not exists idx_assistente_propostas_reserva on public.assistente_propostas (reserva_id) where reserva_id is not null;
 
 alter table public.assistente_propostas enable row level security;
-revoke all on public.assistente_propostas from anon, authenticated, public;
+revoke all on public.assistente_propostas from anon, authenticated, public, service_role;
 grant select on public.assistente_propostas to authenticated;
 grant select, insert, update on public.assistente_propostas to service_role;   -- sem DELETE: proposta nunca se apaga
 drop policy if exists assistente_propostas_select on public.assistente_propostas;
