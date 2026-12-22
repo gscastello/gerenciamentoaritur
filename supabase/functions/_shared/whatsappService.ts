@@ -275,7 +275,8 @@ export const whatsappService = {
       p_type: payload.type ?? "passagem",
       p_route_point_code: payload.routePointCode ?? null,
       p_quantity: payload.quantity ?? 1,
-      p_unit_price: payload.unitPrice ?? 0,
+      // Arion: preço vazio segue null (a 197 grava vazio + a_confirmar); os outros caminhos mantêm 0
+      p_unit_price: payload.unitPrice ?? ((payload.extraData as { origem?: string } | undefined)?.origem === "agente" ? null : 0),
       p_payment_method: payload.paymentMethod ?? "dinheiro",
       p_pickup_neighborhood: payload.pickupNeighborhood ?? null,
       p_pickup_detail: payload.pickupDetail ?? null,

@@ -1319,7 +1319,7 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
       customerPhone: outro ? telPassageiro : ctx.telefone,
       routePointCode: ponto.code,
       quantity: pedido.quantidade,
-      unitPrice: valorUnitario,
+      unitPrice: preco.ok ? valorUnitario : null, // sem preço na tabela: nunca R$ 0 (197 marca a_confirmar)
       paymentMethod: pedido.formaPagamento,
       pickupNeighborhood: pedido.bairro,
       pickupDetail: pedido.enderecoEmbarque,
