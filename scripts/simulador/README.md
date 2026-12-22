@@ -89,3 +89,16 @@ deno run -A scripts/simulador/atender.ts [--so id,id] [--max 5] [--voltas 4]
 
 Uma linha por caso (`id resultado turnos= sinteticos=(sim/regra/agente/fixo) diferenças`) e o relatório JSON em
 `~/.simulador/relatorios/atender-*.json`. Sem resposta do agente ainda, imprime `PENDENTE <arquivo>` e sai com código 2.
+
+## Avaliação gratuita: um comando (`avaliar.ts`)
+
+```bash
+deno run -A scripts/simulador/avaliar.ts --base origin/main      # nova (esta pasta) x versão no ar (worktree em ~/.simulador/base-<sha>)
+deno run -A scripts/simulador/avaliar.ts --sem-base --max 20     # só a nova
+```
+
+Roda `atender.ts` (SIM_MODELO=arquivo) nas duas versões, imprime o placar de cada uma, repete 5x (`--rep 1..5`) os casos em
+que diferem e dá o veredito. Saída 0 = aprovada, 1 = erro novo, 2 = faltam respostas (`PENDENTE <arquivo>`). Quem responde
+é o Claude: um subagente Haiku por lote de pedidos, lendo `<chave>.pedido.txt` + `instrucoes-<hash>.txt` e gravando
+`<chave>.resposta.json` (`{"content":[{"type":"text"|"tool_use",...}]}`), sem abrir gabarito, espelho nem código; depois
+roda o comando de novo. Sem API paga, sem chave.
