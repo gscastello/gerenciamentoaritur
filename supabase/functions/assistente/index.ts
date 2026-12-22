@@ -10,7 +10,7 @@
 // Teto de gasto: settings.assistant_budget = { usd_mensal } (padrão US$ 20).
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-import { conversar, decidirProposta, gastoDoMes, montarContexto, registrarUso } from "../_shared/assistente.ts";
+import { conversar, decidirProposta, gastoDoMes, montarContexto, registrarUso, respostaDaDecisao } from "../_shared/assistente.ts";
 import { lerPedidoDeDecisao } from "../_shared/assistenteDecidir.ts";
 import { historicoValido } from "../_shared/assistentePuro.ts";
 import { transcreverFala, transcricaoPropriaLigada } from "../_shared/transcricao.ts";
@@ -81,6 +81,7 @@ Deno.serve(async (req: Request) => {
       "transcricao",
       { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
       Math.round(segundos * 5) / 100000, // US$ 0,003 por minuto
+      crypto.randomUUID(),
     );
     if (!texto) return json({ success: false, message: "Não entendi o áudio. Fale de novo, mais perto do celular." });
     return json({ success: true, texto });
@@ -97,7 +98,15 @@ Deno.serve(async (req: Request) => {
       const pedido = lerPedidoDeDecisao(body);
       if (!pedido.ok) return json({ success: false, message: pedido.mensagem }, pedido.status);
       const r = await decidirProposta(pedido.propostaId, pedido.decisao, ctx);
-      return json({ success: r.ok, message: r.mensagem, codigo: r.codigo, estado: r.estado, replay: r.replay });
+      return json({
+        success: r.ok,
+        message: r.mensagem,
+        codigo: r.codigo,
+        estado: r.estado,
+        replay: r.replay,
+        correlation_id: correlationId,
+        resposta: respostaDaDecisao(r, pedido.propostaId, ctx),
+      });
     }
 
     const historico = historicoValido(body?.mensagens);
@@ -112,9 +121,9 @@ Deno.serve(async (req: Request) => {
     }
     const inicio = Date.now();
     const r = await conversar(historico, ctx);
-    await registrarUso(userId, r.modelo, r.uso, r.custo);
+    await registrarUso(userId, r.modelo, r.uso, r.custo, correlationId);
     evento("assistente_pedido", { correlation_id: correlationId, papel, modelo: r.modelo, acoes: r.acoes.length, custo: r.custo, ms: Date.now() - inicio });
-    return json({ success: true, texto: r.texto, acoes: r.acoes, substituidas: r.substituidas, correcoes: r.correcoes, modelo: r.modelo });
+    return json({ success: true, texto: r.texto, acoes: r.acoes, substituidas: r.substituidas, correcoes: r.correcoes, modelo: r.modelo, correlation_id: correlationId, resposta: r.resposta });
   } catch (err) {
     evento("bot_erro", { etapa: "assistente", correlation_id: correlationId, erro: String(err).slice(0, 300) });
     return json({ success: false, message: "O assistente não conseguiu responder agora. Tente de novo em instantes." }, 500);

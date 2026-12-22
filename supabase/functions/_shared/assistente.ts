@@ -42,6 +42,9 @@ import {
   validarCostume,
   validarInstrucaoDoCliente,
 } from "./assistentePuro.ts";
+import { autorizar, ferramentasPermitidas } from "./autorizacaoPura.ts";
+import { rotear } from "./roteador.ts";
+import { estadoPadrao, type RespostaDoMotor } from "./contratoArion.ts";
 import { decidirPropostaVia, type Decidida, encerrarPendentesDaCorrecao, gravarPropostaVia } from "./assistenteDecidir.ts";
 import { argsDeCriacao, argsDeMudanca, codigoParaTexto, type PropostaParaGravar, valorSolicitado } from "./propostaPura.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
@@ -186,6 +189,13 @@ async function precoDaMudanca(ctx: Contexto, atual: Linha, m: Omit<AcaoMudar, "t
 // ---------------------------------------------------------------------------
 
 async function executarFerramenta(nome: string, a: Linha, ctx: Contexto): Promise<unknown> {
+  // o roteador diz o que é a ferramenta; autorizar é o ÚNICO ponto que confere o papel (o banco continua a autoridade)
+  const rota = rotear(nome);
+  if (!rota.ok) return { ok: false, erro: rota.erro };
+  if (rota.rota.natureza === "execucao") return { ok: false, erro: "Gravar só acontece por proposta confirmada." };
+  const aut = autorizar(ctx.papel, nome, { servidor: ctx.servidor });
+  if (!aut.ok) return { ok: false, erro: aut.erro };
+  evento("assistente_ferramenta", { correlation_id: ctx.correlationId, ferramenta: nome, motor: rota.rota.motor, natureza: rota.rota.natureza });
   switch (nome) {
     case "buscar_cliente": {
       let q = ctx.db.from("customers").select("id, name, phone, phone_secondary, bot_instructions").is("deleted_at", null).limit(8);
@@ -232,7 +242,6 @@ async function executarFerramenta(nome: string, a: Linha, ctx: Contexto): Promis
       };
     }
     case "ler_conversa": {
-      if (ctx.papel !== "admin") return { ok: false, erro: "Ler a conversa do WhatsApp é só para admin." };
       const { comDdi, semDdi } = telefonesDe(String(a.telefone ?? ""));
       if (!semDdi.length) return { ok: false, erro: "telefone inválido" };
       const { data: convs } = await ctx.db
@@ -362,7 +371,6 @@ async function executarFerramenta(nome: string, a: Linha, ctx: Contexto): Promis
       };
     }
     case "financeiro": {
-      if (!["admin", "financeiro"].includes(ctx.papel)) return { ok: false, erro: "Números do financeiro são só para admin/financeiro." };
       const de = String(a.de ?? "");
       const ate = String(a.ate ?? "");
       if (!/^\d{4}-\d{2}-\d{2}$/.test(de) || !/^\d{4}-\d{2}-\d{2}$/.test(ate) || ate < de || ate > somarDias(de, 400)) {
@@ -450,7 +458,6 @@ async function executarFerramenta(nome: string, a: Linha, ctx: Contexto): Promis
       return { ok: true, proposta: descreverAcao(acao, ctx.nomesDosPontos) };
     }
     case "conferir_agendados": {
-      if (ctx.papel !== "admin") return { ok: false, erro: "Conferir os Agendado do WhatsApp é só para admin." };
       const horas = Math.min(Math.max(Number(a.horas) || 30, 1), 96);
       const desde = new Date(Date.now() - horas * 3600_000).toISOString();
       const { data: marcas, error } = await ctx.db
@@ -579,7 +586,7 @@ async function executarFerramenta(nome: string, a: Linha, ctx: Contexto): Promis
       return { ok: true, proposta: descreverAcao(acao, ctx.nomesDosPontos) };
     }
     default:
-      return { ok: false, erro: `ferramenta desconhecida: ${nome}` };
+      return { ok: false, erro: `ferramenta sem implementação: ${nome}` };
   }
 }
 
@@ -587,7 +594,7 @@ async function executarFerramenta(nome: string, a: Linha, ctx: Contexto): Promis
 // Conversa com o modelo
 // ---------------------------------------------------------------------------
 
-async function chamarModelo(modelo: string, system: string, messages: Linha[]): Promise<Linha> {
+async function chamarModelo(modelo: string, system: string, messages: Linha[], ferramentas: readonly unknown[]): Promise<Linha> {
   const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
   if (!apiKey) throw new Error("Falta ANTHROPIC_API_KEY nos secrets da função.");
   const capaz = modelo === MODELOS.capaz;
@@ -605,7 +612,7 @@ async function chamarModelo(modelo: string, system: string, messages: Linha[]): 
       model: modelo,
       max_tokens: 8000,
       system,
-      tools: FERRAMENTAS_DO_ASSISTENTE,
+      tools: ferramentas,
       messages,
       cache_control: { type: "ephemeral" },
       output_config: { effort: "medium" },
@@ -629,11 +636,13 @@ export async function conversar(historico: MensagemDoChat[], ctx: Contexto, opco
     role: m.papel === "usuario" ? "user" : "assistant",
     content: i === historico.length - 1 ? `HOJE (São Luís):\n${calendarioParaOPrompt(new Date())}\n\nPEDIDO:\n${m.texto}` : m.texto,
   }));
+  // o modelo só enxerga as ferramentas que o papel pode chamar (financeiro não recebe propor_*)
+  const ferramentas = ferramentasPermitidas(FERRAMENTAS_DO_ASSISTENTE, ctx.papel, { servidor: ctx.servidor });
   const uso: Required<Omit<Uso, "cache_creation">> = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
   let custo = 0;
   let resposta: Linha = {};
   for (let volta = 0; volta < 8; volta++) {
-    resposta = await chamarModelo(modelo, system, messages);
+    resposta = await chamarModelo(modelo, system, messages, ferramentas);
     const u = (resposta.usage ?? {}) as Uso;
     for (const k of Object.keys(uso) as (keyof typeof uso)[]) uso[k] += Number(u[k] ?? 0);
     custo += custoUsd(String(resposta.model ?? modelo), u);
@@ -682,6 +691,15 @@ export async function conversar(historico: MensagemDoChat[], ctx: Contexto, opco
     modelo,
     uso,
     custo: Math.round(custo * 100000) / 100000,
+    correlation_id: ctx.correlationId,
+    resposta: {
+      request_id: crypto.randomUUID(),
+      correlation_id: ctx.correlationId,
+      proposal_id: propostas[0]?.proposta_id ?? null,
+      status: propostas.length ? "awaiting_confirmation" : "completed",
+      result: { propostas: propostas.map((p) => p.proposta_id) },
+      error: null,
+    } satisfies RespostaDoMotor,
   };
 }
 
@@ -866,6 +884,18 @@ export async function decidirProposta(propostaId: string, decisao: "confirmar" |
   });
 }
 
+/** Resposta padronizada de uma decisão (confirmar/recusar), com o estado REAL da proposta no banco. */
+export function respostaDaDecisao(d: Decidida, propostaId: string, ctx: Contexto): RespostaDoMotor {
+  return {
+    request_id: crypto.randomUUID(),
+    correlation_id: ctx.correlationId,
+    proposal_id: propostaId,
+    status: d.estado ? estadoPadrao("proposta", d.estado) : d.ok ? "completed" : "failed",
+    result: d.ok ? { mensagem: d.mensagem, replay: d.replay } : null,
+    error: d.ok ? null : { codigo: d.codigo, mensagem: d.mensagem },
+  };
+}
+
 /** Correção ou outro pedido durante o "Confirma?": as propostas pendentes são recusadas no banco (um "sim" depois não as confirma). */
 export async function encerrarPendentes(ids: string[], ctx: Contexto): Promise<number> {
   return await encerrarPendentesDaCorrecao(supabaseAdmin, { ids, userId: ctx.userId, correlationId: ctx.correlationId });
@@ -886,7 +916,13 @@ export async function gastoDoMes(): Promise<{ gasto: number; teto: number }> {
   return { gasto: Math.round(gasto * 100) / 100, teto };
 }
 
-export async function registrarUso(userId: string, modelo: string, uso: Required<Omit<Uso, "cache_creation">>, custo: number) {
+export async function registrarUso(
+  userId: string,
+  modelo: string,
+  uso: Required<Omit<Uso, "cache_creation">>,
+  custo: number,
+  correlationId: string,
+) {
   const { error } = await supabaseAdmin.from("assistente_uso").insert({
     user_id: userId,
     modelo,
@@ -895,6 +931,7 @@ export async function registrarUso(userId: string, modelo: string, uso: Required
     cache_leitura: uso.cache_read_input_tokens,
     cache_escrita: uso.cache_creation_input_tokens,
     custo_usd: custo,
+    correlation_id: correlationId,
   });
-  if (error) evento("bot_aviso", { aviso: "assistente_uso_nao_gravado", erro: error.message.slice(0, 200) });
+  if (error) evento("bot_aviso", { aviso: "assistente_uso_nao_gravado", correlation_id: correlationId, erro: error.message.slice(0, 200) });
 }

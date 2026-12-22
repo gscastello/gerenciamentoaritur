@@ -172,7 +172,7 @@ async function atender(req: Request): Promise<Resposta> {
     historico = [...historico, { papel: "usuario", texto: aviso ? `${texto}\n\n${aviso}` : texto }];
     const inicio = Date.now();
     const r = await conversar(historico, ctx, { voz: true });
-    await registrarUso(userId, r.modelo, r.uso, r.custo);
+    await registrarUso(userId, r.modelo, r.uso, r.custo, correlationId);
     // as pendentes já foram encerradas acima: só a proposta nova desta fala espera o "sim"
     const aguardando = r.acoes.map((a) => ({ id: a.proposta_id, descricao: a.descricao }));
     const fala = falaDaSiri(r.texto, aguardando.length > 0);

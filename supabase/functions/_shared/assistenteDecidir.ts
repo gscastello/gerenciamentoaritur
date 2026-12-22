@@ -3,6 +3,7 @@
 // derivado da tabela no servidor (callback `precoAtual`), nunca de valor_dito/args do navegador.
 // Sem Deno.env nem rede própria: o cliente do banco entra por parâmetro (teste com cliente falso).
 import { classificarResposta, decisaoDaResposta, PEDIDO_DE_CONFIRMACAO_EXPLICITA } from "./confirmacaoDaPropostaPura.ts";
+import { motorDoTipo } from "./roteador.ts";
 import { codigoParaTexto, type PropostaParaGravar } from "./propostaPura.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: linhas e respostas do banco
@@ -99,7 +100,7 @@ export async function gravarPropostaVia(
     p_correlation_id: o.correlationId,
     p_validade_min: 10,
     p_substituir: o.substituir || web.length > 0,
-    p_motor: "assistente",
+    p_motor: motorDoTipo(p.tipo),
   });
   if (error || !data?.success) {
     const codigo = String(data?.codigo ?? "FALHOU");
