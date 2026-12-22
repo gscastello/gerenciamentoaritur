@@ -6,10 +6,20 @@ cd "$(dirname "$0")/../database"
 # Achados conhecidos e documentados em tests/README.md: rodam e aparecem no log, mas não quebram o CI.
 INFORMATIVOS="04b-achado-sombra-sem-trava-no-banco.sql 07b-papel-sem-cadastro.sql"
 
+echo "== stub do Storage (a imagem não roda as migrações do storage-api) =="
+psql -X -q -v ON_ERROR_STOP=1 <<'SQL' || exit 1
+create schema if not exists storage;
+create table if not exists storage.buckets (id text primary key, name text not null);
+alter table storage.buckets add column if not exists public boolean default false;
+create table if not exists storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text);
+alter table storage.objects enable row level security;
+SQL
+
 echo "== migrações (ordem numérica) =="
+quebradas=""
 for f in $(ls | grep -E '^[0-9]+-.*\.sql$' | sort -t- -k1,1n -k2); do
   echo "-- $f"
-  psql -X -q -v ON_ERROR_STOP=1 -f "$f" >/dev/null || { echo "FALHOU ao aplicar $f"; exit 1; }
+  psql -X -q -v ON_ERROR_STOP=1 -f "$f" >/dev/null || { echo "FALHOU ao aplicar $f"; quebradas="$quebradas $f"; }
 done
 
 echo "== dado mínimo: o 1º usuário do Auth vira admin (fn_handle_new_auth_user) =="
@@ -26,4 +36,5 @@ for f in $(ls tests/*.sql | sort); do
     echo "FALHA $f"; echo "$out" | head -8; falhas=$((falhas+1))
   fi
 done
-[ "$falhas" -eq 0 ] || { echo "$falhas teste(s) de SQL falharam"; exit 1; }
+[ -z "$quebradas" ] || echo "migrações que falharam:$quebradas"
+[ "$falhas" -eq 0 ] && [ -z "$quebradas" ] || { echo "$falhas teste(s) de SQL falharam / migrações quebradas"; exit 1; }
