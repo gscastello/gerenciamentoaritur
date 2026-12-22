@@ -5,7 +5,6 @@ import { mockSupabase } from "./support/supabaseMock.js";
 
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-const BARRA = ["Início", "Agenda", "Rota", "Atendimento"];
 const liberar = (papeis) => [{ key: "arion_tela", value: { papeis } }];
 
 async function abrirMais(page) {
