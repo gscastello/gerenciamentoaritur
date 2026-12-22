@@ -253,3 +253,14 @@ Deno.test("cliente simulado: reservado e oferece a volta", () => {
   assertEquals(responderPorRegra(fala, GAB, NOME), "Sim, pode confirmar.");
   assertEquals(responderPorRegra(fala, [{ ...GAB[0], direction: "ida" }], NOME), "Não precisa");
 });
+
+Deno.test("avaliar: diferenças, placar e veredito dos 5 repetidos", async () => {
+  const { diferentes, placar, veredito } = await import("./avaliarPura.ts");
+  const n = [{ caso: "a", resultado: "certo" }, { caso: "b", resultado: "errado" }, { caso: "c", resultado: "pendente" }];
+  const b = [{ caso: "a", resultado: "certo" }, { caso: "b", resultado: "certo" }];
+  assertEquals(diferentes(n, b), ["b", "c"]);
+  assertEquals(placar(n), { certo: 1, errado: 1, pendente: 1 });
+  const rep = (r: string) => [{ caso: "b", resultado: r }];
+  assertEquals(veredito([rep("errado"), rep("errado"), rep("certo")], [rep("certo"), rep("certo"), rep("certo")], "b"), "erro_novo");
+  assertEquals(veredito([rep("errado"), rep("certo")], [rep("errado"), rep("certo")], "b"), "variacao");
+});
