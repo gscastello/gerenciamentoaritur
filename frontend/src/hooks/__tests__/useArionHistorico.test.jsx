@@ -13,10 +13,15 @@ import { useArionHistorico } from "../useArionHistorico.js";
 
 describe("useArionHistorico", () => {
   it("emite tela aberta e devolve os grupos do servidor", async () => {
-    historico.mockResolvedValue([{ correlation_id: "c1", propostas: [] }]);
+    historico.mockResolvedValue({
+      grupos: [{ correlation_id: "c1", propostas: [] }],
+      conversas: [],
+      conversasOk: false,
+    });
     const { result } = renderHook(() => useArionHistorico(10));
     expect(emit).toHaveBeenCalledWith("arion.tela_aberta");
     await waitFor(() => expect(result.current.grupos).toHaveLength(1));
+    expect(result.current.conversasOk).toBe(false);
     expect(historico).toHaveBeenCalledWith(10);
   });
 });

@@ -47,7 +47,11 @@ export const assistenteService = {
   /** Grupos por correlation_id das propostas da própria pessoa (modo `historico`, sem IA). */
   async historico(limite = 30) {
     const data = await chamar({ modo: "historico", limite });
-    return data.grupos ?? [];
+    return {
+      grupos: data.grupos ?? [],
+      conversas: data.conversas ?? [],
+      conversasOk: data.conversas_ok === true,
+    };
   },
 
   /** Estado real (no banco) dos cartões abertos; só os ids pedidos, só da própria pessoa. */
