@@ -2,12 +2,12 @@
 //
 // Assistente da equipe (issue #288): conversa com a Edge Function `assistente`,
 // que consulta o app com as permissões de quem está logado e só PROPÕE
-// gravações. Gravar é outra chamada (`executar`), feita pelo toque em
-// "Confirmar" no cartão da proposta.
+// gravações (cada proposta fica no banco com id e validade). Gravar é outra
+// chamada (`decidir`), só com o id da proposta e "confirmar" | "recusar".
 
 import { ServiceError, getCurrentUserId, supabase } from "../lib/supabaseClient";
 
-async function chamar(body) {
+async function chamar(body, { aceitaFalha = false } = {}) {
   const { data, error } = await supabase.functions.invoke("assistente", { body });
   if (error) {
     let msg = error.message;
@@ -22,7 +22,7 @@ async function chamar(body) {
       retryable: /fetch|network|timeout/i.test(msg || ""),
     });
   }
-  if (!data?.success) {
+  if (!data?.success && !aceitaFalha) {
     throw new ServiceError(data?.message || "O assistente não conseguiu atender.", {
       retryable: false,
     });
@@ -102,9 +102,20 @@ export const assistenteService = {
     if (!data?.success) throw new ServiceError(data?.message || "Não foi possível apagar a chave.");
   },
 
-  /** Grava uma proposta (criar, mudar ou cancelar) depois do "Confirmar". */
-  async executar(acao) {
-    const data = await chamar({ modo: "executar", acao });
-    return data.message ?? "Feito.";
+  /**
+   * Confirma ou recusa uma proposta guardada no servidor. O servidor decide e responde o estado:
+   * { ok, codigo, mensagem, replay }. Erro de rede ou "Atualize o app" (400) vira ServiceError.
+   */
+  async decidir(propostaId, decisao) {
+    const data = await chamar(
+      { modo: "decidir", proposta_id: propostaId, decisao },
+      { aceitaFalha: true },
+    );
+    return {
+      ok: data.success === true,
+      codigo: data.codigo ?? null,
+      mensagem: data.message ?? "",
+      replay: data.replay === true,
+    };
   },
 };

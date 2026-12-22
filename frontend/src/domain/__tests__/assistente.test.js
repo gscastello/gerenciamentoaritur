@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  cartaoDaDecisao,
+  cartaoRestaurado,
+  estadoDoCartao,
   pedidoDaPendencia,
   pendenciaProntaParaFechar,
   propostaParaAVoz,
@@ -40,10 +43,10 @@ describe("assistente na tela (#516)", () => {
   });
 
   it("a voz só confirma quando há uma proposta aberta na última resposta", () => {
-    const a = { id: "1", estado: "proposta" };
+    const a = { id: "1", estado: "aguardando" };
     expect(propostaParaAVoz([{ papel: "assistente", acoes: [a] }])).toBe(a);
     expect(
-      propostaParaAVoz([{ papel: "assistente", acoes: [a, { id: "2", estado: "proposta" }] }]),
+      propostaParaAVoz([{ papel: "assistente", acoes: [a, { id: "2", estado: "aguardando" }] }]),
     ).toBeNull();
     expect(
       propostaParaAVoz([
@@ -58,20 +61,26 @@ describe("assistente na tela (#516)", () => {
   it("a pendência pode ser fechada depois de gravar o que resolve", () => {
     const pedido = { papel: "usuario", pendencia: { id: "p1", assunto: "x" } };
     const com = (...acoes) => [pedido, { papel: "assistente", acoes }];
-    expect(pendenciaProntaParaFechar(com({ tipo: "criar", estado: "feita" }))).toEqual({
+    expect(pendenciaProntaParaFechar(com({ tipo: "criar", estado: "concluida" }))).toEqual({
       id: "p1",
       assunto: "x",
     });
-    expect(pendenciaProntaParaFechar(com({ tipo: "criar", estado: "proposta" }))).toBeNull();
-    expect(pendenciaProntaParaFechar(com({ tipo: "ensinar", estado: "feita" }))).toBeNull();
+    expect(pendenciaProntaParaFechar(com({ tipo: "criar", estado: "aguardando" }))).toBeNull();
+    expect(pendenciaProntaParaFechar(com({ tipo: "ensinar", estado: "concluida" }))).toBeNull();
     expect(
       pendenciaProntaParaFechar(
-        com({ tipo: "criar", estado: "feita" }, { tipo: "resolver_pendencia", estado: "feita" }),
+        com(
+          { tipo: "criar", estado: "concluida" },
+          { tipo: "resolver_pendencia", estado: "concluida" },
+        ),
       ),
     ).toBeNull();
     expect(
       pendenciaProntaParaFechar(
-        com({ tipo: "criar", estado: "feita" }, { tipo: "resolver_pendencia", estado: "proposta" }),
+        com(
+          { tipo: "criar", estado: "concluida" },
+          { tipo: "resolver_pendencia", estado: "aguardando" },
+        ),
       ),
     ).toBeNull();
     expect(pendenciaProntaParaFechar([{ papel: "usuario" }])).toBeNull();
@@ -82,9 +91,9 @@ describe("assistente na tela (#516)", () => {
     expect(textoParaFalar("**Preparei** a reserva de Maria (98 98888-7777). R$ 60,00.")).toBe(
       "Preparei a reserva de Maria. 60 reais.",
     );
-    expect(textoParaFalar("Preparei.", [{ estado: "proposta" }])).toBe("Preparei. Confirma?");
+    expect(textoParaFalar("Preparei.", [{ estado: "aguardando" }])).toBe("Preparei. Confirma?");
     expect(textoParaFalar("Duas.", [{}, {}])).toBe("Duas. Confira os cartões na tela.");
-    expect(textoParaFalar("Feito.", [{ estado: "feita" }])).toBe("Feito.");
+    expect(textoParaFalar("Feito.", [{ estado: "concluida" }])).toBe("Feito.");
     expect(textoParaFalar("a".repeat(500))).toHaveLength(320);
     expect(textoParaFalar(`Curta. ${"b".repeat(400)}.`)).toBe("Curta.");
     expect(textoParaFalar(null)).toBe("");
@@ -95,5 +104,60 @@ describe("assistente na tela (#516)", () => {
     expect(relogio(7900)).toBe("0:07");
     expect(relogio(61_000)).toBe("1:01");
     expect(relogio(-5)).toBe("0:00");
+  });
+
+  it("cartão vencido, substituído ou concluído nunca fica executável (5.5)", () => {
+    const agora = Date.parse("2026-12-22T12:00:00Z");
+    const aberta = { estado: "aguardando", expira_em: "2026-12-22T12:10:00Z" };
+    expect(estadoDoCartao(aberta, agora)).toBe("aguardando");
+    expect(estadoDoCartao({ ...aberta, expira_em: "2026-12-22T12:00:00Z" }, agora)).toBe(
+      "expirada",
+    );
+    expect(estadoDoCartao({ ...aberta, expira_em: "2026-12-22T11:00:00Z" }, agora)).toBe(
+      "expirada",
+    );
+    expect(estadoDoCartao({ estado: "concluida", expira_em: "2026-12-22T11:00:00Z" }, agora)).toBe(
+      "concluida",
+    );
+    expect(estadoDoCartao({ estado: "substituida" }, agora)).toBe("substituida");
+    expect(propostaParaAVoz([{ papel: "assistente", acoes: [aberta] }], agora)).toBe(aberta);
+    expect(
+      propostaParaAVoz(
+        [{ papel: "assistente", acoes: [{ ...aberta, expira_em: "2026-12-22T11:00:00Z" }] }],
+        agora,
+      ),
+    ).toBeNull();
+  });
+
+  it("a resposta do servidor decide o estado do cartão", () => {
+    expect(cartaoDaDecisao({ ok: true, codigo: "CONCLUIDA", mensagem: "Feito." })).toEqual({
+      estado: "concluida",
+      resultado: "Feito.",
+      replay: false,
+    });
+    expect(cartaoDaDecisao({ ok: true, replay: true, mensagem: "Reserva lançada." })).toMatchObject(
+      {
+        estado: "concluida",
+        replay: true,
+      },
+    );
+    expect(cartaoDaDecisao({ ok: false, codigo: "JA_EXECUTADA" })).toMatchObject({
+      estado: "concluida",
+      replay: true,
+    });
+    expect(cartaoDaDecisao({ ok: true, codigo: "RECUSADA" }).estado).toBe("recusada");
+    expect(cartaoDaDecisao({ ok: false, codigo: "EXPIRADA" }).estado).toBe("expirada");
+    expect(cartaoDaDecisao({ ok: false, codigo: "SUBSTITUIDA" }).estado).toBe("substituida");
+    expect(cartaoDaDecisao({ ok: false, codigo: "FALHOU" }).estado).toBe("falhou");
+    expect(cartaoDaDecisao({ ok: false, codigo: "INTERROMPIDA" }).estado).toBe("falhou");
+    expect(cartaoDaDecisao({ ok: false }).estado).toBe("falhou");
+  });
+
+  it("ao restaurar a sessão, 'executando' volta a 'aguardando'", () => {
+    expect(cartaoRestaurado({ estado: "executando", proposta_id: "x" })).toEqual({
+      estado: "aguardando",
+      proposta_id: "x",
+    });
+    expect(cartaoRestaurado({ estado: "concluida" })).toEqual({ estado: "concluida" });
   });
 });

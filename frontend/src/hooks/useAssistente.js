@@ -1,10 +1,12 @@
 // src/hooks/useAssistente.js
 //
 // Estado da conversa com o assistente da equipe (issue #288). A conversa fica
-// na sessão do navegador (troca de aba não apaga); cada proposta tem seu
-// estado: "proposta" → "gravando" → "feita" | "erro" | "descartada".
+// na sessão do navegador (troca de aba não apaga). Cada cartão guarda só o que o servidor
+// devolveu (proposta_id, estado, expira_em, texto): nada executável. O estado é o do servidor:
+// aguardando → executando → concluida | falhou | expirada | recusada | substituida.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { cartaoDaDecisao, cartaoRestaurado } from "../domain/assistente";
 import { assistenteService } from "../services/assistenteService";
 import { useAsyncAction } from "./useAsyncAction";
 
@@ -16,7 +18,9 @@ function lerSessao() {
   try {
     const bruto = window.sessionStorage.getItem(CHAVE);
     const lista = bruto ? JSON.parse(bruto) : [];
-    return Array.isArray(lista) ? lista : [];
+    return Array.isArray(lista)
+      ? lista.map((m) => (m.acoes ? { ...m, acoes: m.acoes.map(cartaoRestaurado) } : m))
+      : [];
   } catch {
     return [];
   }
@@ -37,7 +41,7 @@ function paraOModelo(m) {
   const propostas = (m.acoes ?? [])
     .map(
       (a) =>
-        `[proposta ${a.estado ?? "proposta"}: ${a.descricao}${a.resultado ? ` — ${a.resultado}` : ""}]`,
+        `[proposta ${a.estado ?? "aguardando"}: ${a.descricao}${a.resultado ? ` — ${a.resultado}` : ""}]`,
     )
     .join("\n");
   return { papel: "assistente", texto: [m.texto, propostas].filter(Boolean).join("\n") };
@@ -73,7 +77,11 @@ export function useAssistente() {
             id: novoId(),
             papel: "assistente",
             texto: r.texto,
-            acoes: (r.acoes ?? []).map((a) => ({ ...a, estado: "proposta" })),
+            acoes: (r.acoes ?? []).map((a) => ({
+              ...a,
+              id: a.proposta_id,
+              estado: a.estado ?? "aguardando",
+            })),
             correcoes: r.correcoes ?? [],
           },
         ]);
@@ -96,26 +104,29 @@ export function useAssistente() {
     );
   }, []);
 
-  const confirmar = useCallback(
-    async (acao) => {
-      mudarAcao(acao.id, { estado: "gravando", resultado: null });
+  const decidir = useCallback(
+    async (acao, decisao) => {
+      mudarAcao(acao.id, { estado: "executando", decisao, resultado: null, erro: null });
       try {
-        const resultado = await assistenteService.executar(acao);
-        mudarAcao(acao.id, { estado: "feita", resultado });
+        const r = await assistenteService.decidir(acao.proposta_id, decisao);
+        mudarAcao(acao.id, { ...cartaoDaDecisao(r), decisao: null });
       } catch (err) {
+        // sem resposta do servidor não se sabe se gravou: o cartão volta a aguardar e repetir é seguro (replay)
+        const msg = err?.message ?? "Não consegui falar com o servidor.";
         mudarAcao(acao.id, {
-          estado: "erro",
-          resultado: err?.message ?? "Não foi possível gravar.",
+          estado: "aguardando",
+          decisao: null,
+          erro: /Atualize o app/i.test(msg)
+            ? msg
+            : `${msg} Se já gravou, tocar de novo só mostra o resultado.`,
         });
       }
     },
     [mudarAcao],
   );
 
-  const descartar = useCallback(
-    (acao) => mudarAcao(acao.id, { estado: "descartada" }),
-    [mudarAcao],
-  );
+  const confirmar = useCallback((acao) => decidir(acao, "confirmar"), [decidir]);
+  const descartar = useCallback((acao) => decidir(acao, "recusar"), [decidir]);
 
   const limpar = useCallback(() => setMensagens([]), []);
 

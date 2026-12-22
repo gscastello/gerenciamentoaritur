@@ -33,6 +33,36 @@ export function pedidoDaPendencia(p) {
   };
 }
 
+/**
+ * Estado do cartão = o do servidor. "aguardando" com `expira_em` no passado já é "expirada":
+ * cartão vencido nunca fica executável (5.5). Só "aguardando" mostra Confirmar/Cancelar.
+ */
+export function estadoDoCartao(proposta, agora = Date.now()) {
+  const estado = proposta?.estado ?? "aguardando";
+  const vence = proposta?.expira_em ? Date.parse(proposta.expira_em) : Number.NaN;
+  return estado === "aguardando" && vence <= agora ? "expirada" : estado;
+}
+
+/** Resposta do modo "decidir" → o que o cartão passa a mostrar. Nunca devolve sucesso sem o servidor dizer. */
+export function cartaoDaDecisao({ ok, codigo, replay, mensagem }) {
+  const c = String(codigo ?? "").toUpperCase();
+  if (ok && c === "RECUSADA") return { estado: "recusada", resultado: mensagem, replay: false };
+  if (ok || c === "JA_EXECUTADA" || c === "ENVIO_PENDENTE")
+    return {
+      estado: "concluida",
+      resultado: mensagem,
+      replay: Boolean(replay) || c === "JA_EXECUTADA",
+    };
+  if (c === "EXPIRADA") return { estado: "expirada", resultado: mensagem, replay: false };
+  if (c === "SUBSTITUIDA") return { estado: "substituida", resultado: mensagem, replay: false };
+  return { estado: "falhou", resultado: mensagem, replay: false };
+}
+
+/** Cartão guardado na sessão: o que estava "executando" volta a "aguardando" (repetir é seguro, o servidor responde replay). */
+export function cartaoRestaurado(a) {
+  return a?.estado === "executando" ? { ...a, estado: "aguardando" } : a;
+}
+
 const SIM = new Set([
   "sim",
   "confirma",
@@ -72,9 +102,9 @@ export function respostaDaFala(fala) {
 }
 
 /** A única proposta em aberto da última resposta; com duas ou mais, a voz não escolhe. */
-export function propostaParaAVoz(mensagens) {
+export function propostaParaAVoz(mensagens, agora = Date.now()) {
   const ultima = [...(mensagens ?? [])].reverse().find((m) => m.papel === "assistente");
-  const abertas = (ultima?.acoes ?? []).filter((a) => a.estado === "proposta");
+  const abertas = (ultima?.acoes ?? []).filter((a) => estadoDoCartao(a, agora) === "aguardando");
   return abertas.length === 1 ? abertas[0] : null;
 }
 
@@ -86,10 +116,10 @@ export function pendenciaProntaParaFechar(mensagens) {
   const doPedido = [...(mensagens ?? [])].reverse().find((m) => m.pendencia?.id);
   if (!doPedido) return null;
   const depois = mensagens.slice(mensagens.indexOf(doPedido) + 1).flatMap((m) => m.acoes ?? []);
-  const fechada = depois.some((a) => a.tipo === "resolver_pendencia" && a.estado === "feita");
-  const resolveu = depois.some((a) => RESOLVEM.has(a.tipo) && a.estado === "feita");
+  const fechada = depois.some((a) => a.tipo === "resolver_pendencia" && a.estado === "concluida");
+  const resolveu = depois.some((a) => RESOLVEM.has(a.tipo) && a.estado === "concluida");
   // já há um cartão do assistente propondo fechar: não mostra dois
-  const proposto = depois.some((a) => a.tipo === "resolver_pendencia" && a.estado === "proposta");
+  const proposto = depois.some((a) => a.tipo === "resolver_pendencia" && a.estado === "aguardando");
   return resolveu && !fechada && !proposto ? doPedido.pendencia : null;
 }
 
@@ -109,7 +139,7 @@ export function textoParaFalar(texto, acoes = []) {
     if ((fala + f).length > 320) break;
     fala += f;
   }
-  const abertas = acoes.filter((a) => (a.estado ?? "proposta") === "proposta").length;
+  const abertas = acoes.filter((a) => estadoDoCartao(a) === "aguardando").length;
   const pergunta = abertas === 1 ? " Confirma?" : abertas > 1 ? " Confira os cartões na tela." : "";
   return `${fala.trim() || limpo.slice(0, 320)}${pergunta}`.trim();
 }

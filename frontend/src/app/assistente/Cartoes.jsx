@@ -1,5 +1,7 @@
 import { Check, Wrench, X } from "lucide-react";
-import { FadeIn, ProgressBar } from "../../ui/motion/index.js";
+import { useEffect, useState } from "react";
+import { estadoDoCartao } from "../../domain/assistente.js";
+import { FadeIn, Presence, ProgressBar } from "../../ui/motion/index.js";
 import { C } from "../tabShared.jsx";
 
 const TITULO_DA_ACAO = {
@@ -18,11 +20,31 @@ const TITULO_DA_ACAO = {
 };
 
 const ROTULO_ESTADO = {
-  gravando: "Gravando",
-  feita: "Feito",
-  erro: "Não gravou",
-  descartada: "Descartada",
+  executando: "Gravando",
+  concluida: "Feito",
+  falhou: "Não gravou",
+  expirada: "Expirada",
+  recusada: "Recusada",
+  substituida: "Substituída",
 };
+
+/** Linha de texto por estado; o resultado do servidor (ou a frase fixa) aparece por baixo. */
+const TEXTO_DO_ESTADO = {
+  expirada: "Essa proposta expirou e não pode mais ser confirmada. Peça de novo.",
+  recusada: "Nada foi alterado.",
+  substituida: "Foi trocada por uma proposta mais nova.",
+};
+
+/** Reavalia o cartão quando a validade chega, sem depender de outra ação na tela. */
+function useReavaliarNaValidade(expiraEm, ativo) {
+  const [, setAgora] = useState(0);
+  useEffect(() => {
+    const falta = Date.parse(expiraEm) - Date.now();
+    if (!ativo || !(falta > 0)) return undefined;
+    const t = setTimeout(() => setAgora((n) => n + 1), Math.min(falta + 50, 2 ** 31 - 1));
+    return () => clearTimeout(t);
+  }, [expiraEm, ativo]);
+}
 
 /** A primeira linha da proposta é o que decide (dia, sentido, quem); o resto, os detalhes. */
 function linhasDaProposta(descricao) {
@@ -31,18 +53,24 @@ function linhasDaProposta(descricao) {
 }
 
 export function CartaoDeAcao({ acao, onConfirmar, onDescartar }) {
-  const aberta = acao.estado === "proposta" || acao.estado === "erro";
+  useReavaliarNaValidade(acao.expira_em, acao.estado === "aguardando");
+  const estado = estadoDoCartao(acao);
+  const aberta = estado === "aguardando";
+  const ruim = estado === "falhou" || estado === "expirada" || Boolean(acao.erro);
   const titulo = TITULO_DA_ACAO[acao.tipo] ?? "Ação";
   const { primeira, resto } = linhasDaProposta(acao.descricao);
+  const fixo = TEXTO_DO_ESTADO[estado];
+  const resultado = acao.resultado || fixo;
   return (
     <FadeIn
       variant="pop"
-      data-acao={acao.estado}
+      data-acao={estado}
       className="rounded-2xl mt-3 overflow-hidden"
       style={{
         background: C.panel2,
-        boxShadow: `inset 0 0 0 1px ${acao.estado === "erro" ? C.red : aberta ? C.rubro : C.border}`,
-        opacity: acao.estado === "descartada" ? 0.55 : 1,
+        boxShadow: `inset 0 0 0 1px ${ruim ? C.red : aberta ? C.rubro : C.border}`,
+        opacity:
+          estado === "recusada" || estado === "substituida" || estado === "expirada" ? 0.65 : 1,
         transition: "opacity var(--motion-base) var(--ease-out-quart)",
       }}
     >
@@ -52,15 +80,19 @@ export function CartaoDeAcao({ acao, onConfirmar, onDescartar }) {
           style={{ color: C.inkSoft }}
         >
           <span>{titulo}</span>
-          {acao.estado !== "proposta" && (
-            <span
-              className="flex items-center gap-1 font-semibold"
-              style={{ color: acao.estado === "erro" ? C.red : C.ink }}
-            >
-              {acao.estado === "feita" && <Check size={14} />}
-              {ROTULO_ESTADO[acao.estado] ?? acao.estado}
-            </span>
-          )}
+          <Presence when={!aberta} duration={120}>
+            {() => (
+              <span
+                className="flex items-center gap-1 font-semibold"
+                style={{ color: ruim ? C.red : C.ink }}
+              >
+                {estado === "concluida" && <Check size={14} />}
+                {estado === "concluida" && acao.replay
+                  ? "Já foi concluída"
+                  : (ROTULO_ESTADO[estado] ?? estado)}
+              </span>
+            )}
+          </Presence>
         </div>
         <div className="text-[16px] font-semibold mt-1 leading-snug" style={{ color: C.ink }}>
           {primeira}
@@ -75,40 +107,56 @@ export function CartaoDeAcao({ acao, onConfirmar, onDescartar }) {
             {acao.aviso}
           </div>
         )}
-        {acao.resultado && (
-          <div
-            className="text-[13px] mt-2"
-            style={{ color: acao.estado === "erro" ? C.red : C.inkSoft }}
-          >
-            {acao.resultado}
+        {acao.valor_solicitado != null && (
+          <div className="text-[13px] mt-1" style={{ color: C.rota }}>
+            O valor pedido (R$ {String(acao.valor_solicitado).replace(".", ",")}) difere da tabela:
+            vale a tabela.
           </div>
         )}
-        {acao.estado === "gravando" && (
+        {acao.erro && (
+          <div className="text-[13px] mt-2" style={{ color: C.red }}>
+            {acao.erro}
+          </div>
+        )}
+        {resultado && (
+          <div
+            className="text-[13px] mt-2"
+            role={estado === "falhou" ? "alert" : undefined}
+            style={{ color: ruim ? C.red : C.inkSoft }}
+          >
+            {resultado}
+          </div>
+        )}
+        {estado === "executando" && (
           <div className="mt-3">
-            <ProgressBar label="Gravando no app" />
+            <ProgressBar
+              label={acao.decisao === "recusar" ? "Cancelando a proposta" : "Gravando no app"}
+            />
           </div>
         )}
       </div>
-      {aberta && (
-        <div className="flex gap-2 px-3 pb-3">
-          <button
-            type="button"
-            onClick={() => onConfirmar(acao)}
-            className="btn-press flex-1 flex items-center justify-center gap-2 rounded-xl min-h-[48px] text-[15px] font-semibold"
-            style={{ background: C.brand, color: C.onBrand }}
-          >
-            <Check size={17} /> {acao.estado === "erro" ? "Tentar de novo" : "Confirmar"}
-          </button>
-          <button
-            type="button"
-            onClick={() => onDescartar(acao)}
-            className="btn-press flex items-center justify-center gap-1.5 rounded-xl min-h-[48px] px-4 text-[15px]"
-            style={{ background: C.panel, color: C.inkSoft }}
-          >
-            <X size={16} /> Descartar
-          </button>
-        </div>
-      )}
+      <Presence when={aberta} duration={120}>
+        {() => (
+          <div className="flex gap-2 px-3 pb-3">
+            <button
+              type="button"
+              onClick={() => onConfirmar(acao)}
+              className="btn-press flex-1 flex items-center justify-center gap-2 rounded-xl min-h-[48px] text-[15px] font-semibold"
+              style={{ background: C.brand, color: C.onBrand }}
+            >
+              <Check size={17} /> {acao.erro ? "Tentar de novo" : "Confirmar"}
+            </button>
+            <button
+              type="button"
+              onClick={() => onDescartar(acao)}
+              className="btn-press flex items-center justify-center gap-1.5 rounded-xl min-h-[48px] px-4 text-[15px]"
+              style={{ background: C.panel, color: C.inkSoft }}
+            >
+              <X size={16} /> Cancelar
+            </button>
+          </div>
+        )}
+      </Presence>
     </FadeIn>
   );
 }

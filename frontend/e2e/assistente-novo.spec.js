@@ -12,6 +12,12 @@ const responder = (route, corpo) =>
     body: JSON.stringify({ success: true, ...corpo }),
   });
 
+const PROPOSTA = {
+  proposta_id: "55555555-5555-4555-8555-555555555555",
+  estado: "aguardando",
+  expira_em: "2099-01-01T00:00:00Z",
+};
+
 const PENDENCIA = {
   id: "p-1",
   source: "whatsapp",
@@ -84,10 +90,17 @@ test("Pendências: resolve com o assistente e só depois sai da lista", async ({
   await page.route("**/functions/v1/assistente", (route) => {
     const b = route.request().postDataJSON();
     pedidos.push(b);
-    if (b.modo === "executar") return responder(route, { message: "Reserva lançada." });
+    if (b.modo === "decidir")
+      return responder(route, { codigo: "CONCLUIDA", message: "Reserva lançada." });
     return responder(route, {
       texto: "Eram 2 adultos e uma criança de colo.",
-      acoes: [{ id: "a1", tipo: "criar", descricao: "Volta 30/11 · Maria\n2 × Pirapemas" }],
+      acoes: [
+        {
+          ...PROPOSTA,
+          tipo: "criar",
+          descricao: "Volta 30/11 · Maria\n2 × Pirapemas",
+        },
+      ],
     });
   });
   const resolvidas = [];
@@ -153,10 +166,11 @@ test("Assistente por voz: a fala vira pedido e o sim confirma a proposta", async
     const b = route.request().postDataJSON();
     pedidos.push(b);
     if (b.modo === "transcrever") return responder(route, { texto: falas.shift() });
-    if (b.modo === "executar") return responder(route, { message: "Reserva cancelada." });
+    if (b.modo === "decidir")
+      return responder(route, { codigo: "CONCLUIDA", message: "Reserva cancelada." });
     return responder(route, {
       texto: "Vou cancelar.",
-      acoes: [{ id: "a1", tipo: "cancelar", descricao: "Cancelar: Ida 25/11 · Maria" }],
+      acoes: [{ ...PROPOSTA, tipo: "cancelar", descricao: "Cancelar: Ida 25/11 · Maria" }],
     });
   });
   await page.goto("/");
@@ -169,7 +183,7 @@ test("Assistente por voz: a fala vira pedido e o sim confirma a proposta", async
   await falar();
   await expect(page.getByText("cancele a ida da Maria")).toBeVisible();
   await expect(page.getByText("Cancelar: Ida 25/11 · Maria")).toBeVisible();
-  expect(pedidos.some((p) => p.modo === "executar")).toBe(false);
+  expect(pedidos.some((p) => p.modo === "decidir")).toBe(false);
   await falar();
   await expect(page.getByText("Reserva cancelada.")).toBeVisible();
   expect(pedidos[0].tipo).toBe("audio/mp4");
