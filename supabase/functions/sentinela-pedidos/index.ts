@@ -9,6 +9,7 @@
 //
 // Deploy: verify_jwt = false (a autenticação é a chave da rotina).
 
+import { executarAutoaperfeicoamento } from "../_shared/autoaperfeicoamentoRun.ts";
 import { contatoInterno } from "../_shared/contatosInternos.ts";
 import { diaCivil } from "../_shared/agentePuro.ts";
 import { chatwootClient } from "../_shared/chatwootClient.ts";
@@ -171,6 +172,8 @@ Deno.serve(async (req: Request) => {
   if (autorizada !== true) return json({ success: false, message: "Não autorizado." }, 401);
 
   const corpo = await req.json().catch(() => ({}));
+  // Arion P3 (#833): rotina diária de autoaperfeiçoamento, sem IA paga; só grava lições em `proposta`
+  if (corpo?.autoaperfeicoar) return json({ success: true, resumo: await executarAutoaperfeicoamento() });
   // áudios antigos sem texto de uma conversa: o bot transcreve agora (issue #482)
   if (Number(corpo?.transcrever)) {
     const feitas = await transcreverAudiosAntigos(

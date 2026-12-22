@@ -267,11 +267,11 @@ Deno.serve(async (req: Request) => {
   if (!chave || autorizada !== true) return json({ success: false, message: "Não autorizado." }, 401);
 
   const corpo = await req.json().catch(() => ({}));
-  // TESTE GRÁTIS por padrão (dono, 25/11 — issue #537): sem {"pago": true} nada chama a IA paga nem a internet
-  const pago = corpo?.pago === true;
-  travarCusto(!pago);
-  if (!pago && (corpo?.atendente === true || Array.isArray(corpo?.turnos) || corpo?.fresco === true)) {
-    return json({ success: false, message: "Este teste chama a IA paga. Só com {\"pago\": true}, autorizado pelo dono." }, 402);
+  // Avaliação paga NÃO existe mais (dono, 22/12): nunca chama a IA paga nem a internet. A avaliação com IA é o
+  // `scripts/simulador/avaliar.ts` (agentes do plano, sem chave).
+  travarCusto(true);
+  if (corpo?.pago === true || corpo?.atendente === true || Array.isArray(corpo?.turnos) || corpo?.fresco === true) {
+    return json({ success: false, message: "Avaliação paga foi desligada. Use scripts/simulador/avaliar.ts (gratuito)." }, 402);
   }
   // prova de turnos soltos (issue #524): a resposta do atendente a mensagens reais, sem enviar nem gravar
   if (Array.isArray(corpo?.turnos)) {
