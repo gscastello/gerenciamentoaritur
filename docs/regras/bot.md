@@ -609,3 +609,10 @@ As taxas são puras em `domain/arionPainel.js` e valem só entre os casos já en
 
 **Qualidade do Arion sem IA** (issue #741, mig. 171 `rpc_arion_qualidade`, só admin, só leitura, US$ 0): cartão no Sistema → Arion com tendência diária (fuso de São Luís) de pendência/correção do revisor, correções registradas, reservas criadas por operação do bot canceladas em 24 h, divergência de verificação, custo por reserva criada (ia_custos + revisoes_reservas.custo + assistente_uso ÷ reservas do dia) e tempo até a primeira saída.
 Limites ditos na tela: `whatsapp_messages` não diz se a saída é do bot ou da equipe (tempo vale para os dois, até 1 h); "reserva mexida depois do Agendado ☑️" não tem sinal confiável e não é medida; `bot_operacoes` estava vazia ao criar, então os itens de operação saem "sem dado" e nunca 0%.
+
+## Autoaperfeiçoamento do Arion (P3, #833)
+Rotina diária `arion-autoaperfeicoamento` (04:50, chama `sentinela-pedidos` com `{"autoaperfeicoar":1}`; sem IA paga).
+`autoaperfeicoamentoPura`: correção recorrente da equipe (`bot_correcoes`, 2+ iguais, sem dado pessoal nem preço) vira lição
+`proposta` (origem `arion`), testada pela regressão offline (`regressaoDaLicaoPura`). Reprovada nasce `recusada`; aprovada
+espera o dono. Nunca ativa sozinha: ativar é do dono no painel (`bot_licoes_trava`). `decidirDaProposta` aceita um replay
+(erros antes/depois) para os agentes Claude do plano; sem replay não há como ser `ativar`. Log: `bot_autoaperfeicoamento`.
