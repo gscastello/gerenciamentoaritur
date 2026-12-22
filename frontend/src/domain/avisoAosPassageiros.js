@@ -2,7 +2,7 @@
 // horário do ponto DELE (os mesmos da Agenda: route_points.base_time + a Ida da segunda mais cedo).
 // Regras puras — sem React, sem I/O. Quem envia é a Edge Function avisar-passageiros.
 
-import { shiftHour } from "./horarios.js";
+import { horasMaisCedo, shiftHour } from "./horarios.js";
 
 const SEMANA = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
 const TRATAMENTOS = new Set([
@@ -47,7 +47,6 @@ export const TIPOS_DE_AVISO = [
 export const textoPadraoDoTipo = (tipo) =>
   (TIPOS_DE_AVISO.find((t) => t.id === tipo) ?? TIPOS_DE_AVISO[0]).texto;
 
-const ehSegunda = (data) => new Date(`${data}T12:00:00Z`).getUTCDay() === 1;
 const somarDias = (dia, n) => {
   const d = new Date(`${dia}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
@@ -77,7 +76,7 @@ export function nomeDoAviso(nome) {
   return capitalizar(p);
 }
 
-/** Horário do ponto na data: na segunda a Ida sai `horas` mais cedo (ajuste ligado). */
+/** Horário do ponto na data: na segunda (ou terça depois de feriado) a Ida sai mais cedo (ajuste ligado). */
 export function horarioDoPonto(
   horaBase,
   data,
@@ -85,11 +84,8 @@ export function horarioDoPonto(
   { segundaAtiva = true, segundaHoras = 1 } = {},
 ) {
   if (!/^\d{2}:\d{2}/.test(String(horaBase ?? ""))) return null;
-  return shiftHour(
-    String(horaBase).slice(0, 5),
-    direcao === "ida" && segundaAtiva && ehSegunda(data),
-    segundaHoras,
-  );
+  const cedo = direcao === "ida" && segundaAtiva ? horasMaisCedo(data, segundaHoras) : 0;
+  return shiftHour(String(horaBase).slice(0, 5), cedo > 0, cedo);
 }
 
 /** "de amanhã, segunda (16/11)", "de hoje, domingo (15/11)", "de terça (17/11)". */
@@ -161,10 +157,14 @@ export function montarAvisos({
 }) {
   const ordemDoPonto = new Map((pontos ?? []).map((p, i) => [p.id, i]));
   const pontoPorId = new Map((pontos ?? []).map((p) => [p.id, p]));
-  const avisoDoDia =
-    tipo !== "em_rota" && direcao === "ida" && segundaAtiva && ehSegunda(data)
-      ? `como é segunda, a Ida sai ${segundaHoras === 1 ? "1 hora" : `${segundaHoras} horas`} mais cedo.`
-      : "";
+  const cedo =
+    tipo !== "em_rota" && direcao === "ida" && segundaAtiva ? horasMaisCedo(data, segundaHoras) : 0;
+  // terça só adianta quando a segunda foi feriado
+  const motivo =
+    new Date(`${data}T12:00:00Z`).getUTCDay() === 1 ? "é segunda" : "segunda foi feriado";
+  const avisoDoDia = cedo
+    ? `como ${motivo}, a Ida sai ${cedo === 1 ? "1 hora" : `${cedo} horas`} mais cedo.`
+    : "";
   const ultimo = new Map();
   for (const a of avisos ?? []) {
     // "já avisado" é por tipo: o lembrete não conta como pedido de confirmação

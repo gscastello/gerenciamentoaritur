@@ -64,6 +64,7 @@ test("'Tornar extra' marca a reserva e ela vai para EXTRAS", async ({ page }) =>
   await abrirAgenda(page);
   const linha = page.locator("div.row-hover", { hasText: "Rita Normal" });
   await linha.getByRole("button", { name: /^Mais ações/ }).click();
+  page.once("dialog", (d) => d.accept()); // pede confirmação
   await page.getByRole("dialog").getByRole("button", { name: "Tornar extra" }).click();
   await expect.poll(() => corpo).toMatchObject({ p_reservation_id: "n-1", p_extra: true });
   await expect(page.getByText("5 passagens · fora das vagas").first()).toBeVisible();

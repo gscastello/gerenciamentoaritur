@@ -1,4 +1,6 @@
-import { Check, Wrench, X } from "lucide-react";
+import { Check, UserPlus, Wrench, X } from "lucide-react";
+import { useState } from "react";
+import { podeLancarComoExtra } from "../../domain/assistente.js";
 import { FadeIn, ProgressBar } from "../../ui/motion/index.js";
 import { C } from "../tabShared.jsx";
 
@@ -34,6 +36,7 @@ export function CartaoDeAcao({ acao, onConfirmar, onDescartar }) {
   const aberta = acao.estado === "proposta" || acao.estado === "erro";
   const titulo = TITULO_DA_ACAO[acao.tipo] ?? "Ação";
   const { primeira, resto } = linhasDaProposta(acao.descricao);
+  const [querExtra, setQuerExtra] = useState(false);
   return (
     <FadeIn
       variant="pop"
@@ -89,6 +92,52 @@ export function CartaoDeAcao({ acao, onConfirmar, onDescartar }) {
           </div>
         )}
       </div>
+      {podeLancarComoExtra(acao) && (
+        <div className="px-3 pb-2">
+          {querExtra ? (
+            <FadeIn
+              className="rounded-xl px-3 py-3"
+              style={{ background: C.panel, boxShadow: `inset 0 0 0 1px ${C.border}` }}
+            >
+              <div className="text-[14px] leading-snug" style={{ color: C.ink }}>
+                A viagem está lotada. Lançar como extra? Não ocupa vaga e o passageiro fica na
+                parada dele.
+              </div>
+              <div className="flex gap-2 mt-2.5">
+                <button
+                  type="button"
+                  onClick={() => onConfirmar(acao, { comoExtra: true })}
+                  className="btn-press flex-1 flex items-center justify-center gap-2 rounded-xl min-h-[48px] text-[15px] font-semibold"
+                  style={{ background: C.brand, color: C.onBrand }}
+                >
+                  <Check size={17} /> Sim, lançar como extra
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQuerExtra(false)}
+                  className="btn-press flex items-center justify-center rounded-xl min-h-[48px] px-4 text-[15px]"
+                  style={{ background: C.panel2, color: C.inkSoft }}
+                >
+                  Voltar
+                </button>
+              </div>
+            </FadeIn>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setQuerExtra(true)}
+              className="btn-press w-full flex items-center justify-center gap-2 rounded-xl min-h-[48px] text-[15px] font-semibold"
+              style={{
+                background: C.panel,
+                color: C.ink,
+                boxShadow: `inset 0 0 0 1px ${C.border}`,
+              }}
+            >
+              <UserPlus size={17} /> Lançar como extra
+            </button>
+          )}
+        </div>
+      )}
       {aberta && (
         <div className="flex gap-2 px-3 pb-3">
           <button

@@ -1,12 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { diaSemana, isMonday, shiftHour } from "../horarios.js";
+import { diaSemana, horasMaisCedo, shiftHour } from "../horarios.js";
 
-describe("isMonday", () => {
-  it("true só na segunda-feira", () => {
-    expect(isMonday("2026-08-31")).toBe(true); // segunda
-    expect(isMonday("2026-09-01")).toBe(false); // terça
-    expect(isMonday("2026-09-06")).toBe(false); // domingo
-    expect(isMonday("2026-09-07")).toBe(true); // segunda
+describe("horasMaisCedo (issue #529)", () => {
+  it("segunda comum adianta; os outros dias não", () => {
+    expect(horasMaisCedo("2026-08-31")).toBe(1);
+    expect(horasMaisCedo("2026-09-01")).toBe(0); // terça
+    expect(horasMaisCedo("2026-09-06")).toBe(0); // domingo
+    expect(horasMaisCedo("2026-08-31", 2)).toBe(2);
+  });
+
+  it("segunda de feriado sai no horário normal e a terça adianta", () => {
+    expect(horasMaisCedo("2026-09-07")).toBe(0);
+    expect(horasMaisCedo("2026-09-08")).toBe(1);
+    expect(horasMaisCedo("2027-11-15")).toBe(0);
+    expect(horasMaisCedo("2027-11-16", 2)).toBe(2);
   });
 });
 

@@ -496,7 +496,10 @@ async function executarFerramenta(nome: string, a: Linha, ctx: Contexto): Promis
       if (!d || d.status !== "pronta") return { ok: false, erro: "Reserva pronta não encontrada (use o id de pendencias)." };
       const resumo = `${d.direction === "ida" ? "Ida" : "Volta"} ${String(d.trip_date).split("-").reverse().slice(0, 2).join("/")} · ${
         d.customer_name || "(sem nome)"
-      } · ${ctx.nomesDosPontos[d.route_point_code] ?? d.route_point_code ?? "encomenda"}${d.pickup_detail ? `, ${d.pickup_detail}` : ""}`;
+      } · ${ctx.nomesDosPontos[d.route_point_code] ?? d.route_point_code ?? "encomenda"}${d.pickup_detail ? `, ${d.pickup_detail}` : ""}${
+        // a mesma quantidade que o "Confirmar" grava (executarAcao)
+        d.type === "encomenda" ? "" : ` · ${d.quantity ?? 1} passagem(ns)`
+      }`;
       const acao: Acao = {
         tipo: nome === "propor_lancar_rascunho" ? "lancar_rascunho" : "descartar_rascunho",
         rascunho_id: d.id,
@@ -684,6 +687,7 @@ export async function executarAcao(bruta: Linha, ctx: Contexto): Promise<{ ok: b
         embarque: d.pickup_detail,
         desembarque: d.dropoff_location,
         pagamento: "dinheiro",
+        fora_lotacao: bruta.fora_lotacao,
       },
       ctx,
       `assistente-rascunho-${d.id}`,
@@ -767,6 +771,7 @@ async function criarReserva(bruta: Linha, ctx: Contexto, chave: string): Promise
     const a = v.acao;
     const { valor } = await precoDaCriacao(ctx, a); // recalculado aqui: nunca o valor do navegador
     const semEndereco = /a confirmar/i.test(a.embarque ?? "");
+    const extra = bruta.fora_lotacao === true;
     const { data, error } = await ctx.db.rpc("rpc_create_reservation", {
       p_trip_date: a.data,
       p_direction: a.sentido,
@@ -782,14 +787,16 @@ async function criarReserva(bruta: Linha, ctx: Contexto, chave: string): Promise
       p_dropoff_location: a.desembarque,
       p_dropoff_area: a.desembarque ? areaDoDesembarque(a.desembarque, ctx.areas[a.sentido]) : null,
       p_status: "confirmada",
-      p_extra_data: { origem: "assistente", ...(semEndereco ? { a_confirmar: ["endereco"] } : {}) },
+      // extra (database/61, #547): a equipe escolheu lançar fora da lotação no cartão
+      p_extra_data: { origem: "assistente", ...(semEndereco ? { a_confirmar: ["endereco"] } : {}), ...(extra ? { fora_lotacao: true } : {}) },
       // idempotente: dois toques em "Confirmar" não duplicam
       p_whatsapp_source_message_id: chave,
       p_created_by: ctx.userId,
     });
     if (error || !data?.success) return { ok: false, mensagem: String(error?.message ?? data?.message ?? "A reserva foi recusada.") };
-    evento("assistente_acao", { tipo: "criar", ok: true });
-    return { ok: true, mensagem: data.message === "created" || data.status ? "Reserva lançada na Agenda." : "Reserva já estava lançada." };
+    evento("assistente_acao", { tipo: "criar", ok: true, extra });
+    const lancada = extra ? "Reserva lançada na Agenda como extra." : "Reserva lançada na Agenda.";
+    return { ok: true, mensagem: data.message === "created" || data.status ? lancada : "Reserva já estava lançada." };
   }
 }
 
