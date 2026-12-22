@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  cartaoComEstadoDoServidor,
   cartaoDaDecisao,
   cartaoRestaurado,
   estadoDoCartao,
@@ -186,5 +187,78 @@ describe("assistente na tela (#516)", () => {
       proposta_id: "x",
     });
     expect(cartaoRestaurado({ estado: "concluida" })).toEqual({ estado: "concluida" });
+  });
+});
+
+describe("cartaoComEstadoDoServidor (Fase 3 da tela ARION)", () => {
+  const AGORA = Date.parse("2026-12-22T15:00:00Z");
+  const FUTURO = new Date(AGORA + 60000).toISOString();
+  const PASSADO = new Date(AGORA - 60000).toISOString();
+  const cartao = (extra) => ({
+    proposta_id: "p",
+    estado: "aguardando",
+    expira_em: FUTURO,
+    ...extra,
+  });
+  const c = (a, l) => cartaoComEstadoDoServidor(a, l, AGORA);
+
+  it("sem linha, mantém o mesmo objeto", () => {
+    const a = cartao();
+    expect(c(a, undefined)).toBe(a);
+    expect(c(a, null)).toBe(a);
+    expect(cartaoComEstadoDoServidor(a, undefined)).toBe(a);
+  });
+
+  it("estado final do servidor vence o da tela", () => {
+    for (const estado of ["concluida", "falhou", "recusada", "expirada", "substituida"]) {
+      const r = c(cartao({ estado: "executando", resultado: "x", erro: "y" }), {
+        estado,
+        expira_em: FUTURO,
+      });
+      expect(r.estado).toBe(estado);
+      expect(r.resultado).toBeNull();
+      expect(r.replay).toBe(false);
+      expect(r.proposta_id).toBe("p");
+    }
+    expect(c(cartao(), { estado: "falhou", motivo: "Sem vaga." }).erro).toBe("Sem vaga.");
+    expect(c(cartao(), { estado: "falhou" }).erro).toBeNull();
+    expect(c(cartao(), { estado: "concluida", motivo: "m" }).erro).toBeNull();
+  });
+
+  it("o mesmo estado final não mexe no cartão (guarda o resultado)", () => {
+    const a = cartao({ estado: "concluida", resultado: "Feito." });
+    expect(c(a, { estado: "concluida" })).toBe(a);
+  });
+
+  it("aguardando vencida vira expirada", () => {
+    const r = c(cartao({ resultado: "x" }), { estado: "aguardando", expira_em: PASSADO });
+    expect(r).toMatchObject({
+      estado: "expirada",
+      resultado: null,
+      erro: null,
+      expira_em: PASSADO,
+    });
+    expect(c(cartao({ expira_em: PASSADO }), { estado: "aguardando" }).estado).toBe("expirada");
+    expect(
+      c(cartao({ expira_em: PASSADO }), { estado: "aguardando", expira_em: FUTURO }).estado,
+    ).toBe("aguardando");
+  });
+
+  it("aguardando válida mantém; validade nova do servidor é aplicada", () => {
+    const a = cartao();
+    expect(c(a, { estado: "aguardando", expira_em: FUTURO })).toBe(a);
+    expect(c(a, { estado: "aguardando" })).toBe(a);
+    const depois = new Date(AGORA + 120000).toISOString();
+    expect(c(a, { estado: "aguardando", expira_em: depois })).toEqual({ ...a, expira_em: depois });
+    const exec = cartao({ estado: "executando" });
+    expect(c(exec, { estado: "aguardando", expira_em: FUTURO })).toBe(exec);
+  });
+
+  it("nunca volta de terminal para aguardando", () => {
+    for (const estado of ["concluida", "falhou", "recusada", "expirada", "substituida"]) {
+      const a = cartao({ estado });
+      expect(c(a, { estado: "aguardando", expira_em: FUTURO })).toBe(a);
+      expect(c(a, { estado: "aguardando", expira_em: PASSADO })).toBe(a);
+    }
   });
 });
