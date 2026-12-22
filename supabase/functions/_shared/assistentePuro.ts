@@ -181,7 +181,7 @@ export const TIPOS_DE_LICAO_ENSINADA = [
 ] as const;
 export type TipoDeLicao = (typeof TIPOS_DE_LICAO_ENSINADA)[number];
 export type CidadeDoLugar = "pirapemas" | "cantanhede" | "sao_luis";
-const NOME_DO_TIPO: Record<TipoDeLicao, string> = {
+export const NOME_DO_TIPO: Record<TipoDeLicao, string> = {
   operacao: "operação",
   fato: "informação",
   negocio: "regra da empresa",
@@ -190,7 +190,7 @@ const NOME_DO_TIPO: Record<TipoDeLicao, string> = {
   linguagem_cliente: "jeito de o cliente falar",
   estilo_atendente: "jeito de atender",
 };
-const NOME_DA_CIDADE_DO_LUGAR: Record<CidadeDoLugar, string> = {
+export const NOME_DA_CIDADE_DO_LUGAR: Record<CidadeDoLugar, string> = {
   pirapemas: "Pirapemas",
   cantanhede: "Cantanhede",
   sao_luis: "São Luís",

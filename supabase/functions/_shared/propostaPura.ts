@@ -1,7 +1,7 @@
 // Passo 1.5 (#841): montagem pura dos argumentos de uma proposta do Assistente. Sem I/O, sem ligação ainda
 // (passo 1.6). Regra de preço (prompt mestre 3.2): `valor_dito` NUNCA vira p_unit_price; é guardado à parte
 // (valorSolicitado) e só vira preço por exceção aprovada no banco. Sem preço na tabela = null + a_confirmar, nunca 0.
-import type { AcaoCriar, AcaoMudar } from "./assistentePuro.ts";
+import { type Acao, type AcaoCriar, type AcaoMudar, NOME_DA_CIDADE_DO_LUGAR, NOME_DO_TIPO } from "./assistentePuro.ts";
 
 export type TipoDeProposta =
   | "criar" | "mudar" | "cancelar" | "lancar_rascunho" | "descartar_rascunho"
@@ -111,3 +111,116 @@ const TEXTOS: Record<string, string> = {
 export function codigoParaTexto(codigo: string): string {
   return TEXTOS[String(codigo ?? "").toUpperCase()] ?? TEXTOS.FALHOU;
 }
+
+// ---------------------------------------------------------------------------
+// Resumo estruturado do cartão (#841 §5.5): uma linha "Rótulo: valor" por campo, que o CartaoDeOperacao.jsx
+// separa em linhas. Cabeçalho (Passageiro/Reserva/Viagem) + um bloco Campo/Atual/Novo por alteração.
+// Nunca telefone (nem o número novo): o texto vai para assistente_propostas.resumo e para o histórico.
+// ---------------------------------------------------------------------------
+export type Campo = { rotulo: string; atual: string | null; novo: string };
+type Original = Record<string, unknown> | null | undefined;
+
+const dia = (iso: string) => iso.split("-").reverse().slice(0, 2).join("/");
+const sentidoTxt = (s: unknown) => (s === "ida" ? "Ida" : s === "volta" ? "Volta" : null);
+const real = (n: unknown) => (typeof n === "number" && Number.isFinite(n) ? `R$ ${n.toFixed(2).replace(".", ",")}` : null);
+const viagem = (data: unknown, sentido: unknown) => [sentidoTxt(sentido), typeof data === "string" ? dia(data) : null].filter(Boolean).join(" ") || null;
+/** A linha é "Rótulo: valor" e o parser do cartão corta a primeira linha em "→": sem quebra de linha, sem seta. */
+const limpo = (v: unknown) => String(v ?? "").replace(/\s*\n\s*/g, " ").replace(/→/g, ">").trim();
+
+export function cabecalhoDaProposta(a: Acao, nomes: Record<string, string> = {}, o?: Original): [string, string][] {
+  const out: [string, string | null][] = [];
+  const curto = (id: unknown) => (typeof id === "string" && id ? id.slice(0, 8) : null);
+  switch (a.tipo) {
+    case "criar":
+      out.push(["Passageiro", a.nome || "(sem nome)"], ["Viagem", viagem(a.data, a.sentido)], ["Tipo", a.tipo_reserva === "encomenda" ? "Encomenda" : "Passagem"]);
+      break;
+    case "mudar":
+    case "cancelar":
+      out.push(["Passageiro", (o?.nome as string) || a.resumo_atual.split(" · ")[1] || "(sem nome)"], ["Reserva", curto(a.reserva_id)], ["Viagem", viagem(o?.data, o?.direcao) ?? a.resumo_atual.split(" · ")[0]]);
+      break;
+    case "lancar_rascunho":
+    case "descartar_rascunho":
+      out.push(["Passageiro", a.resumo_atual.split(" · ")[1] ?? "(sem nome)"], ["Rascunho", curto(a.rascunho_id)], ["Viagem", a.resumo_atual.split(" · ")[0]]);
+      break;
+    case "resolver_pendencia":
+      out.push(["Pendência", a.resumo_atual], ["Código", curto(a.pendencia_id)]);
+      break;
+    case "costume":
+      out.push(["Passageiro", a.cliente_nome], ["Sentido", sentidoTxt(a.sentido)]);
+      break;
+    case "instruir_cliente":
+      out.push(["Passageiro", a.cliente_nome]);
+      break;
+    case "ensinar":
+      out.push(["Lição", NOME_DO_TIPO[a.licao_tipo]]);
+      break;
+    case "ensinar_lugar":
+      out.push(["Lugar", a.nome]);
+      break;
+  }
+  return out.filter((x): x is [string, string] => !!x[1]).map(([r, v]) => [r, limpo(v)]);
+}
+
+/** O que muda, campo a campo. `o` = reserva como está hoje (só em "mudar"); sem ela o Atual fica em branco. */
+export function camposDaProposta(a: Acao, nomes: Record<string, string> = {}, o?: Original): Campo[] {
+  const c: Campo[] = [];
+  const ponto = (p: unknown) => (p ? (nomes[String(p)] ?? String(p)) : null);
+  const novo = (rotulo: string, atual: unknown, v: unknown) => {
+    if (v != null && v !== "" && v !== false) c.push({ rotulo, atual: atual == null || atual === "" ? null : limpo(atual), novo: limpo(v) });
+  };
+  switch (a.tipo) {
+    case "criar": {
+      const onde = a.tipo_reserva === "encomenda" ? a.embarque : [ponto(a.ponto), a.bairro, a.embarque].filter(Boolean).join(", ");
+      novo("Quantidade", null, a.tipo_reserva === "encomenda" ? null : a.quantidade);
+      novo("Embarque", null, onde);
+      novo("Desembarque", null, a.desembarque);
+      novo("Pagamento", null, a.pagamento);
+      novo("Valor da tabela", null, a.tipo_reserva === "encomenda" ? "sem valor (encomenda)" : a.valor_unitario == null ? "sem valor (a confirmar)" : `${real(a.valor_unitario)} cada${a.quantidade > 1 ? ` (total ${real(a.valor_unitario * a.quantidade)})` : ""}`);
+      break;
+    }
+    case "mudar":
+      novo("Data", o && viagem(o.data, null), a.nova_data && dia(a.nova_data));
+      novo("Sentido", sentidoTxt(o?.direcao), sentidoTxt(a.novo_sentido));
+      novo("Ponto", ponto(o?.pontoId), ponto(a.novo_ponto));
+      novo("Bairro", o?.bairro, a.bairro);
+      novo("Embarque", o?.localExato, a.embarque);
+      novo("Desembarque", o?.desembarque, a.desembarque);
+      novo("Quantidade", o?.quantidade, a.quantidade);
+      novo("Nome", o?.nome, a.nome);
+      if (a.telefone) c.push({ rotulo: "Telefone", atual: null, novo: "atualizado" });
+      novo("Pagamento", null, a.pagamento);
+      if (a.pago != null) c.push({ rotulo: "Pagamento feito", atual: o ? (o.pago ? "pago" : "não pago") : null, novo: a.pago ? "pago" : "não pago" });
+      novo("Valor da tabela", real(o?.valorUnit), real(a.valor_unitario));
+      break;
+    case "costume":
+      novo("Embarque de costume", null, a.ponto ? [ponto(a.ponto), a.bairro, a.embarque].filter(Boolean).join(", ") : "varia");
+      novo("Desembarque de costume", null, a.desembarque);
+      break;
+    case "instruir_cliente":
+      novo("Instrução", null, a.texto);
+      break;
+    case "ensinar":
+      novo("Ensino", null, `${a.titulo} - ${a.conteudo}`);
+      break;
+    case "ensinar_lugar":
+      novo("Fica em", null, a.cidade === "sao_luis" ? `bairro ${a.bairro} (São Luís)` : NOME_DA_CIDADE_DO_LUGAR[a.cidade]);
+      break;
+    case "cancelar":
+    case "lancar_rascunho":
+    case "descartar_rascunho":
+    case "resolver_pendencia":
+      break;
+  }
+  return c;
+}
+
+export function formatarResumo(cabecalho: [string, string][], campos: Campo[]): string {
+  return [
+    ...cabecalho.map(([r, v]) => `${r}: ${v}`),
+    ...campos.flatMap((x) => [`Campo: ${x.rotulo}`, ...(x.atual != null ? [`Atual: ${x.atual}`] : []), `Novo: ${x.novo}`]),
+  ].join("\n");
+}
+
+/** Resumo/descrição estruturado de uma proposta. */
+export const resumoEstruturado = (a: Acao, nomes: Record<string, string> = {}, o?: Original): string =>
+  formatarResumo(cabecalhoDaProposta(a, nomes, o), camposDaProposta(a, nomes, o));

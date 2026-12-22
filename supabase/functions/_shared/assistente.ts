@@ -48,7 +48,7 @@ import { autorizar, ferramentasPermitidas } from "./autorizacaoPura.ts";
 import { rotasUsadas, rotear } from "./roteador.ts";
 import { estadoPadrao, type RespostaDoMotor } from "./contratoArion.ts";
 import { decidirPropostaVia, type Decidida, encerrarPendentesDaCorrecao, gravarPropostaVia } from "./assistenteDecidir.ts";
-import { argsDeCriacao, argsDeMudanca, codigoParaTexto, type PropostaParaGravar, valorSolicitado } from "./propostaPura.ts";
+import { argsDeCriacao, argsDeMudanca, codigoParaTexto, type PropostaParaGravar, resumoEstruturado, valorSolicitado } from "./propostaPura.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 import { lugaresContraOSentido } from "./ladoDaRota.ts";
 import { variantesTelefone } from "./telefone.ts";
@@ -716,8 +716,7 @@ export async function conversar(historico: MensagemDoChat[], ctx: Contexto, opco
 
 /** Monta a proposta (args no formato das RPCs, preço oficial da tabela) a partir do que o modelo pediu. */
 async function propostaDaAcao(a: Acao, ctx: Contexto): Promise<PropostaParaGravar | { erro: string }> {
-  const resumo = descreverAcao(a, ctx.nomesDosPontos);
-  const base = { resumo, reservaId: null, alvoId: null, precoOficial: null, valorSolicitado: null };
+  const base = { resumo: resumoEstruturado(a, ctx.nomesDosPontos), reservaId: null, alvoId: null, precoOficial: null, valorSolicitado: null };
   switch (a.tipo) {
     case "criar": {
       const v = validarCriacao(a, { hoje: ctx.hoje, pontos: ctx.pontos });
@@ -743,6 +742,7 @@ async function propostaDaAcao(a: Acao, ctx: Contexto): Promise<PropostaParaGrava
       return {
         ...base,
         tipo: "mudar",
+        resumo: resumoEstruturado(a, ctx.nomesDosPontos, atual),
         args: { move, edit },
         reservaId: atual.id,
         precoOficial: atual.tipo === "encomenda" ? null : preco,
@@ -750,7 +750,7 @@ async function propostaDaAcao(a: Acao, ctx: Contexto): Promise<PropostaParaGrava
       };
     }
     case "cancelar":
-      return { ...base, tipo: "cancelar", args: {}, reservaId: a.reserva_id };
+      return { ...base, resumo: resumoEstruturado(a, ctx.nomesDosPontos, await buscarReserva(ctx, a.reserva_id)), tipo: "cancelar", args: {}, reservaId: a.reserva_id };
     case "lancar_rascunho":
     case "descartar_rascunho": {
       const { data: d } = await ctx.db.from("reservation_drafts").select("*").eq("id", a.rascunho_id).maybeSingle();
@@ -830,7 +830,7 @@ async function gravarProposta(a: Acao, ctx: Contexto, substituir: boolean): Prom
       proposta_id: g.propostaId,
       estado: "aguardando",
       expira_em: g.expiraEm,
-      descricao: descreverAcao(a, ctx.nomesDosPontos),
+      descricao: p.resumo,
       tipo: a.tipo,
       aviso: a.tipo === "criar" ? a.aviso : null,
       valor_solicitado: p.valorSolicitado,
