@@ -37,18 +37,19 @@ import { useViagensDoPeriodo } from "../hooks/useViagensDoPeriodo.js";
 
 import { useVehicles } from "../hooks/useVehicles.js";
 
-import { AvisoListaCortada } from "../ui/AvisoListaCortada.jsx";
-import { AvisoAgendadoSemReserva } from "./AvisoAgendadoSemReserva.jsx";
 import { pedidoDaPendencia } from "../domain/assistente.js";
-import { ConfirmarVeiculoDoDia } from "./VeiculoDoDia.jsx";
-import { Assistente } from "./assistente/Assistente.jsx";
-import { AssistenteProvider, useAbrirAssistente } from "./assistente/contexto.jsx";
+import { AvisoListaCortada } from "../ui/AvisoListaCortada.jsx";
 import { AvisoSemInternet } from "../ui/AvisoSemInternet.jsx";
 import { FolhaDeBaixo } from "../ui/FolhaDeBaixo.jsx";
 import { PuxarParaAtualizar } from "../ui/PuxarParaAtualizar.jsx";
 import { VideoBackdrop } from "../ui/VideoBackdrop.jsx";
 import { TabSkeleton } from "../ui/skeletons/TabSkeleton.jsx";
+import { AvisoAgendadoSemReserva } from "./AvisoAgendadoSemReserva.jsx";
 import { SubAbas, grupoDaTela } from "./SubAbas.jsx";
+import { ConfirmarVeiculoDoDia } from "./VeiculoDoDia.jsx";
+import { Assistente } from "./assistente/Assistente.jsx";
+import { AssistenteProvider, useAbrirAssistente } from "./assistente/contexto.jsx";
+import { PedidoProvider } from "./pedido/contexto.jsx";
 
 const PendenciasTab = React.lazy(() => import("./tabs/PendenciasTab.jsx"));
 const PassageirosTab = React.lazy(() => import("./tabs/PassageirosTab.jsx"));
@@ -1318,500 +1319,505 @@ function AppInner() {
       <CategoriasContext.Provider value={categorias}>
         <BairrosContext.Provider value={bairros}>
           <DropoffContext.Provider value={dropoff}>
-            <div
-              className="min-h-screen w-full flex relative"
-              style={{
-                background: noInicio ? INICIO.fundo : C.bg,
-                fontFamily: FONTE,
-                color: C.ink,
-                transition: "background-color .3s ease",
-              }}
-            >
-              <GlobalStyles />
-              {/* brilho do fundo só no Início (#391); o resto é asfalto liso (crítica, #393) */}
-              {noInicio && <VideoBackdrop variant="app" />}
-              {/* arrastar para baixo no topo atualiza, sem fechar e abrir o app (issue #353) */}
-              <PuxarParaAtualizar onAtualizar={atualizarApp} cor={C.amber} fundo={C.panel} />
-              {/* no Assistente o "+" cobriria o campo do pedido (issue #288) */}
-              {noInicio && (
-                <QuickActionsFab
-                  noInicio={noInicio}
-                  onBuscar={() => setBuscaAberta(true)}
-                  onAgendar={() => setAgendarAberto(true)}
-                  onHoje={irParaHoje}
-                  mostrarHoje={tabComData}
-                  podeAgendar={podeAgendar}
-                  onAssistente={
-                    NAV.some((n) => n.id === "assistente") ? () => mudarAba("assistente") : null
-                  }
-                  onPendencias={
-                    TELAS.includes("pendencias") && tab !== "pendencias"
-                      ? () => mudarAba("pendencias")
-                      : null
-                  }
-                  pendencias={pendenciasCount}
-                />
-              )}
-              {!noInicio && (tab === "agenda" || tab === "lista") && podeAgendar && (
-                <FabPrincipal
-                  rotulo="Reserva"
-                  aria="Nova reserva"
-                  soCelular
-                  onClick={() => setAgendarAberto(true)}
-                />
-              )}
-              {TELAS.includes("assistente") && (
-                <Assistente
-                  nome={profile?.name}
-                  pendencias={pend}
-                  noInicio={noInicio}
-                  onIrPendencias={
-                    TELAS.includes("pendencias") ? () => mudarAba("pendencias") : null
-                  }
-                />
-              )}
-              {tab === "financeiro" && (
-                <FabPrincipal
-                  rotulo="Lançar"
-                  aria="Novo lançamento"
-                  onClick={() => setPedidoLancar({ at: Date.now() })}
-                />
-              )}
-              {buscaAberta && (
-                <GlobalSearchOverlay
-                  onClose={() => setBuscaAberta(false)}
-                  onNavigate={irParaBusca}
-                  navIds={TELAS}
-                />
-              )}
-              {agendarAberto && (
-                <Suspense fallback={null}>
-                  <NovaReservaModal
-                    dataInicial={deepLink?.kind === "data" ? deepLink.data : todayStr()}
-                    trips={trips}
-                    capacidade={capacidadeAtiva}
-                    capacidadeDe={capacidadeDe}
-                    onCriar={R.createReservation}
-                    inicial={agendarInicial}
-                    onEncomenda={() => {
-                      setAgendarAberto(false);
-                      setAgendarInicial(null);
-                      if (tab !== "agenda") setTab("agenda");
-                      setPedidoEncomenda({ at: Date.now() });
-                    }}
-                    onClose={(r) => {
-                      setAgendarAberto(false);
-                      setAgendarInicial(null);
-                      if (r?.ok) {
-                        setTab("lista");
-                        setDeepLink({ kind: "data", data: r.data, at: Date.now() });
-                        setAgendou(
-                          (r.status === "pendente"
-                            ? `${r.nome} agendado(a) como pendente.`
-                            : r.status === "espera"
-                              ? `${r.nome} entrou na lista de espera.`
-                              : `${r.nome} agendado(a) e confirmado(a).`) +
-                            (r.aviso ? ` ${r.aviso}` : ""),
-                        );
-                      }
-                    }}
-                  />
-                </Suspense>
-              )}
-              {agendou && (
-                <div
-                  className="anim-slideDown fixed left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 text-xs rounded-lg px-4 py-2.5 max-w-[92vw]"
-                  style={{
-                    top: "max(0.75rem, env(safe-area-inset-top))",
-                    background: C.panel2,
-                    color: C.ink,
-                    border: `1px solid ${C.border}`,
-                    boxShadow: "0 4px 16px rgba(0,0,0,.4)",
-                  }}
-                >
-                  <CheckCircle2 size={15} />
-                  <span className="font-medium">{agendou}</span>
-                  <button type="button" onClick={() => setAgendou("")} className="ml-1">
-                    <X size={13} />
-                  </button>
-                </div>
-              )}
+            <PedidoProvider pode={podeAgendar} trips={trips}>
               <div
-                className="hidden md:flex flex-col w-64 shrink-0 border-r relative overflow-hidden z-10"
-                style={{ borderColor: C.border, background: C.panel }}
+                className="min-h-screen w-full flex relative"
+                style={{
+                  background: noInicio ? INICIO.fundo : C.bg,
+                  fontFamily: FONTE,
+                  color: C.ink,
+                  transition: "background-color .3s ease",
+                }}
               >
-                <div
-                  className="px-5 pt-6 pb-5 border-b relative"
-                  style={{
-                    borderColor: C.border,
-                    background:
-                      "radial-gradient(120% 120% at 85% 0%, rgba(116,13,22,.45) 0%, rgba(0,0,0,0) 70%)",
-                  }}
-                >
-                  <AriturLogo />
-                  <div
-                    className="text-[11px] mt-3 flex items-center justify-center gap-1.5"
-                    style={{ color: C.inkFaint }}
-                  >
-                    <Wifi
-                      size={11}
-                      className={R.loading ? "pulse-dot" : ""}
-                      style={{ color: R.error ? C.red : C.green }}
-                    />
-                    {R.error ? "Sem conexão…" : "Sincronizado"} ·{" "}
-                    {{ ia: "IA atendendo", sombra: "Bot aprendendo" }[modoAtendimento] ||
-                      "Atend. manual"}
-                  </div>
-                </div>
-                <nav className="flex-1 py-3 px-3 overflow-y-auto relative z-10">
-                  {NAV_GRUPOS.map((grupo) => {
-                    const itens = NAV.filter((n) => n.grupo === grupo);
-                    if (itens.length === 0) return null;
-                    return (
-                      <div key={grupo} className="mb-1.5">
-                        {grupo !== "Principal" && (
-                          <div
-                            className="px-3 pt-3 pb-1 text-[10px] font-semibold tracking-[0.18em]"
-                            style={{ color: C.inkFaint }}
-                          >
-                            {grupo.toUpperCase()}
-                          </div>
-                        )}
-                        {itens.map((n) => {
-                          const Icon = n.icon;
-                          const active = navAtiva === n.id;
-                          return (
-                            <button
-                              key={n.id}
-                              onClick={() => mudarAba(n.id)}
-                              className="nav-item tab-btn btn-press w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm relative my-0.5"
-                              style={{
-                                background: active ? C.brand : "transparent",
-                                color: active ? C.onBrand : C.inkSoft,
-                                fontWeight: active ? 600 : 500,
-                                boxShadow: active ? `0 8px 20px -8px ${C.brandGlow}` : "none",
-                              }}
-                            >
-                              {active && (
-                                <span
-                                  className="absolute left-0 top-1/2 -translate-y-1/2 rounded-r-full"
-                                  style={{ width: 3, height: 18, background: "#fff" }}
-                                />
-                              )}
-                              <Icon size={16} />
-                              {n.label}
-                              {((n.id === "agenda" && pendentesCount > 0) ||
-                                (n.id === "atendimento" && pendenciasCount > 0)) && (
-                                <span
-                                  className="ml-auto text-[10px] px-1.5 py-0.5 rounded-full font-semibold"
-                                  style={{
-                                    background: active ? "rgba(255,255,255,.22)" : C.panel2,
-                                    color: active ? C.onBrand : C.ink,
-                                  }}
-                                >
-                                  {n.id === "agenda" ? pendentesCount : pendenciasCount}
-                                </span>
-                              )}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    );
-                  })}
-                </nav>
-                <div className="px-4 py-3 border-t relative" style={{ borderColor: C.border }}>
-                  <div
-                    className="flex items-center gap-2.5 rounded-xl px-2.5 py-2"
-                    style={{ background: C.panel2 }}
-                  >
-                    <span
-                      className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0"
-                      style={{
-                        background: C.brand,
-                        color: "#fff",
-                      }}
-                    >
-                      {(usuario || "?").slice(0, 2).toUpperCase()}
-                    </span>
-                    <span className="min-w-0 leading-tight flex-1">
-                      <span
-                        className="block text-xs font-semibold truncate"
-                        style={{ color: C.ink }}
-                      >
-                        {usuario}
-                      </span>
-                      <span className="block text-[10px] capitalize" style={{ color: C.inkFaint }}>
-                        {profile?.role || "—"}
-                      </span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={signOut}
-                      className="btn-press rounded-lg p-1.5 shrink-0"
-                      style={{ color: C.inkFaint }}
-                      title="Sair da conta"
-                      aria-label="Sair da conta"
-                    >
-                      <LogOut size={15} />
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <MobileNav
-                nav={NAV}
-                tab={navAtiva}
-                onSelect={mudarAba}
-                pendentesCount={pendentesCount}
-                pendenciasCount={pendenciasCount}
-                maisAberto={maisAberto}
-                setMaisAberto={setMaisAberto}
-                onSair={signOut}
-                perfil={profile}
-                docada={!noInicio}
-              />
-
-              {/* sem z-index aqui: as janelas das telas (z-40) precisam ficar por cima da barra de baixo
-                  e do botão "+" (issue #393) */}
-              <div className="flex-1 min-w-0 pb-44 md:pb-0 overflow-x-clip relative">
-                {/* topo do celular (issue #391): o AT, o nome da tela e o dia, o sino e sair */}
-                <header
-                  ref={topoRef}
-                  data-testid="topo-tela"
-                  className={`md:hidden sticky top-0 z-20 flex items-center gap-3 pl-3 pr-3 ${
-                    noInicio ? "topo-at pb-[18px]" : "topo-liso pb-2"
-                  }`}
-                  style={{ paddingTop: "max(0.55rem, env(safe-area-inset-top))" }}
-                >
-                  <AriturMark size={noInicio ? 46 : 34} />
-                  {/* a Agenda põe aqui a data com setas (crítica de design, issue #393) */}
-                  {tab === "agenda" && <div id="topo-slot" className="flex-1 min-w-0" />}
-                  <div className={tab === "agenda" ? "sr-only" : "flex-1 min-w-0"}>
-                    <h1
-                      className="truncate"
-                      style={{
-                        fontSize: noInicio ? 19 : 17,
-                        fontWeight: 700,
-                        letterSpacing: noInicio ? "-0.025em" : "-0.01em",
-                        lineHeight: 1.2,
-                        color: C.ink,
-                      }}
-                    >
-                      {tituloTopo}
-                    </h1>
-                    {noInicio && (
-                      <p className="truncate text-xs" style={{ color: C.inkSoft }}>
-                        {diaPorExtenso()}
-                      </p>
-                    )}
-                  </div>
-                  {!noInicio && tab !== "agenda" && (
-                    <button
-                      type="button"
-                      onClick={() => setBuscaAberta(true)}
-                      aria-label="Buscar"
-                      className="btn-press w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
-                      style={{ color: C.inkSoft }}
-                    >
-                      <Search size={19} />
-                    </button>
-                  )}
-                  <SinoNotificacoes />
-                  <button
-                    type="button"
-                    onClick={() => setMaisAberto((v) => !v)}
-                    aria-expanded={maisAberto}
-                    className="btn-press w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
-                    style={{
-                      color: maisAberto ? C.ink : C.inkSoft,
-                      background: maisAberto ? C.panel2 : "transparent",
-                    }}
-                    aria-label="Mais"
-                  >
-                    <MoreHorizontal size={20} />
-                  </button>
-                </header>
-                <AvisoSemInternet
-                  desde={R.offlineDesde}
-                  cor={C.amber}
-                  fundo={C.amberSoft}
-                  texto={C.inkSoft}
-                />
-                <AvisoListaCortada cor={C.red} fundo={C.redSoft} texto={C.inkSoft} />
-                {profile?.somente_leitura && (
-                  <div
-                    role="status"
-                    data-testid="login-de-demonstracao"
-                    className="mb-3 text-sm rounded-xl px-3 py-2"
-                    style={{ background: C.amberSoft, color: C.ink }}
-                  >
-                    Login de demonstração: você vê tudo, mas nada é gravado.
-                  </div>
-                )}
-                {podeAgendar && !profile?.somente_leitura && <ConfirmarVeiculoDoDia />}
-                {podeAgendar && (
-                  <AvisoAgendadoSemReserva
-                    pendencias={pend.pendencias}
-                    onResolver={
+                <GlobalStyles />
+                {/* brilho do fundo só no Início (#391); o resto é asfalto liso (crítica, #393) */}
+                {noInicio && <VideoBackdrop variant="app" />}
+                {/* arrastar para baixo no topo atualiza, sem fechar e abrir o app (issue #353) */}
+                <PuxarParaAtualizar onAtualizar={atualizarApp} cor={C.amber} fundo={C.panel} />
+                {/* no Assistente o "+" cobriria o campo do pedido (issue #288) */}
+                {noInicio && (
+                  <QuickActionsFab
+                    noInicio={noInicio}
+                    onBuscar={() => setBuscaAberta(true)}
+                    onAgendar={() => setAgendarAberto(true)}
+                    onHoje={irParaHoje}
+                    mostrarHoje={tabComData}
+                    podeAgendar={podeAgendar}
+                    onAssistente={
+                      NAV.some((n) => n.id === "assistente") ? () => mudarAba("assistente") : null
+                    }
+                    onPendencias={
                       TELAS.includes("pendencias") && tab !== "pendencias"
                         ? () => mudarAba("pendencias")
                         : null
                     }
-                    onAbrir={
-                      TELAS.includes("pendencias")
-                        ? (id) => {
-                            setTab("pendencias");
-                            setDeepLink({ kind: "pendencia", id, at: Date.now() });
-                          }
-                        : null
+                    pendencias={pendenciasCount}
+                  />
+                )}
+                {!noInicio && (tab === "agenda" || tab === "lista") && podeAgendar && (
+                  <FabPrincipal
+                    rotulo="Reserva"
+                    aria="Nova reserva"
+                    soCelular
+                    onClick={() => setAgendarAberto(true)}
+                  />
+                )}
+                {TELAS.includes("assistente") && (
+                  <Assistente
+                    nome={profile?.name}
+                    pendencias={pend}
+                    noInicio={noInicio}
+                    onIrPendencias={
+                      TELAS.includes("pendencias") ? () => mudarAba("pendencias") : null
                     }
                   />
                 )}
-                {R.error && !loading && (
+                {tab === "financeiro" && (
+                  <FabPrincipal
+                    rotulo="Lançar"
+                    aria="Novo lançamento"
+                    onClick={() => setPedidoLancar({ at: Date.now() })}
+                  />
+                )}
+                {buscaAberta && (
+                  <GlobalSearchOverlay
+                    onClose={() => setBuscaAberta(false)}
+                    onNavigate={irParaBusca}
+                    navIds={TELAS}
+                  />
+                )}
+                {agendarAberto && (
+                  <Suspense fallback={null}>
+                    <NovaReservaModal
+                      dataInicial={deepLink?.kind === "data" ? deepLink.data : todayStr()}
+                      trips={trips}
+                      capacidade={capacidadeAtiva}
+                      capacidadeDe={capacidadeDe}
+                      onCriar={R.createReservation}
+                      inicial={agendarInicial}
+                      onEncomenda={() => {
+                        setAgendarAberto(false);
+                        setAgendarInicial(null);
+                        if (tab !== "agenda") setTab("agenda");
+                        setPedidoEncomenda({ at: Date.now() });
+                      }}
+                      onClose={(r) => {
+                        setAgendarAberto(false);
+                        setAgendarInicial(null);
+                        if (r?.ok) {
+                          setTab("lista");
+                          setDeepLink({ kind: "data", data: r.data, at: Date.now() });
+                          setAgendou(
+                            (r.status === "pendente"
+                              ? `${r.nome} agendado(a) como pendente.`
+                              : r.status === "espera"
+                                ? `${r.nome} entrou na lista de espera.`
+                                : `${r.nome} agendado(a) e confirmado(a).`) +
+                              (r.aviso ? ` ${r.aviso}` : ""),
+                          );
+                        }
+                      }}
+                    />
+                  </Suspense>
+                )}
+                {agendou && (
                   <div
-                    className="anim-slideDown mx-4 md:mx-10 mt-4 rounded-lg border px-3 py-2.5 flex items-center justify-between gap-3"
-                    style={{ borderColor: C.red, background: C.redSoft }}
+                    className="anim-slideDown fixed left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 text-xs rounded-lg px-4 py-2.5 max-w-[92vw]"
+                    style={{
+                      top: "max(0.75rem, env(safe-area-inset-top))",
+                      background: C.panel2,
+                      color: C.ink,
+                      border: `1px solid ${C.border}`,
+                      boxShadow: "0 4px 16px rgba(0,0,0,.4)",
+                    }}
                   >
-                    <div className="flex items-center gap-2 text-xs" style={{ color: C.red }}>
-                      <AlertTriangle size={14} className="shrink-0" />
-                      <span>Não foi possível carregar as reservas do servidor.</span>
-                    </div>
-                    <button
-                      onClick={R.refetch}
-                      className="btn-press text-xs px-2 py-1 rounded-md"
-                      style={{ background: C.red, color: C.onBrand }}
-                    >
-                      Tentar de novo
+                    <CheckCircle2 size={15} />
+                    <span className="font-medium">{agendou}</span>
+                    <button type="button" onClick={() => setAgendou("")} className="ml-1">
+                      <X size={13} />
                     </button>
                   </div>
                 )}
-                {grupoAtual && (
-                  <SubAbas
-                    telas={grupoAtual.telas.filter((t) => TELAS.includes(t.id))}
-                    ativa={tab}
-                    onChange={mudarAba}
-                    badges={{ pendencias: pendenciasCount, ...contagensAtendimento }}
-                  />
-                )}
-                {loading || !ready || !tabPermitida ? (
-                  <TabSkeleton tab={tab} />
-                ) : (
-                  <Suspense fallback={<TabSkeleton tab={tab} />}>
-                    {/* mesmo respiro entre o topo e o primeiro bloco em toda tela (issue #399) */}
-                    <div className={`anim-fadeIn ${tab === "dashboard" ? "" : "pt-4 md:pt-0"}`}>
-                      {["atendimento", "para_lancar", "bot"].includes(tab) && (
-                        <AtendimentoTab
-                          onContagens={setContagensAtendimento}
-                          vista={{ para_lancar: "lancar", bot: "bot" }[tab] ?? "conversas"}
-                          modoAtendimento={modoAtendimento}
-                          onNavigate={irParaBusca}
-                          trips={trips}
-                          onAgendar={
-                            podeAgendar
-                              ? (inicial) => {
-                                  setAgendarInicial(inicial);
-                                  setAgendarAberto(true);
-                                }
-                              : null
-                          }
-                        />
-                      )}
-                      {tab === "agenda" && (
-                        <AgendaTab
-                          reservas={reservas}
-                          R={R}
-                          capacidade={capacidadeAtiva}
-                          capacidadeDe={capacidadeDe}
-                          trips={trips}
-                          segundaAtiva={cfg.segundaAtiva}
-                          segundaHoras={cfg.segundaHoras}
-                          deepLink={deepLink}
-                          onAgendar={podeAgendar ? () => setAgendarAberto(true) : null}
-                          pedidoEncomenda={pedidoEncomenda}
-                          podeVerPassageiro={TAB_ROLES.passageiros.includes(role)}
-                          onAgendarPassageiro={
-                            podeAgendar
-                              ? (inicial) => {
-                                  setAgendarInicial(inicial);
-                                  setAgendarAberto(true);
-                                }
-                              : null
-                          }
-                          podeAvisar={podeAgendar}
-                        />
-                      )}
-                      {tab === "lista" && (
-                        <ListaTab
-                          reservas={reservas}
-                          R={R}
-                          trips={trips}
-                          deepLink={deepLink}
-                          onAgendar={podeAgendar ? () => setAgendarAberto(true) : null}
-                        />
-                      )}
-                      {tab === "pendencias" && (
-                        <PendenciasTab
-                          pend={pend}
-                          deepLink={deepLink}
-                          onAssistente={
-                            TELAS.includes("assistente")
-                              ? (p) => abrirAssistente(pedidoDaPendencia(p))
-                              : null
-                          }
-                        />
-                      )}
-                      {tab === "passageiros" && (
-                        <PassageirosTab
-                          trips={trips}
-                          deepLink={deepLink}
-                          onAgendar={
-                            podeAgendar
-                              ? (inicial) => {
-                                  setAgendarInicial(inicial);
-                                  setAgendarAberto(true);
-                                }
-                              : null
-                          }
-                        />
-                      )}
-                      {tab === "financeiro" && (
-                        <FinanceiroTab
-                          pix={cfgSettings.pix}
-                          deepLink={deepLink}
-                          pedidoLancar={pedidoLancar}
-                        />
-                      )}
-                      {tab === "gestao" && <GestaoTab deepLink={deepLink} />}
-                      {tab === "operacao" && <OperacaoTab />}
-                      {tab === "vencimentos" && <VencimentosTab />}
-                      {tab === "extrato" && <ExtratoTab />}
-                      {tab === "fechamento" && <FechamentoTab />}
-                      {tab === "dashboard" && (
-                        <DashboardTab
-                          reservas={reservas}
-                          capacidade={capacidadeAtiva}
-                          capacidadeDe={capacidadeDe}
-                          trips={trips}
-                          pendencias={pendenciasCount}
-                          onIr={irParaBusca}
-                        />
-                      )}
-                      {tab === "sistema" && (
-                        <SistemaTab
-                          reservas={reservas}
-                          capacidade={capacidadeAtiva}
-                          cfg={cfg}
-                          modoAtendimento={modoAtendimento}
-                          onSetModo={cfgSettings.setAttendanceMode}
-                          onNavigate={irParaBusca}
-                          deepLink={deepLink}
-                        />
+                <div
+                  className="hidden md:flex flex-col w-64 shrink-0 border-r relative overflow-hidden z-10"
+                  style={{ borderColor: C.border, background: C.panel }}
+                >
+                  <div
+                    className="px-5 pt-6 pb-5 border-b relative"
+                    style={{
+                      borderColor: C.border,
+                      background:
+                        "radial-gradient(120% 120% at 85% 0%, rgba(116,13,22,.45) 0%, rgba(0,0,0,0) 70%)",
+                    }}
+                  >
+                    <AriturLogo />
+                    <div
+                      className="text-[11px] mt-3 flex items-center justify-center gap-1.5"
+                      style={{ color: C.inkFaint }}
+                    >
+                      <Wifi
+                        size={11}
+                        className={R.loading ? "pulse-dot" : ""}
+                        style={{ color: R.error ? C.red : C.green }}
+                      />
+                      {R.error ? "Sem conexão…" : "Sincronizado"} ·{" "}
+                      {{ ia: "IA atendendo", sombra: "Bot aprendendo" }[modoAtendimento] ||
+                        "Atend. manual"}
+                    </div>
+                  </div>
+                  <nav className="flex-1 py-3 px-3 overflow-y-auto relative z-10">
+                    {NAV_GRUPOS.map((grupo) => {
+                      const itens = NAV.filter((n) => n.grupo === grupo);
+                      if (itens.length === 0) return null;
+                      return (
+                        <div key={grupo} className="mb-1.5">
+                          {grupo !== "Principal" && (
+                            <div
+                              className="px-3 pt-3 pb-1 text-[10px] font-semibold tracking-[0.18em]"
+                              style={{ color: C.inkFaint }}
+                            >
+                              {grupo.toUpperCase()}
+                            </div>
+                          )}
+                          {itens.map((n) => {
+                            const Icon = n.icon;
+                            const active = navAtiva === n.id;
+                            return (
+                              <button
+                                key={n.id}
+                                onClick={() => mudarAba(n.id)}
+                                className="nav-item tab-btn btn-press w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm relative my-0.5"
+                                style={{
+                                  background: active ? C.brand : "transparent",
+                                  color: active ? C.onBrand : C.inkSoft,
+                                  fontWeight: active ? 600 : 500,
+                                  boxShadow: active ? `0 8px 20px -8px ${C.brandGlow}` : "none",
+                                }}
+                              >
+                                {active && (
+                                  <span
+                                    className="absolute left-0 top-1/2 -translate-y-1/2 rounded-r-full"
+                                    style={{ width: 3, height: 18, background: "#fff" }}
+                                  />
+                                )}
+                                <Icon size={16} />
+                                {n.label}
+                                {((n.id === "agenda" && pendentesCount > 0) ||
+                                  (n.id === "atendimento" && pendenciasCount > 0)) && (
+                                  <span
+                                    className="ml-auto text-[10px] px-1.5 py-0.5 rounded-full font-semibold"
+                                    style={{
+                                      background: active ? "rgba(255,255,255,.22)" : C.panel2,
+                                      color: active ? C.onBrand : C.ink,
+                                    }}
+                                  >
+                                    {n.id === "agenda" ? pendentesCount : pendenciasCount}
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
+                  </nav>
+                  <div className="px-4 py-3 border-t relative" style={{ borderColor: C.border }}>
+                    <div
+                      className="flex items-center gap-2.5 rounded-xl px-2.5 py-2"
+                      style={{ background: C.panel2 }}
+                    >
+                      <span
+                        className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0"
+                        style={{
+                          background: C.brand,
+                          color: "#fff",
+                        }}
+                      >
+                        {(usuario || "?").slice(0, 2).toUpperCase()}
+                      </span>
+                      <span className="min-w-0 leading-tight flex-1">
+                        <span
+                          className="block text-xs font-semibold truncate"
+                          style={{ color: C.ink }}
+                        >
+                          {usuario}
+                        </span>
+                        <span
+                          className="block text-[10px] capitalize"
+                          style={{ color: C.inkFaint }}
+                        >
+                          {profile?.role || "—"}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={signOut}
+                        className="btn-press rounded-lg p-1.5 shrink-0"
+                        style={{ color: C.inkFaint }}
+                        title="Sair da conta"
+                        aria-label="Sair da conta"
+                      >
+                        <LogOut size={15} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <MobileNav
+                  nav={NAV}
+                  tab={navAtiva}
+                  onSelect={mudarAba}
+                  pendentesCount={pendentesCount}
+                  pendenciasCount={pendenciasCount}
+                  maisAberto={maisAberto}
+                  setMaisAberto={setMaisAberto}
+                  onSair={signOut}
+                  perfil={profile}
+                  docada={!noInicio}
+                />
+
+                {/* sem z-index aqui: as janelas das telas (z-40) precisam ficar por cima da barra de baixo
+                  e do botão "+" (issue #393) */}
+                <div className="flex-1 min-w-0 pb-44 md:pb-0 overflow-x-clip relative">
+                  {/* topo do celular (issue #391): o AT, o nome da tela e o dia, o sino e sair */}
+                  <header
+                    ref={topoRef}
+                    data-testid="topo-tela"
+                    className={`md:hidden sticky top-0 z-20 flex items-center gap-3 pl-3 pr-3 ${
+                      noInicio ? "topo-at pb-[18px]" : "topo-liso pb-2"
+                    }`}
+                    style={{ paddingTop: "max(0.55rem, env(safe-area-inset-top))" }}
+                  >
+                    <AriturMark size={noInicio ? 46 : 34} />
+                    {/* a Agenda põe aqui a data com setas (crítica de design, issue #393) */}
+                    {tab === "agenda" && <div id="topo-slot" className="flex-1 min-w-0" />}
+                    <div className={tab === "agenda" ? "sr-only" : "flex-1 min-w-0"}>
+                      <h1
+                        className="truncate"
+                        style={{
+                          fontSize: noInicio ? 19 : 17,
+                          fontWeight: 700,
+                          letterSpacing: noInicio ? "-0.025em" : "-0.01em",
+                          lineHeight: 1.2,
+                          color: C.ink,
+                        }}
+                      >
+                        {tituloTopo}
+                      </h1>
+                      {noInicio && (
+                        <p className="truncate text-xs" style={{ color: C.inkSoft }}>
+                          {diaPorExtenso()}
+                        </p>
                       )}
                     </div>
-                  </Suspense>
-                )}
+                    {!noInicio && tab !== "agenda" && (
+                      <button
+                        type="button"
+                        onClick={() => setBuscaAberta(true)}
+                        aria-label="Buscar"
+                        className="btn-press w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
+                        style={{ color: C.inkSoft }}
+                      >
+                        <Search size={19} />
+                      </button>
+                    )}
+                    <SinoNotificacoes />
+                    <button
+                      type="button"
+                      onClick={() => setMaisAberto((v) => !v)}
+                      aria-expanded={maisAberto}
+                      className="btn-press w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
+                      style={{
+                        color: maisAberto ? C.ink : C.inkSoft,
+                        background: maisAberto ? C.panel2 : "transparent",
+                      }}
+                      aria-label="Mais"
+                    >
+                      <MoreHorizontal size={20} />
+                    </button>
+                  </header>
+                  <AvisoSemInternet
+                    desde={R.offlineDesde}
+                    cor={C.amber}
+                    fundo={C.amberSoft}
+                    texto={C.inkSoft}
+                  />
+                  <AvisoListaCortada cor={C.red} fundo={C.redSoft} texto={C.inkSoft} />
+                  {profile?.somente_leitura && (
+                    <div
+                      role="status"
+                      data-testid="login-de-demonstracao"
+                      className="mb-3 text-sm rounded-xl px-3 py-2"
+                      style={{ background: C.amberSoft, color: C.ink }}
+                    >
+                      Login de demonstração: você vê tudo, mas nada é gravado.
+                    </div>
+                  )}
+                  {podeAgendar && !profile?.somente_leitura && <ConfirmarVeiculoDoDia />}
+                  {podeAgendar && (
+                    <AvisoAgendadoSemReserva
+                      pendencias={pend.pendencias}
+                      onResolver={
+                        TELAS.includes("pendencias") && tab !== "pendencias"
+                          ? () => mudarAba("pendencias")
+                          : null
+                      }
+                      onAbrir={
+                        TELAS.includes("pendencias")
+                          ? (id) => {
+                              setTab("pendencias");
+                              setDeepLink({ kind: "pendencia", id, at: Date.now() });
+                            }
+                          : null
+                      }
+                    />
+                  )}
+                  {R.error && !loading && (
+                    <div
+                      className="anim-slideDown mx-4 md:mx-10 mt-4 rounded-lg border px-3 py-2.5 flex items-center justify-between gap-3"
+                      style={{ borderColor: C.red, background: C.redSoft }}
+                    >
+                      <div className="flex items-center gap-2 text-xs" style={{ color: C.red }}>
+                        <AlertTriangle size={14} className="shrink-0" />
+                        <span>Não foi possível carregar as reservas do servidor.</span>
+                      </div>
+                      <button
+                        onClick={R.refetch}
+                        className="btn-press text-xs px-2 py-1 rounded-md"
+                        style={{ background: C.red, color: C.onBrand }}
+                      >
+                        Tentar de novo
+                      </button>
+                    </div>
+                  )}
+                  {grupoAtual && (
+                    <SubAbas
+                      telas={grupoAtual.telas.filter((t) => TELAS.includes(t.id))}
+                      ativa={tab}
+                      onChange={mudarAba}
+                      badges={{ pendencias: pendenciasCount, ...contagensAtendimento }}
+                    />
+                  )}
+                  {loading || !ready || !tabPermitida ? (
+                    <TabSkeleton tab={tab} />
+                  ) : (
+                    <Suspense fallback={<TabSkeleton tab={tab} />}>
+                      {/* mesmo respiro entre o topo e o primeiro bloco em toda tela (issue #399) */}
+                      <div className={`anim-fadeIn ${tab === "dashboard" ? "" : "pt-4 md:pt-0"}`}>
+                        {["atendimento", "para_lancar", "bot"].includes(tab) && (
+                          <AtendimentoTab
+                            onContagens={setContagensAtendimento}
+                            vista={{ para_lancar: "lancar", bot: "bot" }[tab] ?? "conversas"}
+                            modoAtendimento={modoAtendimento}
+                            onNavigate={irParaBusca}
+                            trips={trips}
+                            onAgendar={
+                              podeAgendar
+                                ? (inicial) => {
+                                    setAgendarInicial(inicial);
+                                    setAgendarAberto(true);
+                                  }
+                                : null
+                            }
+                          />
+                        )}
+                        {tab === "agenda" && (
+                          <AgendaTab
+                            reservas={reservas}
+                            R={R}
+                            capacidade={capacidadeAtiva}
+                            capacidadeDe={capacidadeDe}
+                            trips={trips}
+                            segundaAtiva={cfg.segundaAtiva}
+                            segundaHoras={cfg.segundaHoras}
+                            deepLink={deepLink}
+                            onAgendar={podeAgendar ? () => setAgendarAberto(true) : null}
+                            pedidoEncomenda={pedidoEncomenda}
+                            podeVerPassageiro={TAB_ROLES.passageiros.includes(role)}
+                            onAgendarPassageiro={
+                              podeAgendar
+                                ? (inicial) => {
+                                    setAgendarInicial(inicial);
+                                    setAgendarAberto(true);
+                                  }
+                                : null
+                            }
+                            podeAvisar={podeAgendar}
+                          />
+                        )}
+                        {tab === "lista" && (
+                          <ListaTab
+                            reservas={reservas}
+                            R={R}
+                            trips={trips}
+                            deepLink={deepLink}
+                            onAgendar={podeAgendar ? () => setAgendarAberto(true) : null}
+                          />
+                        )}
+                        {tab === "pendencias" && (
+                          <PendenciasTab
+                            pend={pend}
+                            deepLink={deepLink}
+                            onAssistente={
+                              TELAS.includes("assistente")
+                                ? (p) => abrirAssistente(pedidoDaPendencia(p))
+                                : null
+                            }
+                          />
+                        )}
+                        {tab === "passageiros" && (
+                          <PassageirosTab
+                            trips={trips}
+                            deepLink={deepLink}
+                            onAgendar={
+                              podeAgendar
+                                ? (inicial) => {
+                                    setAgendarInicial(inicial);
+                                    setAgendarAberto(true);
+                                  }
+                                : null
+                            }
+                          />
+                        )}
+                        {tab === "financeiro" && (
+                          <FinanceiroTab
+                            pix={cfgSettings.pix}
+                            deepLink={deepLink}
+                            pedidoLancar={pedidoLancar}
+                          />
+                        )}
+                        {tab === "gestao" && <GestaoTab deepLink={deepLink} />}
+                        {tab === "operacao" && <OperacaoTab />}
+                        {tab === "vencimentos" && <VencimentosTab />}
+                        {tab === "extrato" && <ExtratoTab />}
+                        {tab === "fechamento" && <FechamentoTab />}
+                        {tab === "dashboard" && (
+                          <DashboardTab
+                            reservas={reservas}
+                            capacidade={capacidadeAtiva}
+                            capacidadeDe={capacidadeDe}
+                            trips={trips}
+                            pendencias={pendenciasCount}
+                            onIr={irParaBusca}
+                          />
+                        )}
+                        {tab === "sistema" && (
+                          <SistemaTab
+                            reservas={reservas}
+                            capacidade={capacidadeAtiva}
+                            cfg={cfg}
+                            modoAtendimento={modoAtendimento}
+                            onSetModo={cfgSettings.setAttendanceMode}
+                            onNavigate={irParaBusca}
+                            deepLink={deepLink}
+                          />
+                        )}
+                      </div>
+                    </Suspense>
+                  )}
+                </div>
               </div>
-            </div>
+            </PedidoProvider>
           </DropoffContext.Provider>
         </BairrosContext.Provider>
       </CategoriasContext.Provider>
