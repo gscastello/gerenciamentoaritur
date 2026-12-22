@@ -1,4 +1,4 @@
--- Teste 07: permissões das RPCs e funções internas do bot (migrações 147-167): anon sem EXECUTE em nenhuma;
+-- Teste 07: permissões das RPCs e funções internas do bot (migrações 147-167) e do Assistente (193-196): anon sem EXECUTE em nenhuma;
 -- authenticated só nas RPCs de painel (que conferem o papel); admin passa; não-admin é barrado nas só-admin.
 do $$
 declare
@@ -60,6 +60,19 @@ begin
   set local role anon;
   begin perform fn_vigiar_tarefas(); reset role; raise exception 'FALHOU: anon executou o vigia';
   exception when insufficient_privilege then reset role; end;
+
+  -- 6) Assistente (193-196): proposta, executor, exceção de preço e a matriz de papéis só rodam como service_role
+  select coalesce(array_agg(p.proname order by p.proname), '{}') into v_anon
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and p.proname in ('rpc_assistente_propor', 'rpc_assistente_decidir', 'rpc_solicitar_excecao_preco', 'rpc_decidir_excecao_preco',
+                       'fn_ator_efetivo', 'fn_papel_efetivo', 'fn_assistente_pode', 'fn_proposta_preco', 'fn_reserva_para_proposta',
+                       'fn_assistente_exige_sucesso')
+     and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'));
+  assert v_anon = '{}', '6: anon/authenticated executam: ' || v_anon::text;
+  assert has_function_privilege('service_role', 'rpc_assistente_decidir(uuid,text,uuid,numeric)', 'execute'), '6: service_role executa o executor';
+  assert has_function_privilege('service_role', 'rpc_assistente_propor(uuid,text,text,text,jsonb,text,uuid,uuid,numeric,numeric,uuid,integer,boolean,text)', 'execute'), '6: service_role executa o propor';
+  assert not has_table_privilege('anon', 'assistente_propostas', 'select') and not has_table_privilege('anon', 'excecoes_de_preco', 'select'), '6: anon sem grant nas tabelas novas';
 
   raise exception 'OK: anon sem EXECUTE, authenticated só nas RPCs de painel, admin passa, não-admin barrado';
 end $$;
