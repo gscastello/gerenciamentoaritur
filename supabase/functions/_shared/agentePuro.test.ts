@@ -802,3 +802,13 @@ Deno.test("apelidosOrfaos: só avisa quando o bairro de destino não está na ta
   assertEquals(apelidosOrfaos("Distrito Y", ["Turu"], ap), ["Terminal X"]);
   assertEquals(apelidosOrfaos("Turu", ["Turu"], ap), null);
 });
+
+Deno.test("bairroDeFonteIncerta: internet e localização perguntam, o resto afirma (#823)", async () => {
+  const { bairroDeFonteIncerta } = await import("./agentePuro.ts");
+  assertEquals(bairroDeFonteIncerta("internet"), true);
+  assertEquals(bairroDeFonteIncerta("localizacao"), true);
+  assertEquals(bairroDeFonteIncerta("memoria_nao_confirmada"), true);
+  assertEquals(bairroDeFonteIncerta("memoria"), false);
+  assertEquals(bairroDeFonteIncerta("lugares"), false);
+  assertEquals(bairroDeFonteIncerta(undefined), false);
+});

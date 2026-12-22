@@ -39,6 +39,7 @@ import {
   perguntaSemResposta,
   diaPorExtenso,
   pontosDoDia,
+  bairroDeFonteIncerta,
 } from "./agentePuro.ts";
 import { detalhesDaAlteracao, lugaresAMais, montarAlteracao, mudaOValor, type ReservaAtual } from "./alteracaoPura.ts";
 import { resolverBairro } from "./bairroResolver.ts";
@@ -525,7 +526,7 @@ async function precoUnitario(
   ponto: Linha,
   bairro: string | null,
   endereco: string | null = null,
-): Promise<{ ok: true; preco: number } | { ok: false; erro: Record<string, unknown> }> {
+): Promise<{ ok: true; preco: number; incerto?: boolean } | { ok: false; erro: Record<string, unknown> }> {
   if (ponto.code === "outro") {
     const { data: locais } = await supabaseAdmin.from("boarding_spot_prices").select("local, price");
     const proprio = precoDoLocalDeOutros(endereco, locais ?? []);
@@ -538,15 +539,19 @@ async function precoUnitario(
     }
     const { data } = await supabaseAdmin.from("neighborhood_pricing").select("neighborhood, price").order("neighborhood");
     let achado = bairro ? (bairroDaTabela(bairro, data ?? []) ?? bairroParecido(bairro, data ?? [])?.bairro ?? null) : null;
+    let incerto = false;
     if (!achado) {
       // condomínio/residencial fora da tabela: memória de endereços e internet (issue #270)
       const deduzido = await resolverBairro([bairro, endereco].filter(Boolean).join(" "));
+      incerto = bairroDeFonteIncerta(deduzido?.fonte);
       if (deduzido) achado = (data ?? []).find((b: Linha) => b.neighborhood === deduzido.bairro) ?? null;
     }
     if (!achado) {
+      const talvez = [...new Set((await lugaresNoMapa(endereco ?? "")).flatMap((l) => l.bairros_provaveis ?? []))];
       return {
         ok: false,
         erro: {
+          ...(talvez.length && { talvez_no_mapa: talvez, dica: "Palpite do mapa: PERGUNTE se é um desses bairros; não assuma." }),
           codigo: "BAIRRO_NAO_ATENDIDO",
           erro: bairro
             ? `O bairro "${bairro}" não está na tabela de busca em casa. Se for um bairro da lista com outro nome, use o nome exato; senão chame o atendente.`
@@ -556,13 +561,17 @@ async function precoUnitario(
       };
     }
     // bairro cadastrado sem preço (issue #330): o dono preenche depois — nunca vira R$ 0
-    return precoDoBairroCadastrado(achado);
+    const preco = precoDoBairroCadastrado(achado);
+    return preco.ok && incerto ? { ...preco, incerto } : preco;
   }
   return {
     ok: false,
     erro: { codigo: "SEM_PRECO_NA_TABELA", erro: "Este ponto não tem preço na tabela do sistema." },
   };
 }
+
+/** Reserva feita por número de teste da equipe (issue #825): fácil de achar e cancelar (extra_data.teste_equipe). `origem` fica "agente": o banco e a trava dependem dela. */
+const marcaDeTeste = () => (getBotContext()?.testeEquipe ? { teste_equipe: true } : {});
 
 const semAcentoMinusculo = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 
@@ -636,7 +645,7 @@ async function precoDaVoltaPeloDesembarque(
   if (!achado) {
     const deduzido = await resolverBairro(como.texto).catch(() => null);
     // a pesquisa na internet acha numa hora e não acha na outra: não mexe em valor já gravado (issue #525)
-    incerto = deduzido?.fonte === "internet";
+    incerto = bairroDeFonteIncerta(deduzido?.fonte);
     if (deduzido) achado = (data ?? []).find((b: Linha) => b.neighborhood === deduzido.bairro) ?? null;
   }
   // lugar que não deu para ligar a um bairro: fica o valor base (a equipe confere)
@@ -949,8 +958,12 @@ async function bairroDeSaoLuis(bairro: string): Promise<{ nome: string; parecido
     supabaseAdmin.from("bairro_aliases").select("apelido, bairro, confirmado"),
   ]);
   const bairros = (tabela ?? []) as { neighborhood: string }[];
-  const certo = bairroDaTabela(bairro, bairros)?.neighborhood ?? bairroPorApelido(bairro, (apelidos ?? []) as Linha[]);
+  // só apelido confirmado vale como certo; o não confirmado (palpite da internet/mapa) vira a pergunta "é X?" (issue #825)
+  const lista = (apelidos ?? []) as Linha[];
+  const certo = bairroDaTabela(bairro, bairros)?.neighborhood ?? bairroPorApelido(bairro, lista.filter((a) => a.confirmado === true));
   if (certo) return { nome: certo, parecido: false };
+  const palpite = bairroPorApelido(bairro, lista.filter((a) => a.confirmado !== true));
+  if (palpite && bairros.some((b) => b.neighborhood === palpite)) return { nome: palpite, parecido: true };
   const quase = bairroParecido(bairro, bairros)?.bairro.neighborhood;
   return quase ? { nome: quase, parecido: true } : null;
 }
@@ -1314,7 +1327,7 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
       dropoffArea,
       status: fora ? "pendente" : "confirmada",
       pendingReason: motivoPendente,
-      extraData: { origem: "agente", ...(complementar.length ? { complementar } : {}), ...(valorFalta ? { a_confirmar: ["valor"] } : {}), ...(vaiEmPe ? { fora_lotacao: true, em_pe: true } : {}) },
+      extraData: { origem: "agente", ...marcaDeTeste(), ...(complementar.length ? { complementar } : {}), ...(valorFalta ? { a_confirmar: ["valor"] } : {}), ...(vaiEmPe ? { fora_lotacao: true, em_pe: true } : {}) },
       waMessageId: chaveDaReservaDoAgente(ctx.mensagemId, "agente", pedido.data, pedido.direcao, outro ? telPassageiro : null),
     });
     ctx.escrita.criou = true;
@@ -1726,7 +1739,7 @@ async function entrarNaListaDeEspera(args: Linha, ctx: ContextoDoAgente) {
       unitPrice: 0,
       status: "espera",
       // mesma trava do criar; quem já tem reserva na viagem ainda pode esperar por mais lugares
-      extraData: { origem: "agente", permitir_duplicada: "true" },
+      extraData: { origem: "agente", ...marcaDeTeste(), permitir_duplicada: "true" },
       waMessageId: chaveDaReservaDoAgente(ctx.mensagemId, "espera", data, direcao),
     });
   } catch (err) {
@@ -1823,10 +1836,26 @@ export async function lugaresNasCidades(texto: string | null | undefined): Promi
   return (data ?? []) as LugarNasCidades[];
 }
 
+/** Ruas, bairros e referências do OpenStreetMap (© OpenStreetMap contributors, ODbL). Só para perguntar: nunca decide. */
+async function lugaresNoMapa(texto: string): Promise<Linha[]> {
+  if (texto.trim().length < 3) return [];
+  const { data } = await supabaseAdmin.rpc("fn_osm_no_texto", { p_texto: texto.slice(0, 300) });
+  return (data ?? []) as Linha[];
+}
+
 /** Ferramenta onde_fica: o que a base sabe sobre um lugar de Pirapemas/Cantanhede. */
 async function ondeFica(args: Linha) {
   const lugares = await lugaresNasCidades(String(args.lugar ?? ""));
   if (!lugares.length) {
+    const noMapa = await lugaresNoMapa(String(args.lugar ?? ""));
+    if (noMapa.length) {
+      return {
+        ok: true,
+        conhecido: false,
+        no_mapa: noMapa,
+        dica: "Só o mapa conhece esse nome, e pode estar errado: confirme com o cliente a cidade e o bairro. Nome em mais de uma cidade não diz a cidade.",
+      };
+    }
     return { ok: true, conhecido: false, dica: "Não conhecemos esse lugar: pergunte a cidade (Pirapemas ou Cantanhede) e a rua." };
   }
   return {

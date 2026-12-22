@@ -50,6 +50,7 @@ import { registrarTurno } from "./piloto.ts";
 import { carregarPedido, salvarFimDoTurno } from "./pedidoDoAtendente.ts";
 import { resumoParaOCliente } from "./pedidoPuro.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
+import { botoesValem } from "./botoesPuro.ts";
 import { whatsappClient } from "./whatsappClient.ts";
 import { varrerInterrompidas } from "./operacoes.ts";
 import { whatsappService, WhatsappServiceError } from "./whatsappService.ts";
@@ -479,6 +480,15 @@ export async function rodarAgente(
   return { resposta, ferramentasUsadas, uso, correcoes, custoUsd: Math.round(custo * 100000) / 100000 };
 }
 
+async function botoesLigados(telefone: string): Promise<boolean> {
+  try {
+    const { data } = await supabaseAdmin.from("settings").select("value").eq("key", "botoes_confirmar").maybeSingle();
+    return botoesValem(data?.value, telefone, getBotContext()?.testeEquipe === true);
+  } catch {
+    return false;
+  }
+}
+
 export async function responderComAgente(
   entrada: { conversationId: string; telefone: string; waMessageId: string },
   opcoes: { teste?: { pergunta: string | null } } = {},
@@ -536,8 +546,8 @@ export async function responderComAgente(
     conversa: historico,
   };
 
-  const enviar = (texto: string) =>
-    whatsappService.reply(entrada.conversationId, entrada.telefone, () => whatsappClient.sendText(entrada.telefone, texto), {
+  const enviar = (texto: string, comBotoes = false) =>
+    whatsappService.reply(entrada.conversationId, entrada.telefone, () => whatsappClient.sendText(entrada.telefone, texto, comBotoes), {
       type: "text",
       content: { text: texto, agente: true },
     });
@@ -577,7 +587,8 @@ export async function responderComAgente(
     if (ctx.silencio) {
       evento("bot_agente_silencio", { conversa: bot.chatwootConversationId, motivo: "nao_responder" });
     } else if (resposta) {
-      await enviar(resposta);
+      // resumo que espera o "sim": botões Confirmar/Corrigir só se a flag estiver ligada e o número for da lista de teste (#823)
+      await enviar(resposta, !!ctx.aResumir?.length && (await botoesLigados(entrada.telefone)));
     } else if (ctx.transferiu) {
       await enviar("Vou chamar alguém da equipe para te ajudar com isso. 🙋");
     } else {

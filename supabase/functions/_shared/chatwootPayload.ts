@@ -89,6 +89,15 @@ export function coordenadasDoTexto(texto: string | null | undefined): { lat: num
   return m ? { lat: Number(m[1]), lng: Number(m[2]) } : null;
 }
 
+/** Coordenadas da última localização enviada na conversa (issue #823): vale mesmo fora do texto do endereço. */
+export function ultimaLocalizacaoDaConversa(textos: string[]): { lat: number; lng: number } | null {
+  for (let i = textos.length - 1; i >= 0; i--) {
+    const c = coordenadasDoTexto(textos[i]);
+    if (c) return c;
+  }
+  return null;
+}
+
 /**
  * A mensagem é SÓ um áudio ainda sem transcrição (issue #470)? O Chatwoot transcreve em segundos e
  * manda o texto num message_updated: até lá o bot não responde (senão diria "não consigo ouvir").

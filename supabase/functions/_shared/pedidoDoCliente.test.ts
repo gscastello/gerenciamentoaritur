@@ -20,6 +20,8 @@ const bairros = [{ neighborhood: "Turu" }, { neighborhood: "Cohatrac" }, { neigh
 Deno.test("sentido: pra São Luís é Volta, pra Pirapemas é Ida; 'sou de Pirapemas' não decide", () => {
   assertEquals(sentidoEscrito(["duas passagens para amanhã a tarde de Pirapemas a são Luis"]), "volta");
   assertEquals(sentidoEscrito(["quero ir pra São Luís sexta"]), "volta");
+  // quem diz que está na cidade não vai pra ela: o pedido seguinte (Pirapemas → Entroncamento) decide
+  assertEquals(sentidoEscrito(["ainda tem vaga aí pra Pirapemas hoje? Sou aqui de Pirapemas."]), null);
   assertEquals(sentidoEscrito(["venho de Cantanhede dia 14"]), "volta");
   assertEquals(sentidoEscrito(["uma passagem pra Cantanhede amanhã cedo"]), "ida");
   assertEquals(sentidoEscrito(["saindo de São Luís amanhã"]), "ida");

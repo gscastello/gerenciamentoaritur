@@ -8,7 +8,7 @@
 
 import { diaCivil, FUSO, type MensagemDaConversa, somarDias } from "./agentePuro.ts";
 import { estradaDaCidade, normalizarTexto, palavraParecida, povoadoDoCaminho, semLogradouros, temDataNoTexto } from "./grafia.ts";
-import { REGRA_DO_LUGAR } from "./ladoDaRota.ts";
+import { ladoEscrito, REGRA_DO_LUGAR } from "./ladoDaRota.ts";
 
 /** Até quantos dias à frente um pedido vira rascunho. */
 export const HORIZONTE_DIAS = 60;
@@ -720,6 +720,21 @@ export function bairroForaDoNomeComposto<T extends { neighborhood: string }>(
   return soNoComposto && outros.size === 1 ? [...outros][0] : null;
 }
 
+/**
+ * "Sem prova, pergunta" (issue #808): o sentido que a IA leu tem de ter algo na conversa que o código confira:
+ * o sentido já comprovado (marca, escrito, ponto, hábito) ou um lugar da reserva que foi escrito e diz o lado. Lugar
+ * do lado errado é barrado por `lugaresContraOSentido`; aqui só se exige que exista.
+ */
+export function temProvaDoSentido(
+  r: { direction: string; route_point_code?: string | null; pickup_detail?: string | null; pickup_neighborhood?: string | null; dropoff_location?: string | null },
+  ctx: { sentidos: (string | null | undefined)[]; textos: string[]; bairros?: { neighborhood: string }[]; locaisDeOutros?: string[] },
+): boolean {
+  if (ctx.sentidos.includes(r.direction)) return true;
+  // na Volta o ponto É a cidade de embarque
+  const lugares = [r.pickup_neighborhood, r.pickup_detail, r.dropoff_location, r.direction === "volta" ? r.route_point_code : null];
+  return lugares.some((l) => !!l && ladoEscrito(l, ctx) !== null && bairroTemProva(l, { textos: ctx.textos }));
+}
+
 /** Ferramenta que o modelo é obrigado a usar para devolver o que leu. */
 export const FERRAMENTA_PEDIDOS = {
   name: "registrar_pedidos",
@@ -1293,6 +1308,24 @@ export function cidadeEscritaPeloCliente(textos: (string | null | undefined)[]):
 }
 
 /**
+ * A cidade que o leitor pôs na Volta SEM o cliente ter escrito nenhuma (ela veio de "Campo do Melado",
+ * de rua ou de referência, que se repetem nas duas cidades) e que CONTRARIA o costume dele: vale o costume,
+ * nunca a dedução (regra do dono: a cidade só vale se dita ou de costume). Devolve a cidade do costume ou null.
+ */
+export function cidadeDeducaoContraCostume(a: {
+  cidadeLida: unknown;
+  trechoDoCliente: unknown;
+  textosDoCliente: (string | null | undefined)[];
+  costume: string | null | undefined;
+}): (typeof CIDADES_DA_VOLTA)[number] | null {
+  const lida = cidadeDaVolta(a.cidadeLida);
+  const costume = (CIDADES_DA_VOLTA as readonly string[]).includes(String(a.costume)) ? (a.costume as (typeof CIDADES_DA_VOLTA)[number]) : null;
+  if (!lida || !costume || lida === costume) return null;
+  if (cidadeDaVolta(a.trechoDoCliente) || cidadeEscritaPeloCliente(a.textosDoCliente)) return null;
+  return costume;
+}
+
+/**
  * O "Agendado ☑️" ia ficar pendente por falta de leitura (cidade, endereço, dia, sentido
  * ou nenhum pedido)? Então vale reler com o modelo mais capaz antes de desistir (issue #301).
  */
@@ -1331,6 +1364,7 @@ export const PERGUNTAS_AO_CLIENTE: Record<string, string> = {
   qual_viagem: "é a Volta de hoje (saindo daí para São Luís) ou a Ida de amanhã (saindo de São Luís)?",
   onde_embarca: "você vai embarcar em São Luís (Ida) ou aí em Pirapemas/Cantanhede (Volta, para São Luís)?",
   cidade: "você embarca em Pirapemas ou em Cantanhede?",
+  sem_sentido: "é Ida (saindo de São Luís) ou Volta (saindo de Pirapemas/Cantanhede)?",
   sem_data: "qual o dia da sua viagem?",
   // a quantidade foi falada num áudio e a transcrição estragou (issue #504): pergunta, nunca assume 1
   quantidade: "quantas passagens são?",

@@ -19,6 +19,8 @@ export type BotContext = {
   teste?: boolean;
   /** Piloto do atendente de IA (issue #537): cada turno é registrado e pode parar o piloto. */
   piloto?: boolean;
+  /** Número de teste da equipe (settings.numeros_de_teste, issue #825): a reserva sai marcada e os botões podem sair. */
+  testeEquipe?: boolean;
 };
 
 const storage = new AsyncLocalStorage<BotContext>();
