@@ -98,31 +98,31 @@ declare
   v_preco numeric;
 begin
   if v_ator is null then
-    return jsonb_build_object('success', false, 'codigo', 'SEM_IDENTIDADE', 'message', 'Quem pediu não foi identificado.');
+    return jsonb_build_object('success', false, 'codigo', 'SEM_IDENTIDADE', 'mensagem', 'Quem pediu não foi identificado.');
   end if;
   if not public.fn_assistente_pode(v_papel, 'solicitar_excecao_preco') then
-    return jsonb_build_object('success', false, 'codigo', 'SEM_PERMISSAO', 'message', 'Sem permissão para pedir exceção de preço.');
+    return jsonb_build_object('success', false, 'codigo', 'SEM_PERMISSAO', 'mensagem', 'Sem permissão para pedir exceção de preço.');
   end if;
   select * into p from assistente_propostas where id = p_proposta_id for update;
   if not found then
-    return jsonb_build_object('success', false, 'codigo', 'NAO_ENCONTRADA', 'message', 'Proposta não encontrada.');
+    return jsonb_build_object('success', false, 'codigo', 'NAO_ENCONTRADA', 'mensagem', 'Proposta não encontrada.');
   end if;
   if p.user_id <> v_ator then
-    return jsonb_build_object('success', false, 'codigo', 'PROPOSTA_DE_OUTRO', 'message', 'Essa proposta é de outra pessoa.');
+    return jsonb_build_object('success', false, 'codigo', 'PROPOSTA_DE_OUTRO', 'mensagem', 'Essa proposta é de outra pessoa.');
   end if;
   if p.estado <> 'aguardando' or now() > p.expira_em then
-    return jsonb_build_object('success', false, 'codigo', 'PROPOSTA_ENCERRADA', 'message', 'A proposta não está mais aguardando.');
+    return jsonb_build_object('success', false, 'codigo', 'PROPOSTA_ENCERRADA', 'mensagem', 'A proposta não está mais aguardando.');
   end if;
   v_preco := public.fn_proposta_preco(p.tipo, p.args);
   if v_preco is null or p_valor is null or v_preco <> p_valor then
     return jsonb_build_object('success', false, 'codigo', 'VALOR_DIFERENTE_DA_PROPOSTA',
-      'message', 'O valor da exceção precisa ser o valor que a proposta quer gravar.');
+      'mensagem', 'O valor da exceção precisa ser o valor que a proposta quer gravar.');
   end if;
   if v_preco is not distinct from p.preco_oficial then
-    return jsonb_build_object('success', false, 'codigo', 'SEM_EXCECAO_NECESSARIA', 'message', 'O valor já é o da tabela.');
+    return jsonb_build_object('success', false, 'codigo', 'SEM_EXCECAO_NECESSARIA', 'mensagem', 'O valor já é o da tabela.');
   end if;
   if length(btrim(coalesce(p_justificativa, ''))) < 5 then
-    return jsonb_build_object('success', false, 'codigo', 'JUSTIFICATIVA_CURTA', 'message', 'Explique o motivo (ao menos 5 letras).');
+    return jsonb_build_object('success', false, 'codigo', 'JUSTIFICATIVA_CURTA', 'mensagem', 'Explique o motivo (ao menos 5 letras).');
   end if;
 
   -- pedir de novo devolve o mesmo pedido
@@ -156,14 +156,14 @@ declare
   p       assistente_propostas;
 begin
   if v_ator is null then
-    return jsonb_build_object('success', false, 'codigo', 'SEM_IDENTIDADE', 'message', 'Quem decidiu não foi identificado.');
+    return jsonb_build_object('success', false, 'codigo', 'SEM_IDENTIDADE', 'mensagem', 'Quem decidiu não foi identificado.');
   end if;
   if p_aprovar is null or not public.fn_assistente_pode(v_papel, 'aprovar_excecao_preco') then
-    return jsonb_build_object('success', false, 'codigo', 'SEM_PERMISSAO', 'message', 'Só o administrador decide exceção de preço.');
+    return jsonb_build_object('success', false, 'codigo', 'SEM_PERMISSAO', 'mensagem', 'Só o administrador decide exceção de preço.');
   end if;
   select * into v_exc from excecoes_de_preco where id = p_id for update;
   if not found then
-    return jsonb_build_object('success', false, 'codigo', 'NAO_ENCONTRADA', 'message', 'Exceção não encontrada.');
+    return jsonb_build_object('success', false, 'codigo', 'NAO_ENCONTRADA', 'mensagem', 'Exceção não encontrada.');
   end if;
   if v_exc.estado <> 'pendente' then
     return jsonb_build_object('success', v_exc.estado = v_novo, 'codigo', upper(v_exc.estado), 'estado', v_exc.estado, 'replay', true);
@@ -172,7 +172,7 @@ begin
     -- aprovar só vale para proposta que ainda aguarda (a aprovada de uma proposta morta não serve a nada)
     select * into p from assistente_propostas where id = v_exc.proposta_id for update;
     if not found or p.estado <> 'aguardando' or now() > p.expira_em then
-      return jsonb_build_object('success', false, 'codigo', 'PROPOSTA_ENCERRADA', 'message', 'A proposta não está mais aguardando.');
+      return jsonb_build_object('success', false, 'codigo', 'PROPOSTA_ENCERRADA', 'mensagem', 'A proposta não está mais aguardando.');
     end if;
   end if;
   update excecoes_de_preco
