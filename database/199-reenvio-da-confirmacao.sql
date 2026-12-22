@@ -4,7 +4,7 @@
 --     em dados (só admin lê, RLS da 162). Idempotente pela chave (tipo, chave).
 --   * rpc_comunicacao_pegar: reivindica as vencidas com FOR UPDATE SKIP LOCKED (duas varreduras nunca pegam a mesma);
 --     tarefa presa em execução há 10+ min volta a 'falhou'.
---   * rpc_comunicacao_resolver: entregue/dispensada -> concluida; falhou -> espera 5 min e 15 min (espelha reenvioPuro.ts);
+--   * rpc_comunicacao_resolver: entregue/dispensada -> concluida; escalar (bot sem poder agir) -> pendência da equipe; o texto sai de dados ao fechar; falhou -> espera 5 min e 15 min (espelha reenvioPuro.ts);
 --     esgotou as 3 tentativas -> gravidade alta e pendência da equipe (fn_tarefa_escalar da 162).
 -- NÃO envia nada: quem reenvia é a Edge Function (reenvio.ts), só com fn_bot_pode_agir nulo. Idempotente. Não aplicar sem revisão.
 
@@ -62,7 +62,7 @@ declare
   v public.bot_tarefas;
   v_atrasos constant int[] := array[1, 5, 15];  -- minutos antes da 1ª, 2ª e 3ª tentativa (reenvioPuro.ts)
 begin
-  if p_desfecho not in ('entregue', 'dispensada', 'falhou') then
+  if p_desfecho not in ('entregue', 'dispensada', 'escalar', 'falhou') then
     raise exception 'Desfecho inválido: %', p_desfecho using errcode = '22023';
   end if;
   select * into v from bot_tarefas where id = p_id and tipo = 'comunicacao' for update;
@@ -73,13 +73,17 @@ begin
     return v;  -- já resolvida por outra varredura: idempotente
   end if;
   if p_desfecho in ('entregue', 'dispensada') then
-    update bot_tarefas set estado = 'concluida', erro = null,
+    -- o texto aprovado (pode citar endereço e telefone) não fica para sempre na tarefa
+    update bot_tarefas set estado = 'concluida', erro = null, dados = coalesce(dados, '{}'::jsonb) - 'texto',
            resultado = jsonb_build_object('desfecho', p_desfecho, 'detalhe', left(p_detalhe, 100))
      where id = p_id returning * into v;
     return v;
   end if;
-  if v.tentativas >= v.max_tentativas then
-    update bot_tarefas set estado = 'falhou', erro = left(p_detalhe, 1000), gravidade = 'alta' where id = p_id returning * into v;
+  -- escalar: o bot não pode mais falar nessa conversa (equipe, pausa) e o passageiro não foi avisado; a equipe é quem resolve.
+  -- Esgotadas as tentativas segue o mesmo caminho. Nos dois, o texto sai da tarefa.
+  if p_desfecho = 'escalar' or v.tentativas >= v.max_tentativas then
+    update bot_tarefas set estado = 'falhou', erro = left(p_detalhe, 1000), gravidade = 'alta', dados = coalesce(dados, '{}'::jsonb) - 'texto'
+     where id = p_id returning * into v;
     return fn_tarefa_escalar(v.id);
   end if;
   update bot_tarefas set estado = 'falhou', erro = left(p_detalhe, 1000), gravidade = 'media',

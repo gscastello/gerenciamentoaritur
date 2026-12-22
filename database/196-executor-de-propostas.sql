@@ -176,6 +176,12 @@ declare
   v_texto  text;
   v_ok     boolean := true;
   v_state  text;
+  v_dup    uuid;
+  v_cust   uuid;
+  v_pago   jsonb;
+  v_unit   numeric;
+  v_valor  numeric;
+  v_codigo text;
 begin
   if p_decisao is null or p_decisao not in ('confirmar', 'recusar') then
     return jsonb_build_object('success', false, 'codigo', 'DECISAO_INVALIDA', 'mensagem', 'Decisão inválida.');
@@ -287,6 +293,26 @@ begin
             v_extra := jsonb_set(v_extra, '{a_confirmar}', (v_extra -> 'a_confirmar') || '["valor"]'::jsonb);
           end if;
         end if;
+        -- passagem repetida: a RPC só barra a duplicata de origem 'agente'/sem chave, e aqui a chave é 'assistente-<id>'; então a conferência é
+        -- deste executor (mesmo contato, na mesma viagem e sentido, com e sem o nono dígito) e vale salvo extra_data.permitir_duplicada = 'true' (153)
+        if coalesce(v_a ->> 'p_type', 'passagem') = 'passagem' and coalesce(v_extra ->> 'permitir_duplicada', '') <> 'true' then
+          perform 1 from trips where trip_date = (v_a ->> 'p_trip_date')::date and direction = (v_a ->> 'p_direction')::trip_direction
+                                 and deleted_at is null for update;  -- duas confirmações do mesmo passageiro se enfileiram aqui
+          v_cust := case when btrim(coalesce(v_a ->> 'p_customer_phone', '')) <> '' then public.fn_cliente_por_telefone(v_a ->> 'p_customer_phone') end;
+          select r.id into v_dup
+            from reservations r
+            join trips t on t.id = r.trip_id
+            join customers c on c.id = r.customer_id
+           where t.trip_date = (v_a ->> 'p_trip_date')::date and t.direction = (v_a ->> 'p_direction')::trip_direction and t.deleted_at is null
+             and r.type = 'passagem' and r.deleted_at is null and r.status in ('confirmada', 'embarcado', 'pendente', 'espera')
+             and ((v_cust is not null and r.customer_id = v_cust)
+                  or (btrim(coalesce(v_a ->> 'p_customer_phone', '')) = '' and btrim(coalesce(v_a ->> 'p_customer_name', '')) <> ''
+                      and lower(btrim(c.name)) = lower(btrim(v_a ->> 'p_customer_name'))))
+           order by r.created_at desc limit 1;
+          if v_dup is not null then
+            raise exception 'RESERVA_DUPLICADA: esse passageiro já tem passagem nessa viagem.' using errcode = 'P0001';
+          end if;
+        end if;
         v_r := rpc_create_reservation(
           p_trip_date => (v_a ->> 'p_trip_date')::date,
           p_direction => (v_a ->> 'p_direction')::trip_direction,
@@ -342,10 +368,22 @@ begin
           if (v_ed -> 'p_details') ? 'unit_price' and nullif(v_ed #>> '{p_details,unit_price}', '') is null then
             raise exception 'Mudar a reserva não apaga o valor.' using errcode = 'P0001';
           end if;
+          -- marcar pago sem valor: a RPC gravaria amount = 0. O valor é o total da reserva (com o preço e a quantidade desta mesma
+          -- edição); sem preço não há o que gravar e a proposta falha. Se já existe pagamento, a RPC não usa o valor.
+          v_pago := nullif(v_ed -> 'p_paid', 'null'::jsonb);
+          if v_pago is not null and coalesce((v_pago ->> 'paid')::boolean, false) and nullif(v_pago ->> 'amount', '') is null
+             and not exists (select 1 from payments where reservation_id = p.reserva_id and deleted_at is null) then
+            v_unit := coalesce(nullif(v_ed #>> '{p_details,unit_price}', '')::numeric, v_res.unit_price);
+            v_valor := case when v_unit is not null then v_unit * coalesce((v_ed ->> 'p_quantity')::int, v_res.quantity) else v_res.total_price end;
+            if v_valor is null then
+              raise exception 'PAGAMENTO_SEM_VALOR: a reserva não tem valor; não dá para marcar como paga sem um valor.' using errcode = 'P0001';
+            end if;
+            v_pago := v_pago || jsonb_build_object('amount', v_valor);
+          end if;
           -- a versão de 10 parâmetros, com casts explícitos (há duas versões de rpc_edit_reservation, como na 154)
           v_r := rpc_edit_reservation(
             p.reserva_id, nullif(v_ed -> 'p_details', 'null'::jsonb), (v_ed ->> 'p_quantity')::int,
-            nullif(v_ed -> 'p_contact', 'null'::jsonb), null::jsonb, nullif(v_ed -> 'p_paid', 'null'::jsonb),
+            nullif(v_ed -> 'p_contact', 'null'::jsonb), null::jsonb, v_pago,
             nullif(v_ed -> 'p_proof', 'null'::jsonb), nullif(v_ed -> 'p_extra_data', 'null'::jsonb),
             null::reservation_status, p.user_id);
           perform public.fn_assistente_exige_sucesso(v_r);
@@ -433,7 +471,8 @@ begin
   else
     -- erro curto e sem número comprido (telefone, documento)
     v_msg := left(regexp_replace(coalesce(v_msg, 'A operação falhou.'), '\d{8,}', '***', 'g'), 300);
-    v_ret := jsonb_build_object('success', false, 'codigo', 'FALHOU', 'mensagem', v_msg, 'operacao_id', v_op.id,
+    v_codigo := coalesce((regexp_match(v_msg, '^(RESERVA_DUPLICADA|PAGAMENTO_SEM_VALOR):'))[1], 'FALHOU');
+    v_ret := jsonb_build_object('success', false, 'codigo', v_codigo, 'mensagem', v_msg, 'operacao_id', v_op.id,
                                 'reserva_id', p.reserva_id, 'replay', false);
     update bot_operacoes set estado = 'falhou', erro = v_msg, resultado = v_ret where id = v_op.id;
     update assistente_propostas

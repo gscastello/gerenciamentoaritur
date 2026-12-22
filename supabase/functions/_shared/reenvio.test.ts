@@ -49,11 +49,11 @@ Deno.test("já chegou: não envia de novo", async () => {
   assertEquals(f.resolvidos, [["t1", "entregue", "ja_entregue"]]);
 });
 
-Deno.test("conversa com a equipe, modo não-ia ou sombra: dispensa sem enviar", async () => {
+Deno.test("conversa com a equipe, modo não-ia ou sombra: não envia e escala para a equipe", async () => {
   const f = fakes({ motivo: "conversa em atendimento humano" });
   assertEquals(await executarReenvios(f.deps), { entregues: 0, dispensadas: 1, falhas: 0 });
   assertEquals(f.enviados, []);
-  assertEquals(f.resolvidos, [["t1", "dispensada", "bot_nao_pode_agir"]]);
+  assertEquals(f.resolvidos, [["t1", "escalar", "bot_nao_pode_agir"]]);
 });
 
 Deno.test("envio que falha vira 'falhou' (o banco decide a próxima espera ou a equipe)", async () => {
@@ -65,4 +65,13 @@ Deno.test("envio que falha vira 'falhou' (o banco decide a próxima espera ou a 
 Deno.test("banco fora ao pegar nunca lança", async () => {
   const f = fakes();
   assertEquals(await executarReenvios({ ...f.deps, pegar: () => Promise.reject(new Error("rede")) }), { entregues: 0, dispensadas: 0, falhas: 0 });
+});
+
+Deno.test("a data da tarefa vai para a conferência de entrega (qualquer saída depois dela conta)", async () => {
+  const f = fakes();
+  const vistos: unknown[] = [];
+  const t: TarefaDeReenvio = { id: "t1", chave: "k", criado_em: "2026-12-22T12:00:00Z", dados: { conversation_id: "c", chatwoot: 9, texto: "Oi", botoes: false } };
+  await executarReenvios({ ...f.deps, pegar: () => Promise.resolve([t]), jaEntregue: (...a) => (vistos.push(a), Promise.resolve(true)) });
+  assertEquals(vistos, [["c", "k", "2026-12-22T12:00:00Z"]]);
+  assertEquals(f.enviados, []);
 });

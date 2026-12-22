@@ -6,12 +6,13 @@ import { erroCurto } from "./tarefaPura.ts";
 export type TarefaDeReenvio = {
   id: string;
   chave: string;
+  criado_em?: string;
   dados: { conversation_id?: string; chatwoot?: number; texto?: string; botoes?: boolean } | null;
 };
-export type Desfecho = "entregue" | "dispensada" | "falhou";
+export type Desfecho = "entregue" | "dispensada" | "escalar" | "falhou";
 export type DepsReenvio = {
   pegar: () => Promise<TarefaDeReenvio[]>;
-  jaEntregue: (conversationId: string, chave: string) => Promise<boolean>;
+  jaEntregue: (conversationId: string, chave: string, desde?: string) => Promise<boolean>;
   motivoDeNaoPoderAgir: (conversationId: string) => Promise<string | null>;
   enviar: (t: { conversationId: string; chatwoot: number; texto: string; botoes: boolean; chave: string }) => Promise<void>;
   resolver: (id: string, desfecho: Desfecho, detalhe: string) => Promise<void>;
@@ -32,13 +33,14 @@ export async function executarReenvios(deps: DepsReenvio = padrao): Promise<{ en
     try {
       const conv = t.dados?.conversation_id ?? "";
       const decisao = decidirReenvio({
-        jaEntregue: conv ? await deps.jaEntregue(conv, t.chave) : false,
+        jaEntregue: conv ? await deps.jaEntregue(conv, t.chave, t.criado_em) : false,
         motivoDeNaoPoderAgir: conv ? await deps.motivoDeNaoPoderAgir(conv) : "sem conversa",
         texto: t.dados?.texto,
       });
       if (decisao.acao === "dispensar") {
-        // já chegou conta como entregue; o resto (equipe na conversa, sem texto) só fecha a tarefa sem mandar nada
-        await deps.resolver(t.id, decisao.motivo === "ja_entregue" ? "entregue" : "dispensada", decisao.motivo);
+        // já chegou conta como entregue; sem texto só fecha; bot sem poder agir (equipe na conversa, pausa) vai para a equipe: ninguém avisou o passageiro
+        const desfecho: Desfecho = decisao.motivo === "ja_entregue" ? "entregue" : decisao.motivo === "bot_nao_pode_agir" ? "escalar" : "dispensada";
+        await deps.resolver(t.id, desfecho, decisao.motivo);
         r[decisao.motivo === "ja_entregue" ? "entregues" : "dispensadas"]++;
         continue;
       }
@@ -67,10 +69,13 @@ const padrao: DepsReenvio = {
     if (error) throw error;
     return (data ?? []) as TarefaDeReenvio[];
   },
-  async jaEntregue(conversationId, chave) {
+  async jaEntregue(conversationId, chave, desde) {
     const { supabaseAdmin } = await import("./supabaseAdmin.ts");
-    const { count, error } = await supabaseAdmin.from("whatsapp_messages").select("id", { count: "exact", head: true })
-      .eq("conversation_id", conversationId).eq("direction", "outbound").filter("content->>tarefa", "eq", chave);
+    // qualquer saída do bot depois de criada a tarefa conta (o turno reprocessado ou o envio que deu timeout mas chegou); sem data, só a marca da chave
+    let q = supabaseAdmin.from("whatsapp_messages").select("id", { count: "exact", head: true })
+      .eq("conversation_id", conversationId).eq("direction", "outbound");
+    q = desde ? q.gt("created_at", desde) : q.filter("content->>tarefa", "eq", chave);
+    const { count, error } = await q;
     if (error) throw error;
     return (count ?? 0) > 0;
   },

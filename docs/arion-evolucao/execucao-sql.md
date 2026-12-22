@@ -1,4 +1,4 @@
-# Execução real das migrações 193-199 e dos testes SQL (#841)
+# Execução real das migrações 193-200 e dos testes SQL (#841)
 
 Rodado em 22/12/2026 num Postgres local descartável (npm `embedded-postgres`, PG 18 para Windows). Nenhum banco remoto, produção ou
 Supabase MCP foi tocado.
@@ -19,7 +19,7 @@ usa o driver `pg` (não há `psql` no Windows), cada arquivo vai numa única con
 
 ## Resultado (após as correções abaixo)
 
-Migrações: 190 arquivos numerados aplicados, 0 quebrados (96, 155 e 168 toleradas como no CI).
+Migrações: 191 arquivos numerados aplicados (até a 200), 0 quebrados (96, 155 e 168 toleradas como no CI).
 
 | Teste | Resultado |
 |---|---|
@@ -30,6 +30,7 @@ Migrações: 190 arquivos numerados aplicados, 0 quebrados (96, 155 e 168 tolera
 | 15 exceção de preço | passou |
 | 17 sem preço zero e comunicação | passou |
 | 18 reenvio da confirmação | passou |
+| 19 achados da revisão da Fase 1 (abaixo) | passou |
 | 04b, 07b | falham de propósito (achados 2 e 4 conhecidos) |
 
 ## O que a execução achou e foi corrigido
@@ -63,6 +64,22 @@ falhou contra as migrações antigas e passa nas novas (conferido rodando os tes
 Escolha: com `preco_oficial` nulo (tabela sem preço) a conferência nula é aceita, pois o valor da proposta então só passa com exceção
 aprovada; senão esse fluxo legítimo ficaria impossível. Deadlock/serialização foi provado com um gatilho temporário que lança `40001`
 (não há corrida real aqui). O 14 §p no teste antigo já passava em `args`; falhava em `estado_original`.
+
+## Segunda revisão adversarial (22/12/2026), corrigida na 196, 199, 200 e em reenvio.ts
+
+Rodada completa local: 191 migrações, 0 quebradas; todos os testes OK, menos 04b e 07b (conhecidas). `deno test` 877 ok, `deno check` ok.
+
+| Achado | Correção | Teste (falhava antes) |
+|---|---|---|
+| Pago sem valor gravava R$ 0 | executor 196: sem `amount` e sem pagamento existente, usa preço x quantidade (da mesma edição); sem preço falha `PAGAMENTO_SEM_VALOR` | 19 §2 |
+| Duplicata por duas propostas | executor 196: passagem do mesmo contato (com e sem nono dígito) na mesma viagem e sentido falha `RESERVA_DUPLICADA`, salvo `p_extra_data.permitir_duplicada = 'true'`; trava a viagem antes de conferir. Causa: a conferência da RPC só vale para origem `agente` ou sem chave, e a chave aqui é `assistente-<id>` | 19 §4, §4b |
+| `jaEntregue` só via a chave da tarefa | `reenvio.ts`: qualquer saída da conversa depois de `bot_tarefas.criado_em` conta como entregue | reenvio.test.ts |
+| Equipe na conversa fechava a tarefa calada | novo desfecho `escalar` em `rpc_comunicacao_resolver` (199) chama `fn_tarefa_escalar`; `reenvio.ts` usa para `bot_nao_pode_agir` | 19 §6, reenvio.test.ts |
+| Quantidade em reserva sem preço virava total 0 | migração 200: `rpc_edit_reservation` (corpo da 62, última a redefinir) com `total_price = unit_price * quantidade` (nulo sem preço) | 19 §3 |
+| Texto aprovado ficava na tarefa | 199: `dados - 'texto'` ao concluir, dispensar, escalar e esgotar | 19 §6 |
+| Cartão da web: propostas velhas | `rpc_assistente_propor(p_substituir)` já substitui TODAS as pendentes do usuário na origem (inclui mesmo tipo e alvo); a Edge Function só precisa passar `true` | 19 §5 (passava antes) |
+
+Não coberto: a conferência da 196 sem telefone usa só o nome (como a RPC); concorrência real de duas conexões segue sem teste.
 
 ## O que o ambiente local NÃO cobre
 
