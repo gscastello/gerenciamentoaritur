@@ -79,7 +79,7 @@ SQL: só pelo job `SQL` do CI (#834) — não rodar migração nova em produçã
 
 | Data | Commit | deno check | deno test _shared | _e2e | simulador | lint/knip/arch | vitest (passou/falhou, cobertura) | build | e2e assistente | SQL CI |
 |---|---|---|---|---|---|---|---|---|---|---|
-| | | | | | | | | | | |
+| 2026-12-22 (só frontend, antes do 1.7) | 6ed7f59 | n/r | n/r | n/r | n/r | verdes (lint com 85 avisos pré-existentes) | verde (npm test, gate de cobertura ok) | verde | n/r | sem job SQL |
 
 ## 3. Fase 1 — passos
 
