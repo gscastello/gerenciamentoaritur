@@ -807,6 +807,8 @@ Deno.test("bairroDeFonteIncerta: internet e localização perguntam, o resto afi
   const { bairroDeFonteIncerta } = await import("./agentePuro.ts");
   assertEquals(bairroDeFonteIncerta("internet"), true);
   assertEquals(bairroDeFonteIncerta("localizacao"), true);
+  assertEquals(bairroDeFonteIncerta("memoria_nao_confirmada"), true);
+  assertEquals(bairroDeFonteIncerta("memoria"), false);
   assertEquals(bairroDeFonteIncerta("lugares"), false);
   assertEquals(bairroDeFonteIncerta(undefined), false);
 });

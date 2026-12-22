@@ -483,7 +483,7 @@ export async function rodarAgente(
 async function botoesLigados(telefone: string): Promise<boolean> {
   try {
     const { data } = await supabaseAdmin.from("settings").select("value").eq("key", "botoes_confirmar").maybeSingle();
-    return botoesValem(data?.value, telefone);
+    return botoesValem(data?.value, telefone, getBotContext()?.testeEquipe === true);
   } catch {
     return false;
   }

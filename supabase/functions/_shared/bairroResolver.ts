@@ -22,7 +22,7 @@ function evento(nome: string, dados: Record<string, unknown>) {
   console.log(JSON.stringify({ evento: nome, ...dados }));
 }
 
-export type BairroDeduzido = { bairro: string; fonte: "texto" | "memoria" | "lugares" | "localizacao" | "internet"; evidencia: string | null };
+export type BairroDeduzido = { bairro: string; fonte: "texto" | "memoria" | "memoria_nao_confirmada" | "lugares" | "localizacao" | "internet"; evidencia: string | null };
 
 // biome-ignore lint/suspicious/noExplicitAny: resposta externa da API
 type Bloco = Record<string, any>;
@@ -46,8 +46,11 @@ export async function resolverBairro(texto: string | null | undefined, conversa?
 
     const daMemoria = bairroPorApelido(t, apelidos ?? []);
     if (daMemoria && bairros.includes(daMemoria)) {
-      evento("bot_bairro_deduzido", { conversa: conversa ?? null, fonte: "memoria", bairro: daMemoria });
-      return { bairro: daMemoria, fonte: "memoria", evidencia: null };
+      // só vale como certo se o apelido foi confirmado; senão o bot pergunta "é X?" (issue #825)
+      const confirmado = bairroPorApelido(t, (apelidos ?? []).filter((a: Bloco) => a.confirmado === true)) === daMemoria;
+      const fonte = confirmado ? "memoria" : "memoria_nao_confirmada";
+      evento("bot_bairro_deduzido", { conversa: conversa ?? null, fonte, bairro: daMemoria });
+      return { bairro: daMemoria, fonte, evidencia: null };
     }
     // só log: o apelido existe, mas o bairro de destino saiu da tabela (medido em rpc_bairros_sem_mapeamento)
     const orfaos = daMemoria ? apelidosOrfaos(daMemoria, bairros, apelidos ?? []) : null;
@@ -89,6 +92,7 @@ export async function resolverBairro(texto: string | null | undefined, conversa?
 export function avisoDoBairro(original: string, d: BairroDeduzido): string {
   if (d.fonte === "texto") return `Bairro escrito no endereço: ${d.bairro}.`;
   if (d.fonte === "memoria") return `Bairro pela memória de endereços: ${original} fica no ${d.bairro}.`;
+  if (d.fonte === "memoria_nao_confirmada") return `Bairro por palpite da memória de endereços (não confirmado): ${original} talvez fique no ${d.bairro}. Confira.`;
   if (d.fonte === "lugares") return `Bairro pelos lugares de São Luís: ${d.evidencia} fica no ${d.bairro}. Confira.`;
   if (d.fonte === "localizacao") return `Bairro pela localização enviada: ${d.bairro}, por buscas já feitas ali perto. Confira.`;
   return `Bairro deduzido pela internet: ${original} fica no ${d.bairro}. Confira.`;

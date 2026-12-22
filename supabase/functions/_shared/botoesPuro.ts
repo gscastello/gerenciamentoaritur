@@ -13,7 +13,9 @@ export const BOTOES_DO_RESUMO = [
 ];
 
 /** Desligado por padrão; ligado, só para os números da lista de teste da equipe (com ou sem o nono dígito). */
-export function botoesValem(cfg: ConfigBotoes, telefone: string): boolean {
+export function botoesValem(cfg: ConfigBotoes, telefone: string, testeDaEquipe = false): boolean {
+  // número de teste da equipe (issue #825): recebe os botões, a menos que a flag esteja desligada de propósito
+  if (testeDaEquipe) return cfg?.ativo !== false;
   if (cfg?.ativo !== true || !Array.isArray(cfg.numeros)) return false;
   const dele = new Set(variantesTelefone(telefone));
   return cfg.numeros.some((n) => variantesTelefone(String(n)).some((v) => dele.has(v)));

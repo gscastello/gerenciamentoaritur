@@ -36,7 +36,7 @@
 // Sempre responde 200 depois de autenticar: o Chatwoot reenvia em 429/500 e
 // o timeout dele é de ~5 s, então o processamento roda em segundo plano.
 
-import { executarComandoDoPiloto, pilotoVale } from "../_shared/piloto.ts";
+import { executarComandoDoPiloto, numeroDeTeste, pilotoVale, testeDentroDoTeto } from "../_shared/piloto.ts";
 import { comandoDoPiloto } from "../_shared/pilotoPuro.ts";
 import { contatoInterno } from "../_shared/contatosInternos.ts";
 import { registrarPresencaSePedida } from "../_shared/presenca.ts";
@@ -277,7 +277,9 @@ async function processar(body: any, opcoes: { transcricao?: boolean } = {}) {
 
   // taxista, equipe ou família (issue #532): a conversa aparece para a equipe e o "Agendado ☑️" vale, mas o
   // bot não observa, não responde, não abre pendência e não aprende com ela
-  const interno = await contatoInterno(atividade?.telefone);
+  // número de teste da equipe (issue #825): é tratado como cliente, mesmo sendo contato interno; só a mensagem dele
+  const numeroTeste = atividade?.autor === "cliente" && (await numeroDeTeste(atividade.telefone));
+  const interno = (await contatoInterno(atividade?.telefone)) && !numeroTeste;
   if (interno && atividade && !(atividade.autor === "equipe" && atividade.texto && (ehMarcaDeAgendado(atividade.texto) || ehMarcaDeCorrecao(atividade.texto)))) {
     evento("bot_contato_interno", { conversa: atividade.chatwootConversationId, autor: atividade.autor ?? null });
     return;
@@ -286,7 +288,9 @@ async function processar(body: any, opcoes: { transcricao?: boolean } = {}) {
   const { data: cfg } = await supabaseAdmin.from("settings").select("value").eq("key", "attendance_mode").maybeSingle();
   const modo: string = cfg?.value?.mode ?? "ia";
   // piloto do atendente de IA (issue #537): no modo sombra, responde SÓ aos passageiros da lista
-  const noPiloto = modo === "sombra" && atividade?.autor === "cliente" && !interno && (await pilotoVale(atividade.telefone ?? ""));
+  // o número de teste responde de verdade em sombra, desde que o gasto do dia caiba no teto do piloto (issue #825)
+  const noPiloto = modo === "sombra" && atividade?.autor === "cliente" &&
+    (numeroTeste ? await testeDentroDoTeto() : !interno && (await pilotoVale(atividade.telefone ?? "")));
 
   // O bot OBSERVA as conversas em QUALQUER modo (ia, manual ou sombra): o que o
   // cliente escreveu, o que o atendente respondeu (pelo celular ou pelo Chatwoot)
@@ -383,7 +387,7 @@ async function processar(body: any, opcoes: { transcricao?: boolean } = {}) {
   if (modo !== "sombra") await alinharNomeDoContato(m.telefone, atividade?.contatoId, atividade?.nomeContato);
 
   await runWithBotContext(
-    { chatwootConversationId: m.chatwootConversationId, conversationId: conversation.id, shadow: modo === "sombra" && !noPiloto, piloto: noPiloto },
+    { chatwootConversationId: m.chatwootConversationId, conversationId: conversation.id, shadow: modo === "sombra" && !noPiloto, piloto: noPiloto, testeEquipe: numeroTeste },
     () =>
       handleIncomingMessage({
         from: m.telefone,
