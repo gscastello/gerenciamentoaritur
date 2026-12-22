@@ -111,6 +111,14 @@ celular); o bot é um Agent Bot (`chatwoot-bot`). Operação em `WHATSAPP.md`.
   atendente responde só aos passageiros de `bot_piloto_clientes`; o resto segue em sombra. Para sozinho (pendência urgente) se
   a IA falhar 2 vezes em 30 min, passar do teto do dia/mês, o revisor achar erro dele, a equipe corrigir 2 reservas dele em
   24 h ou ele passar 4 de 6 conversas. A equipe para com a nota "#parar" e religa com "#religar".
+- **Números de teste da equipe** (issue #825, `piloto.ts`, `numerosDeTestePura.ts`): `settings.numeros_de_teste = {"numeros": [...]}`
+  (ausente = ninguém). SÓ esses números, mesmo em sombra e mesmo sendo contato interno, recebem a resposta real do atendente
+  (o mesmo código do modo ia) e os botões Confirmar/Corrigir (a menos que `botoes_confirmar.ativo` seja `false`). A reserva sai
+  com `extra_data.teste_equipe = true` (`origem` segue "agente": a trava do banco depende dela). O teto `piloto.teto_usd_dia` vale:
+  passou do teto ou piloto parado = sombra. Piloto LIGADO: o banco (`fn_bot_pode_agir`) só deixa gravar quem está em
+  `bot_piloto_clientes`, então ponha o número de teste lá também.
+- **Apelido não confirmado pergunta** (issue #825): `bairro_aliases.confirmado = false` (palpite da internet/mapa) nunca grava o
+  bairro sozinho: vira `BAIRRO_PARECIDO` ("é X?") e o valor sai "a confirmar". Só `confirmado = true` vale direto.
 - **Menos custo** (dono, 25/11, `database/141`): o aprendizado roda 1 vez por dia; o revisor segue em 45 s. **A lista de bairros do texto do leitor é fixa** (`bairrosDoTexto.ts`): mexer na
   tabela de preços não muda mais as leituras. Mudar a lista pede a rodada completa.
 - **Atendente completo** (dono, 25/11 — issue #538): no modo automático ele reserva, altera, cancela, tira dúvida e informa. `alterar_reserva`
