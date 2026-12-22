@@ -113,7 +113,7 @@ O contrato acima é validado por `npm run arch`
 **Fora do frontend:** `supabase/functions/` são Edge Functions em Deno. `_shared/`
 tem dois tipos de módulo: **puros** (sem `Deno.env`/rede — `telefone`,
 `opcoes`, `botGuard`, `chatwootSignature`, `chatwootPayload`, `dataOperacao`, `agentePuro`, `grafia`, `conversaPura`,
-`lugaresDoPedido`, `assistentePuro`, `pedidoDoCliente`, `confirmacaoAoCliente`, `comprovantePuro`, `documentoPuro`, `lembretePuro`, `celularPuro`, `sentinelaPura`, `provaPura`, `mudancaDepoisDaMarca`, `outraReservaPura`, `lugarConhecidoPura`, `sentidoConferidoPura`, `operacaoPura`, `reservaIrmaPura`, `provaPorCampoPura`, `casoAcaoPura`, `equivalenciasDeLugar`, `conferenciaSombraPura`, `pedidoPuro`, `tarefaPura`),
+`lugaresDoPedido`, `assistentePuro`, `pedidoDoCliente`, `confirmacaoAoCliente`, `comprovantePuro`, `documentoPuro`, `lembretePuro`, `celularPuro`, `sentinelaPura`, `provaPura`, `mudancaDepoisDaMarca`, `outraReservaPura`, `lugarConhecidoPura`, `sentidoConferidoPura`, `operacaoPura`, `reservaIrmaPura`, `provaPorCampoPura`, `casoAcaoPura`, `equivalenciasDeLugar`, `conferenciaSombraPura`, `pedidoPuro`, `tarefaPura`, `autoaperfeicoamentoPura`),
 que **precisam de teste** (`*.test.ts`) e rodam no CI (job *Funções (Deno)*); e
 módulos com I/O (`whatsappService`, `chatwootClient`, `conversationEngine`…).
 Regra de negócio testável vai pro módulo puro.
@@ -274,10 +274,12 @@ de operação combinada com o dono entra em `docs/regras/bot.md` e em `CONHECIME
 
 **Nunca pode ser quebrado:**
 
-- **Meta 99,9%**: um erro faz o passageiro perder a viagem. Nenhuma mudança no leitor do Agendado é publicada sem a
-  rodada COMPLETA de avaliação sem erro novo (`feitos = ativos`); auto-merge só depois dela. Uma frase nas instruções
-  muda tudo: meça antes e depois. A IA interpreta; o código só confere. Sem regra nova de frase. Diferença → repetir o caso 5 vezes na versão nova e na antiga antes de chamar de
-  variação. Todo erro relatado vira caso. Publique de um commit com tudo o que já está no ar.
+- **Meta 99,9%**: um erro faz o passageiro perder a viagem. Nenhuma mudança no leitor do Agendado ou no atendente é publicada sem a
+  **avaliação gratuita** sem erro novo: `deno run -A scripts/simulador/avaliar.ts --base <versão no ar>` (banco de casos,
+  leituras guardadas e agentes Claude do plano; **sem API paga, sem chave, sem gasto**; quem executa é o Claude, que
+  responde os pedidos com subagentes Haiku). Auto-merge só depois dela aprovada. Avaliação paga não existe mais. Uma frase nas instruções
+  muda tudo: meça antes e depois. A IA interpreta; o código só confere. Sem regra nova de frase. Diferença → o comando
+  repete o caso 5 vezes na versão nova e na no ar antes de chamar de variação. Todo erro relatado vira caso. Publique de um commit com tudo o que já está no ar.
 - **O bot não decide preço, vaga nem horário**: vêm do banco na hora (`calcular_valor`, `rpc_create_reservation`).
   Preço vazio nunca vira R$ 0; encomenda nunca recebe valor; número que não veio de ferramenta barra a resposta.
 - **Nunca cadastra o nome do perfil do WhatsApp** nem expõe dados de outro passageiro.

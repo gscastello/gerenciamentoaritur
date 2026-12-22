@@ -36,13 +36,15 @@
 // Sempre responde 200 depois de autenticar: o Chatwoot reenvia em 429/500 e
 // o timeout dele é de ~5 s, então o processamento roda em segundo plano.
 
-import { executarComandoDoPiloto, pilotoVale } from "../_shared/piloto.ts";
+import { executarComandoDoPiloto, numeroDeTeste, pilotoVale, testeDentroDoTeto } from "../_shared/piloto.ts";
 import { comandoDoPiloto } from "../_shared/pilotoPuro.ts";
 import { contatoInterno } from "../_shared/contatosInternos.ts";
 import { registrarPresencaSePedida } from "../_shared/presenca.ts";
 import { aprenderSePreciso } from "../_shared/aprendizadoRun.ts";
 import { runWithBotContext } from "../_shared/botContext.ts";
 import { chatwootClient } from "../_shared/chatwootClient.ts";
+import { bancoResponde, mensagemJaProcessada } from "../_shared/eventoProcessado.ts";
+import { tratarMarcaDaEquipe } from "../_shared/fluxoDaMarca.ts";
 import {
   AUDIO_SEM_TRANSCRICAO,
   anexosComTranscricao,
@@ -275,7 +277,9 @@ async function processar(body: any, opcoes: { transcricao?: boolean } = {}) {
 
   // taxista, equipe ou família (issue #532): a conversa aparece para a equipe e o "Agendado ☑️" vale, mas o
   // bot não observa, não responde, não abre pendência e não aprende com ela
-  const interno = await contatoInterno(atividade?.telefone);
+  // número de teste da equipe (issue #825): é tratado como cliente, mesmo sendo contato interno; só a mensagem dele
+  const numeroTeste = atividade?.autor === "cliente" && (await numeroDeTeste(atividade.telefone));
+  const interno = (await contatoInterno(atividade?.telefone)) && !numeroTeste;
   if (interno && atividade && !(atividade.autor === "equipe" && atividade.texto && (ehMarcaDeAgendado(atividade.texto) || ehMarcaDeCorrecao(atividade.texto)))) {
     evento("bot_contato_interno", { conversa: atividade.chatwootConversationId, autor: atividade.autor ?? null });
     return;
@@ -284,7 +288,9 @@ async function processar(body: any, opcoes: { transcricao?: boolean } = {}) {
   const { data: cfg } = await supabaseAdmin.from("settings").select("value").eq("key", "attendance_mode").maybeSingle();
   const modo: string = cfg?.value?.mode ?? "ia";
   // piloto do atendente de IA (issue #537): no modo sombra, responde SÓ aos passageiros da lista
-  const noPiloto = modo === "sombra" && atividade?.autor === "cliente" && !interno && (await pilotoVale(atividade.telefone ?? ""));
+  // o número de teste responde de verdade em sombra, desde que o gasto do dia caiba no teto do piloto (issue #825)
+  const noPiloto = modo === "sombra" && atividade?.autor === "cliente" &&
+    (numeroTeste ? await testeDentroDoTeto() : !interno && (await pilotoVale(atividade.telefone ?? "")));
 
   // O bot OBSERVA as conversas em QUALQUER modo (ia, manual ou sombra): o que o
   // cliente escreveu, o que o atendente respondeu (pelo celular ou pelo Chatwoot)
@@ -304,45 +310,8 @@ async function processar(body: any, opcoes: { transcricao?: boolean } = {}) {
     observou = true;
   }
 
-  // a equipe confirmou com "Agendado ☑️": lança a reserva preparada (a marca é a confirmação manual)
-  if (
-    atividade?.autor === "equipe" &&
-    atividade.texto &&
-    atividade.mensagemId &&
-    conversaEspelhada &&
-    ehMarcaDeAgendado(atividade.texto) &&
-    // pedido que é da reserva de outro telefone não vira reserva nova (issue #608)
-    !(await marcaEhDeOutro(atividade.chatwootConversationId))
-  ) {
-    // em qualquer modo, inclusive no sombra: a marca da equipe é a confirmação (dono, 10/11)
-    await lancarPeloAgendado({
-      conversationId: conversaEspelhada,
-      chatwootConversationId: atividade.chatwootConversationId,
-      mensagemId: atividade.mensagemId,
-      telefone: atividade.telefone,
-    });
-  }
-
-  // a equipe pediu "Atualizado ☑️": as reservas do cliente ficam como a conversa combinou, NA HORA (issue #410).
-  // Sem reserva futura, a marca vale como Agendado ☑️ (lança o que foi pedido).
-  if (
-    atividade?.autor === "equipe" &&
-    atividade.texto &&
-    atividade.mensagemId &&
-    conversaEspelhada &&
-    ehMarcaDeCorrecao(atividade.texto) &&
-    !(await marcaEhDeOutro(atividade.chatwootConversationId))
-  ) {
-    const r = await revisarPelaMarca({ telefone: atividade.telefone, chatwootConversationId: atividade.chatwootConversationId });
-    if (r.semReserva) {
-      await lancarPeloAgendado({
-        conversationId: conversaEspelhada,
-        chatwootConversationId: atividade.chatwootConversationId,
-        mensagemId: atividade.mensagemId,
-        telefone: atividade.telefone,
-      });
-    }
-  }
+  // a equipe confirmou com "Agendado ☑️" ou pediu "Atualizado ☑️"
+  await tratarMarcaDaEquipe(atividade, conversaEspelhada, { lancar: lancarPeloAgendado, revisar: revisarPelaMarca, ehDeOutro: marcaEhDeOutro });
 
   // quem marcou respondendo ao "posso fazer?" (issue #608); a mensagem já foi observada
   if (atividade?.autor === "cliente" && atividade.texto && (await responderPedidoAoDono(atividade.chatwootConversationId))) return;
@@ -372,7 +341,9 @@ async function processar(body: any, opcoes: { transcricao?: boolean } = {}) {
   }
 
   // o cliente completou depois do Agendado ☑️ (dia, quantidade…) e ele não tinha lançado: tenta de novo (issue #286)
-  if (atividade?.autor === "cliente" && atividade.texto && conversaEspelhada) {
+  // reenvio de uma mensagem cujo turno já terminou: não relê
+  const waId = `cw-${Number(body?.id)}${opcoes.transcricao ? "-transcricao" : ""}`;
+  if (atividade?.autor === "cliente" && atividade.texto && conversaEspelhada && !(await mensagemJaProcessada(waId))) {
     await relerAgendadoPendente({
       conversationId: conversaEspelhada,
       chatwootConversationId: atividade.chatwootConversationId,
@@ -403,7 +374,8 @@ async function processar(body: any, opcoes: { transcricao?: boolean } = {}) {
     }
   } else if (conversation.attendance_mode === "humano" && m.statusConversa === "pending") {
     // Um atendente devolveu a conversa ao bot (status Pendente no Chatwoot).
-    await supabaseAdmin.rpc("rpc_return_to_ai", { p_conversation_id: conversation.id, p_actor: null });
+    const { error } = await supabaseAdmin.rpc("rpc_return_to_ai", { p_conversation_id: conversation.id, p_actor: null });
+    if (error) evento("bot_erro", { etapa: "devolver_ao_bot", erro: error.message.slice(0, 200) });
   }
 
   evento("bot_mensagem_recebida", {
@@ -415,12 +387,12 @@ async function processar(body: any, opcoes: { transcricao?: boolean } = {}) {
   if (modo !== "sombra") await alinharNomeDoContato(m.telefone, atividade?.contatoId, atividade?.nomeContato);
 
   await runWithBotContext(
-    { chatwootConversationId: m.chatwootConversationId, conversationId: conversation.id, shadow: modo === "sombra" && !noPiloto, piloto: noPiloto },
+    { chatwootConversationId: m.chatwootConversationId, conversationId: conversation.id, shadow: modo === "sombra" && !noPiloto, piloto: noPiloto, testeEquipe: numeroTeste },
     () =>
       handleIncomingMessage({
         from: m.telefone,
         // a transcrição é outra entrada da mesma mensagem: o áudio (cw-<id>) já foi registrado
-        waMessageId: `cw-${m.chatwootMessageId}${opcoes.transcricao ? "-transcricao" : ""}`,
+        waMessageId: `cw-${m.chatwootMessageId}${opcoes.transcricao ? "-transcricao" : ""}`, // igual ao waId acima
         text: m.texto,
         media: m.anexo ? { mediaId: m.anexo.url, kind: m.anexo.tipo, caption: m.texto } : undefined,
         raw: { chatwoot_message_id: m.chatwootMessageId, content: m.texto ?? null, anexo: m.anexo?.tipo ?? null },
@@ -482,6 +454,13 @@ Deno.serve(async (req: Request) => {
     body = JSON.parse(raw);
   } catch {
     return new Response("Bad Request", { status: 400 });
+  }
+
+  // Banco fora do ar (nada foi processado ainda): 500 faz o Chatwoot reenviar o webhook do Agent Bot (só 429/500,
+  // 3 tentativas com 3 s; depois ele abre a conversa pendente para a equipe).
+  if (!(await bancoResponde())) {
+    evento("bot_erro", { etapa: "banco_fora" });
+    return new Response("banco indisponível", { status: 500 });
   }
 
   // NUNCA devolver 5xx por problema de negócio: o Chatwoot reenvia e pode

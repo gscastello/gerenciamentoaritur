@@ -22,6 +22,8 @@ function filtrar(linhas: Linha[], params: URLSearchParams): Linha[] {
     if (k.includes(".") || !v.startsWith("eq.")) continue;
     r = r.filter((l) => !(k in l) || String(l[k]) === v.slice(3));
   }
+  const desc = params.get("order")?.match(/^(\w+)\.desc/)?.[1];
+  if (desc) r = [...r].sort((a, b) => String(b[desc]).localeCompare(String(a[desc])));
   const limite = Number(params.get("limit"));
   return limite > 0 ? r.slice(0, limite) : r;
 }

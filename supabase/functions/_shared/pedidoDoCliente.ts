@@ -514,6 +514,8 @@ export function sentidoEscrito(textos: string[]): "ida" | "volta" | null {
       achados.push("ida");
       continue;
     }
+    // "Sou aqui de Pirapemas… tem vaga pra Pirapemas?": quem está na cidade não vai pra ela; mensagem sem sentido
+    if (/ (sou|to|tou|estou) aqui (de|em) (pirapemas|cantanhede) /.test(n)) continue;
     // o DESTINO vence a palavra ida/volta (issue #476): quem mora no interior chama de "ida" a viagem
     // para São Luís ("Ida pra São Luís" saindo de Pirapemas = Volta) e de "volta" a viagem para casa
     // ("volta pra Pirapemas" = Ida). Só um destino na mensagem; os dois = segue para o rótulo.
@@ -1129,9 +1131,12 @@ export function conferenciaFinal(
     origem?: OrigemDoTrecho | null;
     /** sentido escrito pela equipe na marca do Agendado (issue #420): vence o do cliente */
     sentidoDaEquipe?: "ida" | "volta" | null;
+    /** numa alteração, só o que muda é conferido (issue #809); ausente = tudo */
+    campos?: { dia: boolean; sentido: boolean; quantidade: boolean; ponto: boolean };
   },
 ): string[] {
   if (r.type === "encomenda") return [];
+  const conferir = ctx.campos ?? { dia: true, sentido: true, quantidade: true, ponto: true };
   const textos = mensagens.map((m) => m.texto);
   if (ctx.origem?.sentido === "volta") ctx = { ...ctx, cidadeEscrita: pontoDaVoltaPelaOrigem(ctx.origem.de) };
   const naoBate: string[] = [];
@@ -1139,12 +1144,12 @@ export function conferenciaFinal(
   const datas = [...new Set([...datasEscritas(semFalaDeEncomenda(mensagens)), ...(ctx.datasConfirmadas ?? [])])]
     .filter((d) => d >= ctx.hoje)
     .sort();
-  if (datas.length && !datas.includes(r.trip_date)) {
+  if (conferir.dia && datas.length && !datas.includes(r.trip_date)) {
     naoBate.push(`o cliente escreveu o dia ${datas.map(ddmm).join(" ou ")} e a reserva ficou para ${ddmm(r.trip_date)}`);
   }
 
   const sentido = ctx.sentidoDaEquipe ?? ctx.origem?.sentido ?? sentidoEscrito(falasDoDia(mensagens, r.trip_date).map((m) => m.texto));
-  if (sentido && ctx.pedidosLidos === 1 && sentido !== r.direction) {
+  if (conferir.sentido && sentido && ctx.pedidosLidos === 1 && sentido !== r.direction) {
     naoBate.push(`o cliente escreveu ${sentido === "volta" ? "Volta (pra São Luís)" : "Ida (saindo de São Luís)"} e a reserva ficou na ${r.direction === "volta" ? "Volta" : "Ida"}`);
   }
   // vários pedidos: viagem no sentido que o cliente NÃO pediu (e sem falar em volta) não entra calada (issue #351)
@@ -1154,17 +1159,17 @@ export function conferenciaFinal(
     return !ds.length || ds.includes(r.trip_date);
   });
   const sentidoDoDia = ctx.sentidoDaEquipe ?? sentidoEscrito(doDia.map((m) => m.texto));
-  if (sentidoDoDia && ctx.pedidosLidos > 1 && sentidoDoDia !== r.direction && !falouDasDuasViagens(textos)) {
+  if (conferir.sentido && sentidoDoDia && ctx.pedidosLidos > 1 && sentidoDoDia !== r.direction && !falouDasDuasViagens(textos)) {
     naoBate.push(`o cliente só pediu a ${sentidoDoDia === "volta" ? "Volta" : "Ida"}; a ${r.direction === "volta" ? "Volta" : "Ida"} não foi pedida`);
   }
 
   const q = passagensComCrianca(textos)?.total ?? quantidadeEscrita(textos);
-  if (q != null && ctx.pedidosLidos === 1 && (r.quantity ?? 1) !== q) {
+  if (conferir.quantidade && q != null && ctx.pedidosLidos === 1 && (r.quantity ?? 1) !== q) {
     naoBate.push(`o cliente escreveu ${q} passagem(ns) e a reserva ficou com ${r.quantity ?? 1}`);
   }
 
   // "Aguardo vcs no retorno": o Retorno das Vans é em São Luís — não é Volta (issue #419)
-  if (r.direction === "volta" && pontoEscrito(falasDoDia(mensagens, r.trip_date).map((m) => m.texto), ["retorno"]) === "retorno") {
+  if (conferir.sentido && r.direction === "volta" && pontoEscrito(falasDoDia(mensagens, r.trip_date).map((m) => m.texto), ["retorno"]) === "retorno") {
     naoBate.push("o cliente vai esperar no Retorno (São Luís) e a reserva ficou na Volta");
   }
   // a cidade escrita é onde a própria reserva DESCE, num trecho que é Volta (Pirapemas → Cantanhede): é o
@@ -1174,7 +1179,7 @@ export function conferenciaFinal(
     (ORDEM_DA_IDA as readonly string[]).includes(String(r.route_point_code)) &&
     ` ${paradasCorrigidas(normalizarTexto(r.dropoff_location ?? ""))} `.includes(` ${cidade} `) &&
     sentidoDoTrecho(r.route_point_code as Parada, cidade) === "volta";
-  if (r.direction === "volta" && ctx.cidadeEscrita && r.route_point_code && r.route_point_code !== ctx.cidadeEscrita && !ehODestino) {
+  if (conferir.ponto && r.direction === "volta" && ctx.cidadeEscrita && r.route_point_code && r.route_point_code !== ctx.cidadeEscrita && !ehODestino) {
     naoBate.push(`o cliente escreveu ${ctx.cidadeEscrita} e a Volta ficou saindo de ${r.route_point_code}`);
   }
   return naoBate;

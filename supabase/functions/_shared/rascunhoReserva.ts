@@ -61,6 +61,7 @@ import {
   type PedidoExtraido,
   pareceTerPedido,
   validarPedidoExtraido,
+  temProvaDoSentido,
   sentidoPeloHabito,
   AVISO_DIA_DA_EQUIPE,
   AVISO_DIA_ILEGIVEL_PELO_AGENDADO,
@@ -69,6 +70,7 @@ import {
   localDeOutros,
   agendadoPrecisaReler,
   cidadeEscritaPeloCliente,
+  cidadeDeducaoContraCostume,
   perguntaAoCliente,
   proximaViagemPeloLugar,
   viagemDeHojeJaSaiu,
@@ -126,6 +128,7 @@ import {
   passagemSemProvaDeEncomenda,
   umPassageiroSo,
 } from "./pedidoDoCliente.ts";
+import { diaCorrigido } from "./conferenciaDoAtendente.ts";
 import { normalizarTexto, semLogradouros } from "./grafia.ts";
 import { embarqueNoCaminhoDe } from "./embarqueNoCaminho.ts";
 import { conferenciasEmSombraDoLeitor } from "./conferenciaSombraRun.ts";
@@ -134,6 +137,7 @@ import { BAIRROS_DO_TEXTO } from "./bairrosDoTexto.ts";
 import { completarLugares, enderecoQueFaltou } from "./lugaresDoPedido.ts";
 import { lugaresContraOSentido, paradaDoInterior } from "./ladoDaRota.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
+import { chaveDoAgendado, mesmoPedido } from "./chaveDaReserva.ts";
 import { normalizarTelefone, variantesTelefone } from "./telefone.ts";
 import { whatsappService } from "./whatsappService.ts";
 
@@ -873,6 +877,21 @@ async function lerEGravar(
         p.direcao = "volta";
       }
     }
+    // a cidade lida sem o cliente escrever nenhuma, contra o costume dele ("Campo do Melado" virou Cantanhede), não vale
+    if (opcoes.confirmadoPelaEquipe && (p.tipo ?? "passagem") !== "encomenda" && p.direcao === "volta" && !dadosMarca.cidade && !cidadeDoEndereco) {
+      const doCostume = cidadeDeducaoContraCostume({
+        cidadeLida: p.cidade_dita,
+        trechoDoCliente: p.trecho_do_cliente,
+        textosDoCliente,
+        costume: costume?.volta?.route_point_code,
+      });
+      if (doCostume) {
+        evento("bot_cidade_deduzida_descartada", { conversa: entrada.chatwootConversationId, lida: p.cidade_dita ?? null, costume: doCostume });
+        const lida = p.cidade_dita;
+        p.cidade_dita = doCostume;
+        p.duvida = [p.duvida, `A cidade lida (${lida}) não foi escrita pelo cliente; vale a do costume (${doCostume}). Confira.`].filter(Boolean).join(" ");
+      }
+    }
     // Agendado ☑️ numa Volta sem cidade dita: a base de lugares decide se só uma cidade conhece o lugar (issue #286)
     if (opcoes.confirmadoPelaEquipe && (p.tipo ?? "passagem") !== "encomenda" && !cidadeDaVolta(p.cidade_dita)) {
       const direcaoProvavel = p.direcao === "volta" || ctx.pontos.volta.includes(String(p.ponto ?? "").toLowerCase());
@@ -992,7 +1011,7 @@ async function lerEGravar(
     // busca em casa com condomínio/residencial fora da tabela: descobre o bairro (issue #270)
     if (r.route_point_code === "busca" && !bairroDaTabela(r.pickup_neighborhood, ctx.bairrosTabela)) {
       const original = [r.pickup_neighborhood, r.pickup_detail].filter(Boolean).join(", ");
-      const deduzido = await resolverBairro(original, entrada.chatwootConversationId);
+      const deduzido = await resolverBairro(original, entrada.chatwootConversationId, textosDaConversa);
       if (deduzido) {
         r.pickup_detail = original || null;
         r.pickup_neighborhood = deduzido.bairro;
@@ -1030,7 +1049,7 @@ async function lerEGravar(
       } else if (pontoEscrito(falasDoDia(mensagensDoCliente, r.trip_date).map((m) => m.texto), ["busca"]) === "busca") {
         // o cliente pediu "buscar em casa": é busca, com o bairro a achar pelo endereço
         r.route_point_code = "busca";
-        const deduzido = await resolverBairro(String(r.pickup_detail), entrada.chatwootConversationId);
+        const deduzido = await resolverBairro(String(r.pickup_detail), entrada.chatwootConversationId, textosDaConversa);
         r.pickup_neighborhood = deduzido?.bairro ?? null;
         r.notes = [r.notes, "O cliente pediu buscar em casa: busca, não Outros.", deduzido ? avisoDoBairro(String(r.pickup_detail), deduzido) : "Bairro a confirmar."]
           .filter(Boolean)
@@ -1117,6 +1136,27 @@ async function lerEGravar(
     // O LUGAR DIZ O SENTIDO (dono, 15/11 — issue #426): embarque em São Luís só na Ida, no interior
     // só na Volta; desembarque o contrário. Não combina → não lança calado: pergunta ao passageiro.
     const contraOSentido = lugaresContraOSentido(r, { bairros: ctx.bairrosTabela, locaisDeOutros: ctx.locaisDeOutros });
+    // SEM PROVA, PERGUNTA (issue #808): a IA leu o sentido, mas nada na conversa o confirma
+    if (
+      opcoes.confirmadoPelaEquipe && r.type === "passagem" && !contraOSentido &&
+      !temProvaDoSentido(r, {
+        sentidos: [
+          sentidoComprovado,
+          sentidoDoDiaEscrito(mensagensDoCliente, r.trip_date),
+          sentidoEscrito(doPedido.filter((m) => m.quem === "equipe").map((m) => m.texto)),
+          p.direcao ? null : r.direction, // sem sentido lido: saiu do hábito ou da única viagem de hoje
+        ],
+        textos: falasDoTrecho.map((f) => f.texto),
+        bairros: ctx.bairrosTabela,
+        locaisDeOutros: ctx.locaisDeOutros,
+      })
+    ) {
+      // medido em 21/12: ~7% dos casos certos passariam a perguntar; até o dono ligar, só registra
+      const { data: cfg } = await supabaseAdmin.from("settings").select("value").eq("key", "sentido_sem_prova").maybeSingle();
+      const perguntar = cfg?.value?.ativo === true;
+      evento("bot_sentido_sem_prova", { conversa: entrada.chatwootConversationId, sentido: r.direction, perguntar });
+      if (perguntar) pendencia ??= { motivo: "nada na conversa confirma se é Ida ou Volta", codigo: "sem_sentido" };
+    }
     if (contraOSentido) {
       evento("bot_lugar_contra_o_sentido", { conversa: entrada.chatwootConversationId, agendado: opcoes.confirmadoPelaEquipe });
       r.notes = [r.notes, `O lugar não combina com o sentido: ${contraOSentido}.`].filter(Boolean).join(" ").slice(0, 300);
@@ -1137,6 +1177,11 @@ async function lerEGravar(
       origem: origemUnica,
       sentidoDaEquipe: dadosMarca.direcao ?? null,
     });
+    // "sexta à tarde" e logo depois "terça à tarde": a conferência acima aceita qualquer dia escrito (issue #809)
+    const corrigido = (r.type ?? "passagem") === "passagem"
+      ? diaCorrigido(mensagensDoCliente.map((m) => ({ ...m, quem: "cliente" })), r.trip_date, hoje)
+      : null;
+    if (corrigido) naoBate.push(`o cliente falou outro dia logo depois (${corrigido.map((d) => d.split("-").reverse().slice(0, 2).join("/")).join(" ou ")})`);
     if (naoBate.length) {
       evento("bot_conferencia_final", { conversa: entrada.chatwootConversationId, agendado: opcoes.confirmadoPelaEquipe, nao_bate: naoBate.length });
       r.notes = [r.notes, `Não bate com o cliente: ${naoBate.join("; ")}.`].filter(Boolean).join(" ").slice(0, 300);
@@ -1252,11 +1297,11 @@ async function anotarPendencia(draftId: string, motivo: string) {
  * A equipe escreveu "Agendado ☑️": prepara na hora e lança as reservas
  * preparadas desta conversa. Idempotente pela mensagem da equipe.
  */
-/** Chave idempotente da reserva lançada pelo Agendado: a de quem conversa mantém o formato antigo. */
-function chaveDoAgendado(mensagemId: number, direcao: string, telefoneDoRascunho: string | null, telefoneDaConversa: string) {
-  const base = `cw-${mensagemId}-agendado-${direcao}`;
-  const fone = normalizarTelefone(telefoneDoRascunho ?? "");
-  return fone && !variantesTelefone(telefoneDaConversa).includes(fone) ? `${base}-${fone}` : base;
+/** Reserva (viagem e tipo) já gravada com essa chave; erro de leitura não vira "não existe" (duplicaria). */
+async function reservaPor(coluna: "id" | "whatsapp_source_message_id", valor: string) {
+  const { data, error } = await supabaseAdmin.from("reservations").select("type, trip:trips(trip_date, direction)").eq(coluna, valor).maybeSingle();
+  if (error) throw new Error(`Falha ao conferir a reserva do Agendado: ${error.message}`);
+  return data as unknown as Parameters<typeof mesmoPedido>[0];
 }
 
 export async function lancarPeloAgendado(entrada: Entrada, segundaRodada = false) {
@@ -1362,6 +1407,11 @@ export async function lancarPeloAgendado(entrada: Entrada, segundaRodada = false
       // dono da reserva: o do rascunho (o passageiro, se marcaram para outra pessoa — issue #268);
       // cliente já cadastrado reusa o telefone dele (com ou sem o nono dígito)
       const existente = await whatsappService.identifyCustomer(d.phone ?? entrada.telefone);
+      const tipo = encomenda ? "encomenda" : "passagem";
+      const chaves = chaveDoAgendado(entrada.mensagemId, d.trip_date, direcao, tipo, d.phone, entrada.telefone);
+      // a mesma marca relida não pode duplicar o que foi criado com o formato antigo da chave, mesmo que a equipe
+      // tenha movido a data: com outra viagem o replay não confere e vira pendência (issue #808)
+      const jaComAntiga = (await reservaPor("whatsapp_source_message_id", chaves.antiga))?.type === tipo;
       const { data: res, error } = await supabaseAdmin.rpc("rpc_create_reservation", {
         p_trip_date: d.trip_date,
         p_direction: direcao,
@@ -1378,14 +1428,20 @@ export async function lancarPeloAgendado(entrada: Entrada, segundaRodada = false
         p_dropoff_area: d.dropoff_area,
         p_status: "confirmada",
         p_extra_data: { origem: "agendado_equipe", rascunho_id: d.id, ...(falta.length ? { a_confirmar: falta } : {}) },
-        // idempotente pela mensagem do Agendado; o 2º passageiro da mesma viagem ganha a própria chave
-        p_whatsapp_source_message_id: chaveDoAgendado(entrada.mensagemId, direcao, d.phone, entrada.telefone),
+        // idempotente pela mensagem do Agendado, data e tipo
+        p_whatsapp_source_message_id: jaComAntiga ? chaves.antiga : chaves.nova,
         p_created_by: bot?.id ?? null,
       });
       if (error || !res?.success) {
         const motivo = error?.message ?? res?.message ?? "reserva recusada";
         await anotarPendencia(d.id, motivo);
         pendentes.push(codigoDaRecusa(res?.code, motivo, res?.status));
+        continue;
+      }
+      // replay só conta se a reserva devolvida é mesmo a pedida (pode ter sido movida depois)
+      if (res.message === "idempotent_replay" && !mesmoPedido(await reservaPor("id", res.reservation_id), d.trip_date, direcao, tipo)) {
+        await anotarPendencia(d.id, "a marca já lançou outra reserva; confira antes de lançar esta");
+        pendentes.push("recusada");
         continue;
       }
       // o gatilho do banco fecha o rascunho; aqui só conta
@@ -1656,7 +1712,7 @@ export async function tentarDeNovoAgendadosQueFalharam(agora = new Date()) {
 /**
  * O cliente completou o pedido logo depois do "Agendado ☑️" (o dia, a quantidade…) e o
  * Agendado não tinha conseguido lançar: tenta de novo (issue #286). Idempotente pela
- * mensagem do Agendado (a reserva nasce com cw-<mensagem>-agendado-<sentido>).
+ * mensagem do Agendado (a reserva nasce com cw-<mensagem>-agendado-…).
  */
 // 4 h: o bot pode ter perguntado ao cliente (issue #314) e a resposta não vem na hora
 export async function relerAgendadoPendente(entrada: Omit<Entrada, "mensagemId">, minutos = 240) {
