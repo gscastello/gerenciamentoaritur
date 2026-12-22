@@ -26,3 +26,24 @@ Deno.test("alteração parcial: criou uma e alterou outra, texto só fala da alt
   assertEquals(confereComResultado("Passagem remarcada para 27/12, na volta.", g).ok, true);
   assertEquals(confereComResultado("Passagem remarcada para 27/12.", [criada]).divergencias, ["afirma_alterada_sem_gravacao", "data_diferente_do_gravado"]);
 });
+
+Deno.test("quantidade: confere dígito e extenso; sem número não diverge", () => {
+  const g = [{ acao: "criar" as const, trip_date: "2026-12-25", direction: "ida", quantidade: 2 }];
+  assertEquals(confereComResultado("Reserva confirmada: 2 passagens, 25/12.", g).ok, true);
+  assertEquals(confereComResultado("Reserva confirmada: duas passagens.", g).ok, true);
+  assertEquals(confereComResultado("Reserva confirmada: 3 passagens.", g).divergencias, ["quantidade_diferente_do_gravado"]);
+  assertEquals(confereComResultado("Reserva confirmada: uma passagem.", g).divergencias, ["quantidade_diferente_do_gravado"]);
+  assertEquals(confereComResultado("Reserva confirmada, tudo certo.", g).ok, true);
+});
+Deno.test("valor: total ou unitário gravado, formatos pt-BR", () => {
+  const g = [{ acao: "criar" as const, valor_unitario: 25, valor_total: 50 }];
+  assertEquals(confereComResultado("Reserva confirmada, R$ 50,00 no total (R$25 cada).", g).ok, true);
+  assertEquals(confereComResultado("Reserva confirmada, R$ 1.250,50.", [{ acao: "criar" as const, valor_total: 1250.5 }]).ok, true);
+  assertEquals(confereComResultado("Reserva confirmada, R$ 60,00.", g).divergencias, ["valor_diferente_do_gravado"]);
+  assertEquals(confereComResultado("Reserva confirmada, sem valor aqui.", g).ok, true);
+});
+Deno.test("valor nulo (a confirmar) + texto citando valor = divergência", () => {
+  const g = [{ acao: "criar" as const, valor_unitario: null, valor_total: null }];
+  assertEquals(confereComResultado("Reserva confirmada, R$ 50,00.", g).divergencias, ["valor_diferente_do_gravado"]);
+  assertEquals(confereComResultado("Reserva confirmada, o valor um atendente confirma.", g).ok, true);
+});

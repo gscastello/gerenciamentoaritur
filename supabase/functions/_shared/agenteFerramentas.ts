@@ -1290,7 +1290,7 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
       turno: ctx.prova.turno,
     });
     ctx.escrita.criou = true;
-    (ctx.feitos ??= []).push({ acao: "criar", trip_date: pedido.data, direction: pedido.direcao });
+    (ctx.feitos ??= []).push({ acao: "criar", trip_date: pedido.data, direction: pedido.direcao, quantidade: pedido.quantidade, valor_unitario: valorFalta ? null : valorUnitario, valor_total: valorFalta ? null : calcularTotal(valorUnitario, pedido.quantidade) });
     ctx.reservasCache = undefined;
     const pix = pedido.formaPagamento === "pix" ? await whatsappService.getPix() : null;
     return {
@@ -1331,7 +1331,7 @@ async function criarReserva(args: Linha, ctx: ContextoDoAgente) {
       waMessageId: chaveDaReservaDoAgente(ctx.mensagemId, "agente", pedido.data, pedido.direcao, outro ? telPassageiro : null),
     });
     ctx.escrita.criou = true;
-    (ctx.feitos ??= []).push({ acao: "criar", reservation_id: r.reservation_id, trip_date: pedido.data, direction: pedido.direcao });
+    (ctx.feitos ??= []).push({ acao: "criar", reservation_id: r.reservation_id, trip_date: pedido.data, direction: pedido.direcao, quantidade: pedido.quantidade, valor_unitario: valorFalta ? null : valorUnitario, valor_total: valorFalta ? null : calcularTotal(valorUnitario, pedido.quantidade) });
     ctx.reservasCache = undefined;
     // nome completo dado pelo cliente completa o cadastro que tinha só um nome/apelido
     if (!outro && cliente && nomeDeveSerCompletado(cliente.name, pedido.nomeCliente)) {
@@ -1619,7 +1619,7 @@ async function alterarReserva(args: Linha, ctx: ContextoDoAgente) {
     }
     anotarNaProva(ctx, { tipo: "remarcar", reserva_id: reserva.id, da_prova: !!daProva, detalhe: { mudancas, ...comoFicou }, turno: ctx.prova.turno });
     ctx.escrita.alterou = true;
-    (ctx.feitos ??= []).push({ acao: "alterar", reservation_id: reserva.id, trip_date: a.data, direction: a.direcao });
+    (ctx.feitos ??= []).push({ acao: "alterar", reservation_id: reserva.id, trip_date: a.data, direction: a.direcao, quantidade: a.quantidade, valor_unitario: valor.novo == null ? undefined : valor.novo || null, valor_total: valor.novo == null ? undefined : valor.novo ? calcularTotal(valor.novo, a.quantidade) : null });
     ctx.reservasCache = undefined;
     return { ok: true, alterada: true, mudou: mudancas, como_ficou: comoFicou };
   }
@@ -1637,7 +1637,7 @@ async function alterarReserva(args: Linha, ctx: ContextoDoAgente) {
       resumo: mudancas,
     }, { mensagemId: ctx.mensagemId });
     ctx.escrita.alterou = true;
-    (ctx.feitos ??= []).push({ acao: "alterar", reservation_id: reserva.id, trip_date: a.data, direction: a.direcao });
+    (ctx.feitos ??= []).push({ acao: "alterar", reservation_id: reserva.id, trip_date: a.data, direction: a.direcao, quantidade: a.quantidade, valor_unitario: valor.novo == null ? undefined : valor.novo || null, valor_total: valor.novo == null ? undefined : valor.novo ? calcularTotal(valor.novo, a.quantidade) : null });
     ctx.reservasCache = undefined;
     if (a.mudou.nome && a.nome) {
       const cliente = await clienteDaConversa(ctx);
@@ -1725,7 +1725,7 @@ async function entrarNaListaDeEspera(args: Linha, ctx: ContextoDoAgente) {
   if (ctx.prova) {
     anotarNaProva(ctx, { tipo: "espera", trip_date: data, direction: direcao, quantity: quantidade, turno: ctx.prova.turno });
     ctx.escrita.esperou = true;
-    (ctx.feitos ??= []).push({ acao: "criar", trip_date: data, direction: direcao });
+    (ctx.feitos ??= []).push({ acao: "criar", trip_date: data, direction: direcao, quantidade });
     return { ok: true, na_lista_de_espera: true };
   }
   try {
@@ -1749,7 +1749,7 @@ async function entrarNaListaDeEspera(args: Linha, ctx: ContextoDoAgente) {
     throw err;
   }
   ctx.escrita.esperou = true;
-  (ctx.feitos ??= []).push({ acao: "criar", trip_date: data, direction: direcao });
+  (ctx.feitos ??= []).push({ acao: "criar", trip_date: data, direction: direcao, quantidade });
   ctx.reservasCache = undefined;
   return { ok: true, na_lista_de_espera: true, simulado: getBotContext()?.shadow === true };
 }
