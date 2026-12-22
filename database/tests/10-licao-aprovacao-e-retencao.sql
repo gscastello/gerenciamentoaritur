@@ -12,6 +12,9 @@ begin
   assert v_s = 'ativa', 'reforço não derruba';
   update bot_learnings set content = 'outro texto da licao', needs_review = true where id = v_id returning status into v_s;
   assert v_s = 'proposta', 'texto novo pede aprovação';
+  insert into bot_learnings (kind, title, content, status, needs_review)
+  values ('dito_pelo_cliente', 'zz teste 180', 'conteudo de teste da trava', 'ativa', true) returning status into v_s;
+  assert v_s = 'proposta', 'dito pelo cliente também pede aprovação';
   insert into bot_casos (chatwoot_conversation_id, mensagem_id, marca_em, telefone, criado_em)
     values (990010, 990010, now() - interval '181 days', '98900000010', now() - interval '181 days');
   r := fn_bot_anonimizar_antigos();

@@ -16,7 +16,7 @@ const pontos = { ida: ["busca", "rodoviaria", "retorno", "outro"], volta: ["pira
 const ctx = { hoje: "2026-11-10", pontos };
 
 Deno.test("modelo: pedido simples vai no Haiku; números, explicação e conversa longa no Sonnet", () => {
-  assertEquals(escolherModelo("agende a passagem de 98984155216 pra amanhã", 1), MODELOS.rapido);
+  assertEquals(escolherModelo("agende a passagem de 98900000001 pra amanhã", 1), MODELOS.rapido);
   assertEquals(escolherModelo("cancele a volta do Zequinha", 3), MODELOS.rapido);
   assertEquals(escolherModelo("quanto faturei de passagens em outubro?", 1), MODELOS.capaz);
   assertEquals(escolherModelo("por que o agendado não lançou?", 1), MODELOS.capaz);
@@ -54,20 +54,20 @@ Deno.test("histórico: só papéis válidos, começa pelo usuário, no máximo 3
 });
 
 Deno.test("criação: exige data futura, sentido, telefone e ponto válido; preço não vem do modelo", () => {
-  assertEquals(validarCriacao({ sentido: "ida", telefone: "98984155216" }, ctx).ok, false);
-  assertEquals(validarCriacao({ data: "2026-11-09", sentido: "ida", telefone: "98984155216", ponto: "rodoviaria" }, ctx).ok, false);
-  assertEquals(validarCriacao({ data: "2026-11-11", telefone: "98984155216", ponto: "rodoviaria" }, ctx).ok, false);
+  assertEquals(validarCriacao({ sentido: "ida", telefone: "98900000001" }, ctx).ok, false);
+  assertEquals(validarCriacao({ data: "2026-11-09", sentido: "ida", telefone: "98900000001", ponto: "rodoviaria" }, ctx).ok, false);
+  assertEquals(validarCriacao({ data: "2026-11-11", telefone: "98900000001", ponto: "rodoviaria" }, ctx).ok, false);
   assertEquals(validarCriacao({ data: "2026-11-11", sentido: "ida", telefone: "123", ponto: "rodoviaria" }, ctx).ok, false);
-  const errado = validarCriacao({ data: "2026-11-11", sentido: "volta", telefone: "98984155216", ponto: "rodoviaria" }, ctx);
+  const errado = validarCriacao({ data: "2026-11-11", sentido: "volta", telefone: "98900000001", ponto: "rodoviaria" }, ctx);
   assert(!errado.ok);
   assertStringIncludes(errado.erro, "pirapemas");
-  assertEquals(validarCriacao({ data: "2026-11-11", sentido: "ida", telefone: "98984155216", ponto: "busca" }, ctx).ok, false);
+  assertEquals(validarCriacao({ data: "2026-11-11", sentido: "ida", telefone: "98900000001", ponto: "busca" }, ctx).ok, false);
   const ok = validarCriacao(
-    { data: "2026-11-11", sentido: "ida", telefone: "(98) 98415-5216", ponto: "Busca", bairro: "Cohatrac", quantidade: 2, valor_unitario: 1 },
+    { data: "2026-11-11", sentido: "ida", telefone: "(98) 90000-0001", ponto: "Busca", bairro: "Cohatrac", quantidade: 2, valor_unitario: 1 },
     ctx,
   );
   assert(ok.ok);
-  assertEquals(ok.acao.telefone, "98984155216");
+  assertEquals(ok.acao.telefone, "98900000001");
   assertEquals(ok.acao.ponto, "busca");
   assertEquals(ok.acao.quantidade, 2);
   assertEquals(ok.acao.pagamento, "dinheiro");
@@ -76,11 +76,11 @@ Deno.test("criação: exige data futura, sentido, telefone e ponto válido; pre�
 });
 
 Deno.test("criação: encomenda não tem ponto nem valor dito; valor dito só para passagem", () => {
-  const e = validarCriacao({ data: "2026-11-11", sentido: "volta", telefone: "98984230004", tipo_reserva: "encomenda", valor_dito: 30 }, ctx);
+  const e = validarCriacao({ data: "2026-11-11", sentido: "volta", telefone: "98900000003", tipo_reserva: "encomenda", valor_dito: 30 }, ctx);
   assert(e.ok);
   assertEquals(e.acao.ponto, null);
   assertEquals(e.acao.valor_dito, null);
-  const p = validarCriacao({ data: "2026-11-11", sentido: "volta", telefone: "98984230004", ponto: "pirapemas", valor_dito: 70 }, ctx);
+  const p = validarCriacao({ data: "2026-11-11", sentido: "volta", telefone: "98900000003", ponto: "pirapemas", valor_dito: 70 }, ctx);
   assert(p.ok);
   assertEquals(p.acao.valor_dito, 70);
 });
@@ -97,7 +97,7 @@ Deno.test("mudança: precisa mudar algo; data e quantidade válidas", () => {
 
 Deno.test("cartões: texto de criar, mudar e cancelar", () => {
   const criar: Acao = {
-    id: "1", tipo: "criar", data: "2026-11-11", sentido: "ida", tipo_reserva: "passagem", nome: "Nelma", telefone: "9885483025",
+    id: "1", tipo: "criar", data: "2026-11-11", sentido: "ida", tipo_reserva: "passagem", nome: "Nelma", telefone: "9880000004",
     ponto: "busca", quantidade: 2, bairro: "Cohatrac", embarque: "Rua 7", desembarque: "Pirapemas", pagamento: "pix",
     valor_dito: null, valor_unitario: 90, aviso: null,
   };
@@ -197,9 +197,9 @@ Deno.test("#295: o assistente recebe o conhecimento da operação, os dados do s
 });
 
 Deno.test("#295: mudança aceita nome, telefone, valor do sócio, pagamento e pago", () => {
-  const m = validarMudanca({ nome: "Ana Maria", telefone: "(98) 98415-5216", valor_dito: 70, pagamento: "pix", pago: true }, ctx);
+  const m = validarMudanca({ nome: "Ana Maria", telefone: "(98) 90000-0001", valor_dito: 70, pagamento: "pix", pago: true }, ctx);
   assert(m.ok);
-  assertEquals(m.mudancas.telefone, "98984155216");
+  assertEquals(m.mudancas.telefone, "98900000001");
   assertEquals(m.mudancas.valor_dito, 70);
   assertEquals(m.mudancas.pagamento, "pix");
   assertEquals(m.mudancas.pago, true);

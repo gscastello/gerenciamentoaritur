@@ -5,7 +5,7 @@
 //   NP  Endereço  telefone  Nome do passageiro
 // Ex.:
 //   "1P Cohatrac Rua 7 98999998888 Maria Silva"
-//   "2P - Miranda - 98 8516-6052 - João"   (" - " entre as partes também vale)
+//   "2P - Miranda - 98 8000-0006 - João"   (" - " entre as partes também vale)
 //   "1P Cohatrac 98999998888"               (sem nome: como sempre foi)
 //   "1P Maria Silva"                        (só o nome, sem telefone — issue #404)
 //   "E Rua 7 Centro 98999998888"            (encomenda — ver parseAnotacaoEncomenda)

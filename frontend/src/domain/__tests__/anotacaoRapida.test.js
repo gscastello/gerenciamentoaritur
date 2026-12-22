@@ -20,18 +20,18 @@ describe("parseAnotacaoRapida", () => {
   });
 
   it("quantidade > 1, 'p' minúsculo, telefone com +55 e máscara", () => {
-    const r = parseAnotacaoRapida("2p Miranda +55 98 8516-6052");
+    const r = parseAnotacaoRapida("2p Miranda +55 98 8000-0006");
     expect(r.ok).toBe(true);
     expect(r.quantidade).toBe(2);
     expect(r.local).toBe("Miranda");
-    expect(r.telefone).toBe("9885166052");
+    expect(r.telefone).toBe("9880000006");
   });
 
   it("telefone com espaço no meio, sem máscara", () => {
-    const r = parseAnotacaoRapida("1p Cohama 98 7024-2260");
+    const r = parseAnotacaoRapida("1p Cohama 98 7000-0007");
     expect(r.ok).toBe(true);
     expect(r.local).toBe("Cohama");
-    expect(r.telefone).toBe("9870242260");
+    expect(r.telefone).toBe("9870000007");
   });
 
   it("sem prefixo de quantidade => assume 1", () => {
@@ -138,12 +138,12 @@ describe("parseAnotacaoRapida — ordem NP, endereço, telefone, nome (issue #20
   });
 
   it("aceita ' - ' entre as partes", () => {
-    const r = parseAnotacaoRapida("2P - Miranda - 98 8516-6052 - João");
+    const r = parseAnotacaoRapida("2P - Miranda - 98 8000-0006 - João");
     expect(r).toEqual({
       ok: true,
       quantidade: 2,
       local: "Miranda",
-      telefone: "9885166052",
+      telefone: "9880000006",
       nome: "João",
     });
   });
@@ -174,9 +174,9 @@ describe("parseAnotacaoRapida — ordem NP, endereço, telefone, nome (issue #20
   });
 
   it("+55 colado ao telefone não vaza para o endereço", () => {
-    const r = parseAnotacaoRapida("1P Miranda +55 98 8516-6052 João");
+    const r = parseAnotacaoRapida("1P Miranda +55 98 8000-0006 João");
     expect(r.local).toBe("Miranda");
-    expect(r.telefone).toBe("9885166052");
+    expect(r.telefone).toBe("9880000006");
     expect(r.nome).toBe("João");
   });
 
@@ -220,8 +220,8 @@ describe("parseAnotacaoEncomenda — endereço de busca e telefone (issue #246)"
   });
 
   it("'e' minúsculo e com ponto, telefone com máscara e separadores", () => {
-    const r = parseAnotacaoEncomenda("e. Cohatrac Rua 7 - +55 98 8516-6052");
-    expect(r).toMatchObject({ ok: true, endereco: "Cohatrac Rua 7", telefone: "9885166052" });
+    const r = parseAnotacaoEncomenda("e. Cohatrac Rua 7 - +55 98 8000-0006");
+    expect(r).toMatchObject({ ok: true, endereco: "Cohatrac Rua 7", telefone: "9880000006" });
   });
 
   it("telefone colado do WhatsApp/iOS com marcas invisíveis coladas no fim", () => {
@@ -311,10 +311,10 @@ describe("parseLinhaEncomenda — endereço de busca, telefone, nome (issues #21
     });
   });
   it("com nome depois do telefone e separadores ' - '", () => {
-    expect(parseLinhaEncomenda("Pirapemas centro - 98 8516-6052 - João da Loja")).toEqual({
+    expect(parseLinhaEncomenda("Pirapemas centro - 98 8000-0006 - João da Loja")).toEqual({
       ok: true,
       endereco: "Pirapemas centro",
-      telefone: "9885166052",
+      telefone: "9880000006",
       nome: "João da Loja",
     });
   });

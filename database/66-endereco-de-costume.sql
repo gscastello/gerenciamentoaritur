@@ -284,4 +284,4 @@ grant execute on function public.rpc_limpar_endereco_de_costume(uuid, trip_direc
   to authenticated, service_role;
 
 -- Conferir:
---   select rpc_endereco_de_costume((select id from customers where name ilike 'Adriely Luce%' limit 1));
+--   select rpc_endereco_de_costume((select id from customers where name ilike 'Cliente Teste%' limit 1));

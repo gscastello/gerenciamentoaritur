@@ -43,6 +43,16 @@ begin
           and estado = 'aguardando_humano' and length(descricao) = 300) = 1, '3: uma tarefa';
   assert (select to_jsonb(r)::text from reservations r where id = v_res) = v_antes, '3: sombra não muda a reserva';
 
+  -- 3b) erro em viagem futura: uma pendência no app, sem duplicar; dúvida e viagem passada não abrem
+  perform fn_auditor_registrar(v_tok, v_res, 'erro', 'repetido');
+  assert (select count(*) from v_pendencias_atendimento where meta->>'reservation_id' = v_res::text) = 1, '3b: uma pendência';
+  update support_tickets set status = 'resolvida' where meta->>'reservation_id' = v_res::text;
+  perform fn_auditor_registrar(v_tok, v_res, 'duvida', 'x');
+  update trips set trip_date = '2000-07-20' where trip_date = '2099-07-20' and direction = 'ida';
+  perform fn_auditor_registrar(v_tok, v_res, 'erro', 'passada');
+  assert not exists (select 1 from v_pendencias_atendimento where meta->>'reservation_id' = v_res::text), '3b: dúvida/passada sem pendência';
+  update trips set trip_date = '2099-07-20' where trip_date = '2000-07-20' and direction = 'ida';
+
   -- 4) revisor mexeu depois da auditoria: volta
   insert into revisoes_reservas (customer_id, assinatura, resultado, revisado_em)
     select customer_id, 'teste-09', 'corrigida', now() + interval '1 second' from reservations where id = v_res;
