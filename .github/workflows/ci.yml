@@ -71,6 +71,33 @@ jobs:
       - run: deno test --allow-env supabase/functions/_e2e
       - run: deno test scripts/simulador
 
+  # Banco (issue #832): Postgres descartável (imagem do Supabase: roles, auth, pg_cron), todas as
+  # migrações em ordem e os testes de database/tests. Cada teste termina em `raise exception 'OK: ...'`.
+  sql:
+    name: SQL
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    services:
+      postgres:
+        image: supabase/postgres:15.8.1.085
+        env:
+          POSTGRES_PASSWORD: ci-descartavel
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -h localhost"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      PGHOST: localhost
+      PGUSER: supabase_admin
+      PGPASSWORD: ci-descartavel
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v7
+      - run: scripts/sql-ci.sh
+
   test:
     name: Unit · Integração (Vitest + Codecov)
     runs-on: ubuntu-latest
