@@ -1,4 +1,4 @@
-# Execução real das migrações 193-200 e dos testes SQL (#841)
+# Execução real das migrações 193-201 e dos testes SQL (#841)
 
 Rodado em 22/12/2026 num Postgres local descartável (npm `embedded-postgres`, PG 18 para Windows). Nenhum banco remoto, produção ou
 Supabase MCP foi tocado.
@@ -11,7 +11,7 @@ mkdir pg && cd pg && npm init -y && npm i embedded-postgres pg
 # 2) stubs de pg_cron/pg_net: copie os 4 arquivos de docs/arion-evolucao/ferramentas/stub-* para
 #    node_modules/@embedded-postgres/windows-x64/native/share/extension/ (tirando o prefixo "stub-")
 # 3) copie ferramentas/sql-local-run.mjs (como run.mjs) e sql-local-bootstrap.sql (como bootstrap.sql) para o diretório
-node run.mjs "<caminho do repo>"     # ~2 a 4 min; sobe o banco, aplica database/01..199 e roda database/tests/*.sql
+node run.mjs "<caminho do repo>"     # ~2 a 4 min; sobe o banco, aplica database/01..201 e roda database/tests/*.sql
 ```
 
 O runner repete o `scripts/sql-ci.sh` do #834 (mesmas migrações toleradas, mesmo critério: erro final `OK: ...`). Diferenças:
@@ -19,7 +19,7 @@ usa o driver `pg` (não há `psql` no Windows), cada arquivo vai numa única con
 
 ## Resultado (após as correções abaixo)
 
-Migrações: 191 arquivos numerados aplicados (até a 200), 0 quebrados (96, 155 e 168 toleradas como no CI).
+Migrações: 192 arquivos numerados aplicados (até a 201), 0 quebrados (96, 155 e 168 toleradas como no CI).
 
 | Teste | Resultado |
 |---|---|
@@ -31,6 +31,7 @@ Migrações: 191 arquivos numerados aplicados (até a 200), 0 quebrados (96, 155
 | 17 sem preço zero e comunicação | passou |
 | 18 reenvio da confirmação | passou |
 | 19 achados da revisão da Fase 1 (abaixo) | passou |
+| 20 correlação do Assistente e histórico (abaixo) | passou |
 | 04b, 07b | falham de propósito (achados 2 e 4 conhecidos) |
 
 ## O que a execução achou e foi corrigido
@@ -80,6 +81,14 @@ Rodada completa local: 191 migrações, 0 quebradas; todos os testes OK, menos 0
 | Cartão da web: propostas velhas | `rpc_assistente_propor(p_substituir)` já substitui TODAS as pendentes do usuário na origem (inclui mesmo tipo e alvo); a Edge Function só precisa passar `true` | 19 §5 (passava antes) |
 
 Não coberto: a conferência da 196 sem telefone usa só o nome (como a RPC); concorrência real de duas conexões segue sem teste.
+
+## Correlação ponta a ponta (migração 201, passo 2.3)
+
+Rodada completa local em 22/12/2026: 192 migrações, 0 quebradas; todos os testes OK, menos 04b e 07b (conhecidas). `assistente_uso.correlation_id` (nulo) e
+`rpc_assistente_historico(p_actor, p_limite)`: só service_role, ator verificado por `fn_ator_efetivo`, só as propostas do PRÓPRIO usuário (admin também), no máximo 50
+(padrão 20), agrupadas por `correlation_id` com operação, resultado (lista fechada de campos), contagem de linhas de `audit_logs` e gasto de IA da correlação. Sem
+telefone, nome nem args. `audit_logs` chega à correlação pela `operacao_id` (195). Decisão: `rpc_operacao_registrar` (Arion) NÃO ganhou `p_correlation_id`:
+mudar a assinatura cria uma segunda função de mesmo nome (chamada por nome do PostgREST fica ambígua) e o contrato `Registro` do Arion não tem correlação. Teste: 20.
 
 ## O que o ambiente local NÃO cobre
 
