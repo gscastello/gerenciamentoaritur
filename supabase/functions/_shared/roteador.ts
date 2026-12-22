@@ -64,6 +64,21 @@ export function rotear(nomeDaFerramenta: string): Roteada {
   return rota ? { ok: true, rota } : { ok: false, codigo: "FERRAMENTA_DESCONHECIDA", erro: `ferramenta desconhecida: ${nomeDaFerramenta}` };
 }
 
+export type RotaUsada = { motor: Motor; natureza: Natureza };
+const ORDEM_NATUREZA: Natureza[] = ["consulta", "preparacao", "execucao"];
+
+/** Rotas distintas das ferramentas chamadas numa resposta (desconhecidas ignoradas). Ordem estável: consulta, preparação, execução. */
+export function rotasUsadas(nomes: string[]): RotaUsada[] {
+  const vistas: RotaUsada[] = [];
+  for (const n of nomes) {
+    const r = rotear(n);
+    if (r.ok && !vistas.some((v) => v.motor === r.rota.motor && v.natureza === r.rota.natureza)) {
+      vistas.push({ motor: r.rota.motor, natureza: r.rota.natureza });
+    }
+  }
+  return vistas.sort((a, b) => ORDEM_NATUREZA.indexOf(a.natureza) - ORDEM_NATUREZA.indexOf(b.natureza));
+}
+
 /** Motor dono de uma proposta (vai em p_motor de rpc_assistente_propor). */
 export function motorDoTipo(tipo: TipoDeProposta): Motor {
   return ROTAS_DE_EXECUCAO[tipo].motor;

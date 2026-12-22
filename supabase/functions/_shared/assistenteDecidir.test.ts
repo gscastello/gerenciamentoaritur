@@ -7,6 +7,7 @@ import {
   pendentesSubstituiveis,
   separarPendentesDaVoz,
   lerPedidoDeDecisao,
+  lerPedidoDeHistorico,
   PEDIDO_DE_CONFIRMACAO_EXPLICITA,
   recusaDaChave,
   resumoSemTelefone,
@@ -322,4 +323,17 @@ Deno.test("voz: 'sim' depois que a proposta venceu é detectado como vencida, n�
   assertEquals(r.vencidas.map((l) => l.id), ["a", "c"]);
   assertEquals(codigoParaTexto("EXPIRADA"), "A proposta expirou. Vou atualizar as informações.");
   assertEquals(rotaDaFala("sim"), "confirmar");
+});
+
+Deno.test("historico: limite padrão 20, de 1 a 50, não número = 400", () => {
+  assertEquals(lerPedidoDeHistorico({ modo: "historico" }), { ok: true, limite: 20 });
+  assertEquals(lerPedidoDeHistorico(null), { ok: true, limite: 20 });
+  assertEquals(lerPedidoDeHistorico({ limite: 0 }), { ok: true, limite: 1 });
+  assertEquals(lerPedidoDeHistorico({ limite: 999 }), { ok: true, limite: 50 });
+  assertEquals(lerPedidoDeHistorico({ limite: 7.9 }), { ok: true, limite: 7 });
+  assertEquals(lerPedidoDeHistorico({ limite: "12" }), { ok: true, limite: 12 });
+  for (const ruim of ["abc", "", {}, [], true, Number.NaN]) {
+    const r = lerPedidoDeHistorico({ limite: ruim });
+    assert(!r.ok && r.status === 400, String(ruim));
+  }
 });

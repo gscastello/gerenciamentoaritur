@@ -43,7 +43,7 @@ import {
   validarInstrucaoDoCliente,
 } from "./assistentePuro.ts";
 import { autorizar, ferramentasPermitidas } from "./autorizacaoPura.ts";
-import { rotear } from "./roteador.ts";
+import { rotasUsadas, rotear } from "./roteador.ts";
 import { estadoPadrao, type RespostaDoMotor } from "./contratoArion.ts";
 import { decidirPropostaVia, type Decidida, encerrarPendentesDaCorrecao, gravarPropostaVia } from "./assistenteDecidir.ts";
 import { argsDeCriacao, argsDeMudanca, codigoParaTexto, type PropostaParaGravar, valorSolicitado } from "./propostaPura.ts";
@@ -75,6 +75,8 @@ export type Contexto = {
   /** canal do pedido e id que liga logs, proposta e operação (um por pedido) */
   origem: "web" | "voz";
   correlationId: string;
+  /** nomes das ferramentas que passaram por rotear + autorizar nesta resposta (vira `rotas`) */
+  ferramentas: string[];
 };
 
 /** Dados do sistema, lições aprovadas e cronograma — o mesmo que o bot do WhatsApp sabe. Nunca derruba o assistente. */
@@ -133,6 +135,7 @@ export async function montarContexto(
     conhecimento,
     origem: canal.origem,
     correlationId: canal.correlationId,
+    ferramentas: [],
   };
 }
 
@@ -195,6 +198,7 @@ async function executarFerramenta(nome: string, a: Linha, ctx: Contexto): Promis
   if (rota.rota.natureza === "execucao") return { ok: false, erro: "Gravar só acontece por proposta confirmada." };
   const aut = autorizar(ctx.papel, nome, { servidor: ctx.servidor });
   if (!aut.ok) return { ok: false, erro: aut.erro };
+  ctx.ferramentas.push(nome);
   evento("assistente_ferramenta", { correlation_id: ctx.correlationId, ferramenta: nome, motor: rota.rota.motor, natureza: rota.rota.natureza });
   switch (nome) {
     case "buscar_cliente": {
@@ -692,6 +696,7 @@ export async function conversar(historico: MensagemDoChat[], ctx: Contexto, opco
     uso,
     custo: Math.round(custo * 100000) / 100000,
     correlation_id: ctx.correlationId,
+    rotas: rotasUsadas(ctx.ferramentas),
     resposta: {
       request_id: crypto.randomUUID(),
       correlation_id: ctx.correlationId,
@@ -899,6 +904,19 @@ export function respostaDaDecisao(d: Decidida, propostaId: string, ctx: Contexto
 /** Correção ou outro pedido durante o "Confirma?": as propostas pendentes são recusadas no banco (um "sim" depois não as confirma). */
 export async function encerrarPendentes(ids: string[], ctx: Contexto): Promise<number> {
   return await encerrarPendentesDaCorrecao(supabaseAdmin, { ids, userId: ctx.userId, correlationId: ctx.correlationId });
+}
+
+/** Histórico de propostas/operações da pessoa por correlation_id (rpc 201, só service_role; o ator é o usuário já verificado). */
+export async function historicoDoUsuario(
+  userId: string,
+  limite: number,
+): Promise<{ ok: true; grupos: unknown[]; limite: number } | { ok: false; codigo: string; mensagem: string }> {
+  const { data, error } = await supabaseAdmin.rpc("rpc_assistente_historico", { p_actor: userId, p_limite: limite });
+  if (error || !data || data.success === false) {
+    const codigo = String(data?.codigo ?? "FALHOU");
+    return { ok: false, codigo, mensagem: codigoParaTexto(codigo) };
+  }
+  return { ok: true, grupos: Array.isArray(data.grupos) ? data.grupos : Array.isArray(data) ? data : [], limite };
 }
 
 // ---------------------------------------------------------------------------

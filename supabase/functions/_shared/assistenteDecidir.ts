@@ -34,6 +34,17 @@ export function lerPedidoDeDecisao(
   return { ok: true, propostaId: id, decisao };
 }
 
+/** Corpo do modo "historico": só o limite (1..50, padrão 20). Não é número = 400. */
+export function lerPedidoDeHistorico(
+  body: Linha | null | undefined,
+): { ok: true; limite: number } | { ok: false; status: 400; mensagem: string } {
+  const bruto = body?.limite;
+  if (bruto === undefined || bruto === null) return { ok: true, limite: 20 };
+  const n = typeof bruto === "number" ? bruto : typeof bruto === "string" && bruto.trim() !== "" ? Number(bruto) : Number.NaN;
+  if (!Number.isFinite(n)) return { ok: false, status: 400, mensagem: "Pedido inválido." };
+  return { ok: true, limite: Math.min(50, Math.max(1, Math.trunc(n))) };
+}
+
 const REDACAO_TELEFONE = /(?:\(\d{2}\)\s*)?\d[\d\s.+-]{6,}\d/g;
 /** Resumo guardado na proposta: sem telefone. */
 export const resumoSemTelefone = (descricao: string): string => descricao.replace(REDACAO_TELEFONE, "***");

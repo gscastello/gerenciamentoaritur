@@ -10,8 +10,8 @@
 // Teto de gasto: settings.assistant_budget = { usd_mensal } (padrão US$ 20).
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-import { conversar, decidirProposta, gastoDoMes, montarContexto, registrarUso, respostaDaDecisao } from "../_shared/assistente.ts";
-import { lerPedidoDeDecisao } from "../_shared/assistenteDecidir.ts";
+import { conversar, decidirProposta, gastoDoMes, historicoDoUsuario, montarContexto, registrarUso, respostaDaDecisao } from "../_shared/assistente.ts";
+import { lerPedidoDeDecisao, lerPedidoDeHistorico } from "../_shared/assistenteDecidir.ts";
 import { historicoValido } from "../_shared/assistentePuro.ts";
 import { transcreverFala, transcricaoPropriaLigada } from "../_shared/transcricao.ts";
 
@@ -91,6 +91,22 @@ Deno.serve(async (req: Request) => {
   if (body?.modo === "executar") return json({ success: false, message: "Atualize o app para confirmar propostas.", codigo: "ATUALIZE_O_APP" }, 400);
 
   const correlationId = crypto.randomUUID();
+
+  // histórico da pessoa (tela Arion): lê no banco, não usa IA, não conta no teto de gasto
+  if (body?.modo === "historico") {
+    const pedido = lerPedidoDeHistorico(body);
+    if (!pedido.ok) return json({ success: false, message: pedido.mensagem }, pedido.status);
+    try {
+      const h = await historicoDoUsuario(userId, pedido.limite);
+      if (!h.ok) return json({ success: false, codigo: h.codigo, message: h.mensagem, correlation_id: correlationId });
+      evento("assistente_historico", { correlation_id: correlationId, grupos: h.grupos.length });
+      return json({ success: true, grupos: h.grupos, limite: h.limite, correlation_id: correlationId });
+    } catch (err) {
+      evento("bot_erro", { etapa: "assistente_historico", correlation_id: correlationId, erro: String(err).slice(0, 300) });
+      return json({ success: false, message: "Não consegui ler o histórico agora. Tente de novo em instantes." }, 500);
+    }
+  }
+
   try {
     const ctx = await montarContexto(db, userId, papel, { origem: "web", correlationId });
 
@@ -123,7 +139,7 @@ Deno.serve(async (req: Request) => {
     const r = await conversar(historico, ctx);
     await registrarUso(userId, r.modelo, r.uso, r.custo, correlationId);
     evento("assistente_pedido", { correlation_id: correlationId, papel, modelo: r.modelo, acoes: r.acoes.length, custo: r.custo, ms: Date.now() - inicio });
-    return json({ success: true, texto: r.texto, acoes: r.acoes, substituidas: r.substituidas, correcoes: r.correcoes, modelo: r.modelo, correlation_id: correlationId, resposta: r.resposta });
+    return json({ success: true, texto: r.texto, acoes: r.acoes, substituidas: r.substituidas, correcoes: r.correcoes, modelo: r.modelo, correlation_id: correlationId, rotas: r.rotas, resposta: r.resposta });
   } catch (err) {
     evento("bot_erro", { etapa: "assistente", correlation_id: correlationId, erro: String(err).slice(0, 300) });
     return json({ success: false, message: "O assistente não conseguiu responder agora. Tente de novo em instantes." }, 500);

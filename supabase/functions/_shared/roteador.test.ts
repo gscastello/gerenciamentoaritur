@@ -1,6 +1,6 @@
 import { assert, assertEquals } from "jsr:@std/assert";
 import { FERRAMENTAS_DO_ASSISTENTE } from "./assistentePuro.ts";
-import { motorDoTipo, ROTAS, ROTAS_DE_EXECUCAO, rotear } from "./roteador.ts";
+import { motorDoTipo, ROTAS, ROTAS_DE_EXECUCAO, rotasUsadas, rotear } from "./roteador.ts";
 
 Deno.test("toda ferramenta declarada ao modelo tem rota", () => {
   for (const f of FERRAMENTAS_DO_ASSISTENTE) assert(rotear(f.name).ok, `sem rota: ${f.name}`);
@@ -49,4 +49,19 @@ Deno.test("executarFerramenta passa por rotear e autorizar antes do switch, e to
   assert(antesDoSwitch.includes("rotear(nome)") && antesDoSwitch.includes("autorizar("), "falta rotear/autorizar antes do switch");
   const fim = corpo.indexOf("\n}\n");
   for (const m of corpo.slice(0, fim).matchAll(/case "([a-z_]+)":/g)) assert(rotear(m[1]).ok, `case sem rota: ${m[1]}`);
+});
+
+Deno.test("rotasUsadas: distintas, desconhecida ignorada, ordem estável (consulta antes de preparação)", () => {
+  assertEquals(rotasUsadas([]), []);
+  assertEquals(rotasUsadas(["nao_existe", "toString"]), []);
+  assertEquals(rotasUsadas(["propor_reserva", "vagas", "pendencias", "propor_mudanca"]), [
+    { motor: "assistente", natureza: "consulta" },
+    { motor: "assistente", natureza: "preparacao" },
+  ]);
+  assertEquals(rotasUsadas(["rpc_arion_painel"]), [{ motor: "arion", natureza: "consulta" }]);
+  assertEquals(rotasUsadas(["propor_licao", "vagas", "rpc_arion_qualidade"]), [
+    { motor: "assistente", natureza: "consulta" },
+    { motor: "arion", natureza: "consulta" },
+    { motor: "arion", natureza: "preparacao" },
+  ]);
 });
