@@ -6,11 +6,20 @@
 // guardada no banco). Gravar só com { modo: "decidir", proposta_id, decisao } — o
 // toque em "Confirmar"/"Recusar" no cartão; o banco executa por id.
 //
+// Modo "historico" (tela Arion): { limite? } -> { success, grupos, limite, conversas, conversas_ok, correlation_id }.
+//   grupos = propostas/operações por correlation_id (rpc 201). conversas = texto da conversa dos últimos 30 dias do PRÓPRIO
+//   usuário (rpc 202, tabela assistente_conversas), mais recentes primeiro por dia:
+//   [{ dia: "AAAA-MM-DD", conversas: [{ correlation_id, origem: "web"|"voz", inicio,
+//      mensagens: [{ papel: "usuario"|"arion", texto, criado_em }] }] }], no máximo 200 mensagens.
+//   conversas_ok = false (e conversas = []) se a leitura falhou: o histórico de propostas segue válido.
+// A conversa (fala + resposta do Arion, com nomes de passageiros: decisão do dono, sistema interno) é gravada a cada pedido
+// de conversar e apagada após 30 dias; falha de gravação só gera o evento bot_aviso assistente_conversa_nao_gravada.
+//
 // Deploy: verify_jwt = true. Secrets: ANTHROPIC_API_KEY (+ os de sempre da Supabase).
 // Teto de gasto: settings.assistant_budget = { usd_mensal } (padrão US$ 20).
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-import { conversar, decidirProposta, gastoDoMes, historicoDoUsuario, montarContexto, registrarUso, respostaDaDecisao } from "../_shared/assistente.ts";
+import { conversar, conversasDoUsuario, decidirProposta, gastoDoMes, gravarConversa, historicoDoUsuario, montarContexto, registrarUso, respostaDaDecisao } from "../_shared/assistente.ts";
 import { lerPedidoDeDecisao, lerPedidoDeHistorico } from "../_shared/assistenteDecidir.ts";
 import { historicoValido } from "../_shared/assistentePuro.ts";
 import { transcreverFala, transcricaoPropriaLigada } from "../_shared/transcricao.ts";
@@ -99,8 +108,11 @@ Deno.serve(async (req: Request) => {
     try {
       const h = await historicoDoUsuario(userId, pedido.limite);
       if (!h.ok) return json({ success: false, codigo: h.codigo, message: h.mensagem, correlation_id: correlationId });
-      evento("assistente_historico", { correlation_id: correlationId, grupos: h.grupos.length });
-      return json({ success: true, grupos: h.grupos, limite: h.limite, correlation_id: correlationId });
+      // conversas dos últimos 30 dias (#841, migração 202): falhar aqui não derruba o histórico de propostas
+      const c = await conversasDoUsuario(userId).catch((err) => ({ ok: false as const, codigo: "FALHOU", mensagem: String(err).slice(0, 200) }));
+      if (!c.ok) evento("bot_aviso", { aviso: "assistente_conversas_nao_lidas", correlation_id: correlationId, codigo: c.codigo });
+      evento("assistente_historico", { correlation_id: correlationId, grupos: h.grupos.length, dias_de_conversa: c.ok ? c.por_dia.length : 0 });
+      return json({ success: true, grupos: h.grupos, limite: h.limite, conversas: c.ok ? c.por_dia : [], conversas_ok: c.ok, correlation_id: correlationId });
     } catch (err) {
       evento("bot_erro", { etapa: "assistente_historico", correlation_id: correlationId, erro: String(err).slice(0, 300) });
       return json({ success: false, message: "Não consegui ler o histórico agora. Tente de novo em instantes." }, 500);
@@ -138,6 +150,8 @@ Deno.serve(async (req: Request) => {
     const inicio = Date.now();
     const r = await conversar(historico, ctx);
     await registrarUso(userId, r.modelo, r.uso, r.custo, correlationId);
+    // a conversa fica 30 dias, só para o próprio usuário; falha de gravação nunca derruba a resposta
+    await gravarConversa(userId, "web", correlationId, historico[historico.length - 1]?.texto ?? "", r.texto);
     evento("assistente_pedido", { correlation_id: correlationId, papel, modelo: r.modelo, acoes: r.acoes.length, custo: r.custo, ms: Date.now() - inicio });
     return json({ success: true, texto: r.texto, acoes: r.acoes, substituidas: r.substituidas, correcoes: r.correcoes, modelo: r.modelo, correlation_id: correlationId, rotas: r.rotas, resposta: r.resposta });
   } catch (err) {

@@ -1,4 +1,4 @@
-# Execução real das migrações 193-201 e dos testes SQL (#841)
+# Execução real das migrações 193-202 e dos testes SQL (#841)
 
 Rodado em 22/12/2026 num Postgres local descartável (npm `embedded-postgres`, PG 18 para Windows). Nenhum banco remoto, produção ou
 Supabase MCP foi tocado.
@@ -11,7 +11,7 @@ mkdir pg && cd pg && npm init -y && npm i embedded-postgres pg
 # 2) stubs de pg_cron/pg_net: copie os 4 arquivos de docs/arion-evolucao/ferramentas/stub-* para
 #    node_modules/@embedded-postgres/windows-x64/native/share/extension/ (tirando o prefixo "stub-")
 # 3) copie ferramentas/sql-local-run.mjs (como run.mjs) e sql-local-bootstrap.sql (como bootstrap.sql) para o diretório
-node run.mjs "<caminho do repo>"     # ~2 a 4 min; sobe o banco, aplica database/01..201 e roda database/tests/*.sql
+node run.mjs "<caminho do repo>"     # ~2 a 4 min; sobe o banco, aplica database/01..202 e roda database/tests/*.sql
 ```
 
 O runner repete o `scripts/sql-ci.sh` do #834 (mesmas migrações toleradas, mesmo critério: erro final `OK: ...`). Diferenças:
@@ -89,6 +89,16 @@ Rodada completa local em 22/12/2026: 192 migrações, 0 quebradas; todos os test
 (padrão 20), agrupadas por `correlation_id` com operação, resultado (lista fechada de campos), contagem de linhas de `audit_logs` e gasto de IA da correlação. Sem
 telefone, nome nem args. `audit_logs` chega à correlação pela `operacao_id` (195). Decisão: `rpc_operacao_registrar` (Arion) NÃO ganhou `p_correlation_id`:
 mudar a assinatura cria uma segunda função de mesmo nome (chamada por nome do PostgREST fica ambígua) e o contrato `Registro` do Arion não tem correlação. Teste: 20.
+
+## Conversas do Assistente por 30 dias (migração 202, Fase 3)
+
+Rodada completa local em 22/12/2026: 193 migrações, 0 quebradas; todos os testes OK, menos 04b e 07b (conhecidas). Tabela `assistente_conversas`
+(id, user_id, origem web|voz, correlation_id, papel usuario|arion, texto de 1 a 4000, criado_em), RLS de leitura só do próprio `auth.uid()`,
+insert só `service_role`, sem update/delete para ninguém (privilégios revogados também de `service_role`, lição da 193). Retenção:
+`fn_purgar_assistente_conversas(30)` (só o dono do banco) agendada pelo pg_cron todo dia 03:40, mesmo padrão da 191.
+`rpc_assistente_conversas(p_actor, p_limite=200, p_dias=30)`: só `service_role`, ator por `fn_ator_efetivo`, só o próprio usuário, até 200
+mensagens e 30 dias, agrupadas por dia (America/Sao_Paulo) e `correlation_id`. Guarda texto com nomes de passageiros por decisão do dono
+(sistema interno). Teste: 21. O agendamento do cron só foi provado no stub (existência do job).
 
 ## O que o ambiente local NÃO cobre
 

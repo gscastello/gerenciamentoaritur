@@ -45,6 +45,51 @@ export function historicoValido(bruto: unknown): MensagemDoChat[] {
   return ultimas;
 }
 
+/** Conversa guardada (#841, migração 202): limite do texto igual ao CHECK da tabela. */
+export const LIMITE_TEXTO_CONVERSA = 4000;
+
+export type LinhaDeConversa = {
+  user_id: string;
+  origem: "web" | "voz";
+  correlation_id: string;
+  papel: "usuario" | "arion";
+  texto: string;
+};
+
+/** Linhas a gravar (fala do usuário e resposta do Arion, nessa ordem); texto vazio não vira linha. */
+export function linhasDaConversa(
+  userId: string,
+  origem: "web" | "voz",
+  correlationId: string,
+  fala: string,
+  resposta: string,
+): LinhaDeConversa[] {
+  const base = { user_id: userId, origem, correlation_id: correlationId };
+  const linhas: LinhaDeConversa[] = [
+    { ...base, papel: "usuario", texto: String(fala ?? "").trim().slice(0, LIMITE_TEXTO_CONVERSA) },
+    { ...base, papel: "arion", texto: String(resposta ?? "").trim().slice(0, LIMITE_TEXTO_CONVERSA) },
+  ];
+  return linhas.filter((l) => l.texto);
+}
+
+/** Gravar a conversa NUNCA derruba a resposta: erro devolvido ou exceção viram aviso e `false`. */
+export async function gravarSemDerrubar(
+  gravar: () => PromiseLike<{ error?: { message?: string } | null } | null | undefined>,
+  avisar: (motivo: string) => void,
+): Promise<boolean> {
+  try {
+    const r = await gravar();
+    if (r?.error) {
+      avisar(String(r.error.message ?? "erro").slice(0, 200));
+      return false;
+    }
+    return true;
+  } catch (err) {
+    avisar(String(err).slice(0, 200));
+    return false;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Propostas: o que o assistente quer gravar. Viram cartões com "Confirmar".
 // ---------------------------------------------------------------------------

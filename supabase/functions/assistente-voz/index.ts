@@ -13,7 +13,7 @@
 //
 // Deploy: verify_jwt = false (a autenticação é a chave). Secrets: ANTHROPIC_API_KEY.
 
-import { conversar, decidirProposta, encerrarPendentes, gastoDoMes, montarContexto, registrarUso } from "../_shared/assistente.ts";
+import { conversar, decidirProposta, encerrarPendentes, gastoDoMes, gravarConversa, montarContexto, registrarUso } from "../_shared/assistente.ts";
 import { PEDIDO_DE_CONFIRMACAO_EXPLICITA, recusaDaChave, rotaDaFala, separarPendentesDaVoz } from "../_shared/assistenteDecidir.ts";
 import { codigoParaTexto } from "../_shared/propostaPura.ts";
 import {
@@ -92,6 +92,12 @@ async function atender(req: Request): Promise<Resposta> {
   const texto = String(body?.texto ?? "").trim().slice(0, 1000);
   if (!texto) return falar("Não ouvi. Pode repetir?", true);
 
+  // a fala e a resposta ficam 30 dias na conversa do usuário (#841); falha de gravação nunca derruba a resposta
+  const dizer = async (fala: string, continuar = false): Promise<Resposta> => {
+    await gravarConversa(userId, "voz", correlationId, texto, fala);
+    return falar(fala, continuar);
+  };
+
   try {
     const agora = new Date();
     const { data: sessao } = await supabaseAdmin
@@ -132,7 +138,7 @@ async function atender(req: Request): Promise<Resposta> {
     if (!pendentes.length && vencidas.length && rotaDaFala(texto) === "confirmar") {
       const fala = codigoParaTexto("EXPIRADA");
       await guardar([...historico, { papel: "usuario", texto }, { papel: "assistente", texto: fala }], []);
-      return falar(fala);
+      return await dizer(fala);
     }
     const rota = pendentes.length ? rotaDaFala(texto) : "interpretar";
     if (rota === "confirmar") {
@@ -143,16 +149,16 @@ async function atender(req: Request): Promise<Resposta> {
         : `Não consegui gravar. ${resultados.filter((r) => !r.ok).map((r) => r.mensagem).join(" ")}`;
       await guardar([...historico, { papel: "usuario", texto }, { papel: "assistente", texto: fala }], []);
       evento("assistente_voz_acao", { correlation_id: correlationId, ok: resultados.every((r) => r.ok), quantas: resultados.length });
-      return falar(paraVoz(fala));
+      return await dizer(paraVoz(fala));
     }
     if (rota === "recusar") {
       for (const p of pendentes) await decidirProposta(p.id, "recusar", ctx);
       await guardar([...historico, { papel: "usuario", texto }, { papel: "assistente", texto: "Tudo bem, não gravei nada." }], []);
-      return falar("Tudo bem, não gravei nada.");
+      return await dizer("Tudo bem, não gravei nada.");
     }
     if (rota === "perguntar") {
       await guardar([...historico, { papel: "usuario", texto }, { papel: "assistente", texto: PEDIDO_DE_CONFIRMACAO_EXPLICITA }], pendentes.map((p) => p.id));
-      return falar(PEDIDO_DE_CONFIRMACAO_EXPLICITA, true);
+      return await dizer(PEDIDO_DE_CONFIRMACAO_EXPLICITA, true);
     }
 
     // correção ou outro pedido: as propostas antigas não valem mais; só uma proposta nova desta fala pode receber o "sim"
@@ -161,7 +167,7 @@ async function atender(req: Request): Promise<Resposta> {
     const { gasto, teto } = await gastoDoMes();
     if (gasto >= teto) {
       evento("assistente_teto", { correlation_id: correlationId, gasto, teto, canal: "voz" });
-      return falar("O assistente atingiu o teto de gasto do mês. Use o app normalmente.");
+      return await dizer("O assistente atingiu o teto de gasto do mês. Use o app normalmente.");
     }
 
     // o assistente fica sabendo da proposta que ainda espera o "sim" (issue #305)
@@ -179,7 +185,7 @@ async function atender(req: Request): Promise<Resposta> {
     const descricoes = aguardando.map((a) => `[proposta: ${a.descricao}]`).join("\n");
     await guardar([...historico, { papel: "assistente", texto: [r.texto, descricoes].filter(Boolean).join("\n") }], aguardando.map((a) => a.id));
     evento("assistente_pedido", { correlation_id: correlationId, papel, canal: "voz", modelo: r.modelo, acoes: r.acoes.length, encerradas: pendentes.length, custo: r.custo, ms: Date.now() - inicio });
-    return falar(fala, aguardando.length > 0 || /\?\s*$/.test(fala));
+    return await dizer(fala, aguardando.length > 0 || /\?\s*$/.test(fala));
   } catch (err) {
     evento("bot_erro", { etapa: "assistente_voz", correlation_id: correlationId, erro: String(err).slice(0, 300) });
     return falar("Não consegui responder agora. Tente de novo em instantes.");

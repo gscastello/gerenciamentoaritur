@@ -29,6 +29,8 @@ import {
   escolherModelo,
   FERRAMENTAS_DO_ASSISTENTE,
   instrucoesDoAssistente,
+  gravarSemDerrubar,
+  linhasDaConversa,
   MODELOS,
   type MensagemDoChat,
   palavrasDaBusca,
@@ -917,6 +919,36 @@ export async function historicoDoUsuario(
     return { ok: false, codigo, mensagem: codigoParaTexto(codigo) };
   }
   return { ok: true, grupos: Array.isArray(data.grupos) ? data.grupos : Array.isArray(data) ? data : [], limite };
+}
+
+/** Grava a fala do usuário e a resposta do Arion (30 dias, só do próprio usuário). Nunca lança: falha vira aviso. */
+export async function gravarConversa(
+  userId: string,
+  origem: "web" | "voz",
+  correlationId: string,
+  fala: string,
+  resposta: string,
+): Promise<boolean> {
+  const linhas = linhasDaConversa(userId, origem, correlationId, fala, resposta);
+  if (!linhas.length) return false;
+  return await gravarSemDerrubar(
+    () => supabaseAdmin.from("assistente_conversas").insert(linhas),
+    (motivo) => evento("bot_aviso", { aviso: "assistente_conversa_nao_gravada", correlation_id: correlationId, erro: motivo }),
+  );
+}
+
+/** Conversas dos últimos 30 dias do usuário (rpc 202, só service_role; o ator é o usuário já verificado), por dia e correlação. */
+export async function conversasDoUsuario(
+  userId: string,
+  limite = 200,
+  dias = 30,
+): Promise<{ ok: true; por_dia: unknown[] } | { ok: false; codigo: string; mensagem: string }> {
+  const { data, error } = await supabaseAdmin.rpc("rpc_assistente_conversas", { p_actor: userId, p_limite: limite, p_dias: dias });
+  if (error || !data || data.success === false) {
+    const codigo = String(data?.codigo ?? "FALHOU");
+    return { ok: false, codigo, mensagem: codigoParaTexto(codigo) };
+  }
+  return { ok: true, por_dia: Array.isArray(data.por_dia) ? data.por_dia : [] };
 }
 
 // ---------------------------------------------------------------------------

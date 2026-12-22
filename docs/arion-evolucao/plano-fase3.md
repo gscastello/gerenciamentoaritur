@@ -73,6 +73,15 @@ export async function historicoDoUsuario(userId: string, limite: number):
 que já existem. Resposta: `{ success: true, grupos, limite, correlation_id }` ou `{ success: false, codigo, message }` (texto por
 `codigoParaTexto`). Evento JSON nomeado `assistente_historico` `{ correlation_id, grupos: n }`.
 
+**Conversas anteriores (dono, 22/12; migração 202, 5.6 e 11 da especificação).** O mesmo modo `historico` devolve também
+`conversas` e `conversas_ok`: `{ success, grupos, limite, conversas, conversas_ok, correlation_id }`. `conversas` = texto da conversa dos
+últimos 30 dias do PRÓPRIO usuário (`rpc_assistente_conversas`, só `service_role`, ator verificado), mais recente primeiro, no máximo 200
+mensagens: `[{ dia: "AAAA-MM-DD", conversas: [{ correlation_id, origem: "web"|"voz", inicio, mensagens: [{ papel: "usuario"|"arion", texto,
+criado_em }] }] }]`. Se a leitura falhar, `conversas = []`, `conversas_ok = false` e as propostas seguem valendo. Gravação: `assistente` (modo
+conversar) e `assistente-voz` gravam a fala e a resposta em `assistente_conversas` (com nomes de passageiros, por decisão do dono) via
+`gravarConversa`; falha de gravação NUNCA derruba a resposta (evento `bot_aviso` `assistente_conversa_nao_gravada`). Retenção de 30 dias por
+`pg_cron` (`fn_purgar_assistente_conversas`). Evento `assistente_historico` ganha `dias_de_conversa`.
+
 ### App (JS)
 
 ```js
