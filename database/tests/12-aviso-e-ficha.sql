@@ -6,6 +6,7 @@ declare
   v_conv uuid; v_r jsonb; v_res uuid; v_cli uuid; v_trip uuid; v_ficha jsonb;
   v_hoje date := (now() at time zone 'America/Fortaleza')::date;
 begin
+  perform set_config('request.jwt.claims', '{"role":"service_role"}', true); -- fora do Supabase a sessão não é "postgres"
   -- 1) janela: 2099-07-22 é quarta (Ida 05:00); 2099-07-20 é segunda (04:00)
   assert fn_em_cima_da_hora('2099-07-22', 'ida', '2099-07-22 03:30-03'), '1: 1h30 antes';
   assert not fn_em_cima_da_hora('2099-07-22', 'ida', '2099-07-22 02:30-03'), '1: 2h30 antes';
