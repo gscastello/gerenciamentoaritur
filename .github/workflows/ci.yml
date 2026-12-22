@@ -96,7 +96,7 @@ jobs:
       PGDATABASE: postgres
     steps:
       - uses: actions/checkout@v7
-      - run: scripts/sql-ci.sh
+      - run: bash scripts/sql-ci.sh
 
   test:
     name: Unit · Integração (Vitest + Codecov)
