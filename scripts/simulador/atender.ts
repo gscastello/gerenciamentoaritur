@@ -15,6 +15,7 @@ import { join } from "jsr:@std/path@1";
 import { faltas, URL_FALSA, usarBanco } from "./stubEspelho.ts";
 import { chaveRpc, type Linha } from "./postgrest.ts";
 import { pseudonimizar } from "./pseudonimo.ts";
+import { cadernoComLicao, cadernoUsavel, lerLicao, licaoNoPedido } from "./replayPuro.ts";
 import { esperaResposta, type Gabarito, responderOutraViagem, responderPorRegra } from "./clienteSimulado.ts";
 
 const args = parseArgs(Deno.args, { string: ["espelho", "so", "max", "voltas", "rep"] });
@@ -26,6 +27,10 @@ const pendentes = new Set<string>(); // arquivos .pedido.txt que esperam respost
 // --rep N: repetição N (1..): entra na chave, então cada repetição é uma amostra nova do modelo (a 0 é a de sempre)
 const REP = Number(args.rep ?? 0);
 const ECO = Deno.env.get("SIM_MODELO") === "eco";
+// replay de lição (avaliar.ts --licao): SIM_LICOES_EXTRA=<arquivo {id,kind,title,content}> entra como lição ativa e no caderno simulado;
+// SIM_EXIGE_CADERNO=1 (a rodada base do replay) exige o caderno do espelho também, para as duas rodadas serem comparáveis.
+const LICAO = Deno.env.get("SIM_LICOES_EXTRA") ? lerLicao(JSON.parse(await Deno.readTextFile(Deno.env.get("SIM_LICOES_EXTRA")!))) : null;
+let licaoVista = false; // a lição chegou ao pedido ao modelo no caso atual
 
 Deno.env.set("SUPABASE_URL", URL_FALSA);
 Deno.env.set("SUPABASE_SERVICE_ROLE_KEY", "chave-falsa");
@@ -35,6 +40,7 @@ Deno.env.set("ANTHROPIC_API_KEY", "falsa"); // nunca sai da máquina: o fetch ab
 /** Uma volta do modelo pelo Claude do plano, guardada em disco (repetir não gasta de novo). */
 async function modelo(corpo: Linha): Promise<Linha> {
   const rapido = String(corpo.model).includes("haiku") ? "haiku" : "sonnet";
+  if (LICAO && licaoNoPedido({ system: corpo.system, messages: corpo.messages }, LICAO)) licaoVista = true;
   if (ECO) return { content: [{ type: "text", text: "Para qual dia e de onde você sai?" }], model: rapido, usage: {} };
   const pedido = JSON.stringify({ instrucoes: corpo.system, ferramentas: corpo.tools, mensagens: corpo.messages }, (k, v) => (k === "cache_control" ? undefined : v));
   const chave = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(rapido + pedido + (REP ? `|rep${REP}` : ""))))]
@@ -106,12 +112,24 @@ for await (const f of Deno.readDir(PASTA)) {
   else tabelas[f.name.slice(0, -5)] = dados;
 }
 pseudonimizar(tabelas);
+const cadernoKey = chaveRpc("rpc_caderno_do_atendente", {});
+if (LICAO || Deno.env.get("SIM_EXIGE_CADERNO") === "1") {
+  // o stub devolve null calado se o caderno não está no espelho (e o agente vira lista vazia): no replay isso é falha alta
+  if (!cadernoUsavel(rpc[cadernoKey])) {
+    console.log("CADERNO_INDISPONIVEL: rpc_caderno_do_atendente não está no espelho (rode atualizar-espelho.ts rpcs --caderno, execute_sql e importar). Replay não confiável.");
+    Deno.exit(3);
+  }
+}
+if (LICAO) {
+  tabelas.bot_learnings = [...(tabelas.bot_learnings ?? []).filter((l) => l.id !== LICAO.id), { id: LICAO.id, kind: LICAO.kind, title: LICAO.title, content: LICAO.content, status: "ativa" }];
+}
 // shortcut: vaga sempre sobra (mede o atendimento, não a lotação), como simular.ts --atendente. Em prova nada é gravado:
 // criar/alterar/cancelar só anotam em `acoes`. O costume vem do espelho (a mesma conta, sem o corte "antes de").
 usarBanco({
   tabelas: { v_trip_occupancy: [], trips: [], payments: [], ...tabelas },
   rpc,
   rpcFixa: {
+    ...(LICAO ? { rpc_caderno_do_atendente: () => cadernoComLicao(rpc[cadernoKey] as never, LICAO) } : {}),
     fn_vagas_para_o_bot: () => ({ capacity: 15, available: 15 }),
     fn_endereco_de_costume: (a) => rpc[chaveRpc("rpc_endereco_de_costume", { p_customer_id: a.p_customer_id })] ?? { success: true, ida: null, volta: null, sentido_sugerido: null },
   },
@@ -162,7 +180,7 @@ async function fechar(codigo = 0) {
   const dir = join(CASA, ".simulador", "relatorios");
   await Deno.mkdir(dir, { recursive: true });
   const arq = join(dir, `atender-${new Date().toISOString().replace(/[:.]/g, "-")}.json`);
-  await Deno.writeTextFile(arq, JSON.stringify({ modelo: Deno.env.get("SIM_MODELO") ?? "cli", rep: REP, placar, casos: relatorio, faltas: [...faltas] }, null, 1));
+  await Deno.writeTextFile(arq, JSON.stringify({ modelo: Deno.env.get("SIM_MODELO") ?? "cli", rep: REP, licao: LICAO?.id ?? null, casosComLicaoNoPedido: relatorio.filter((r) => r.licaoVista).length, placar, casos: relatorio, faltas: [...faltas] }, null, 1));
   log("\n== TODOS OS CASOS ==");
   for (const r of relatorio) log(`${r.caso} ${r.resultado} ${JSON.stringify(r.diferencas ?? r.erro ?? "")}`);
   if (pendentes.size) {
@@ -177,6 +195,7 @@ for (const c of casos) {
   let linha: string;
   const esperadoBruto = ((c.esperado ?? []) as Linha[]);
   const origens: string[] = [];
+  licaoVista = false;
   try {
     const cliente = async (fala: string) => {
       const regra = responderPorRegra(fala, esperadoBruto as Gabarito[], nomeDoPonto);
@@ -215,12 +234,12 @@ for (const c of casos) {
     const sint = r.turnos.filter((t) => t.sintetico);
     const porOrigem = (o: string) => sint.filter((t) => t.origem === o).length;
     linha = `${String(c.id).slice(0, 8)} ${cmp.resultado} turnos=${r.turnos.length} sinteticos=${sint.length}(sim:${sint.filter((t) => !t.origem).length} regra:${porOrigem("regra")} agente:${porOrigem("agente")} fixo:${porOrigem("fixo")}) ${JSON.stringify(cmp.diferencas)}`;
-    relatorio.push({ caso: String(c.id).slice(0, 8), resultado: cmp.resultado, diferencas: cmp.diferencas, turnos: r.turnos, acoes: r.acoes });
+    relatorio.push({ caso: String(c.id).slice(0, 8), resultado: cmp.resultado, diferencas: cmp.diferencas, turnos: r.turnos, acoes: r.acoes, licaoVista });
   } catch (e) {
     const pendente = (e as Error).message === "PENDENTE";
     if (!pendente) placar.falha = (placar.falha ?? 0) + 1;
     linha = `${String(c.id).slice(0, 8)} ${pendente ? "pendente" : "falha"} ${(e as Error).message.slice(0, 200)}`;
-    relatorio.push({ caso: String(c.id).slice(0, 8), resultado: pendente ? "pendente" : "falha", erro: (e as Error).message.slice(0, 200) });
+    relatorio.push({ caso: String(c.id).slice(0, 8), resultado: pendente ? "pendente" : "falha", erro: (e as Error).message.slice(0, 200), licaoVista });
   }
   console.log = log;
   log(linha);
