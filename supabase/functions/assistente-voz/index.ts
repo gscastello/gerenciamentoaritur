@@ -14,6 +14,7 @@
 // Deploy: verify_jwt = false (a autenticação é a chave). Secrets: ANTHROPIC_API_KEY.
 
 import { conversar, decidirProposta, encerrarPendentes, gastoDoMes, gravarConversa, montarContexto, registrarUso } from "../_shared/assistente.ts";
+import { falaDosResultados, perguntaQualProposta } from "../_shared/confirmacaoDaPropostaPura.ts";
 import { PEDIDO_DE_CONFIRMACAO_EXPLICITA, recusaDaChave, rotaDaFala, separarPendentesDaVoz } from "../_shared/assistenteDecidir.ts";
 import { codigoParaTexto } from "../_shared/propostaPura.ts";
 import {
@@ -142,11 +143,16 @@ async function atender(req: Request): Promise<Resposta> {
     }
     const rota = pendentes.length ? rotaDaFala(texto) : "interpretar";
     if (rota === "confirmar") {
+      // várias pendentes: o "sim" não diz qual; nada é gravado e a fala pergunta
+      const qual = perguntaQualProposta(pendentes);
+      if (qual) {
+        await guardar([...historico, { papel: "usuario", texto }, { papel: "assistente", texto: qual }], pendentes.map((p) => p.id));
+        evento("assistente_voz_acao", { correlation_id: correlationId, ok: false, quantas: 0, ambiguo: pendentes.length });
+        return await dizer(paraVoz(qual), true);
+      }
       const resultados = [];
       for (const p of pendentes) resultados.push(await decidirProposta(p.id, "confirmar", ctx));
-      const fala = resultados.every((r) => r.ok)
-        ? `Feito. ${resultados.map((r) => r.mensagem).join(" ")}`
-        : `Não consegui gravar. ${resultados.filter((r) => !r.ok).map((r) => r.mensagem).join(" ")}`;
+      const fala = falaDosResultados(resultados);
       await guardar([...historico, { papel: "usuario", texto }, { papel: "assistente", texto: fala }], []);
       evento("assistente_voz_acao", { correlation_id: correlationId, ok: resultados.every((r) => r.ok), quantas: resultados.length });
       return await dizer(paraVoz(fala));

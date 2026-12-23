@@ -58,3 +58,22 @@ export function decisaoDaResposta(r: Resposta): Decisao {
 
 /** Pergunta de segurança quando a fala não é uma confirmação clara. */
 export const PEDIDO_DE_CONFIRMACAO_EXPLICITA = "Para gravar, diga só: sim. Para desistir, diga: não.";
+
+/** Um "sim" só decide quando há UMA proposta pendente; com várias, não executa nenhuma e pergunta qual (revisão final, A4). */
+export function perguntaQualProposta(pendentes: { resumo: string }[]): string | null {
+  if (pendentes.length < 2) return null;
+  const curto = (r: string) => {
+    const l = String(r ?? "").split("\n")[0].trim();
+    return l.length > 80 ? `${l.slice(0, 77)}...` : l;
+  };
+  return `Tenho ${pendentes.length} pedidos esperando e não gravei nenhum. ${pendentes.map((p, i) => `${i + 1}: ${curto(p.resumo)}`).join(". ")}. Diga qual quer gravar, repetindo só esse pedido.`;
+}
+
+/** Fala do resultado: sempre diz o que foi gravado e o que falhou, nunca esconde sucesso parcial. */
+export function falaDosResultados(resultados: { ok: boolean; mensagem: string }[]): string {
+  const certos = resultados.filter((r) => r.ok).map((r) => r.mensagem);
+  const falhos = resultados.filter((r) => !r.ok).map((r) => r.mensagem);
+  if (!falhos.length) return `Feito. ${certos.join(" ")}`;
+  if (!certos.length) return `Não consegui gravar. ${falhos.join(" ")}`;
+  return `Gravei só parte. Gravado: ${certos.join(" ")} Não gravado: ${falhos.join(" ")}`;
+}
