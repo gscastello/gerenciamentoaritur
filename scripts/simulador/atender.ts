@@ -18,7 +18,7 @@ import { pseudonimizar } from "./pseudonimo.ts";
 import { cadernoComLicao, cadernoUsavel, lerLicao, licaoNoPedido } from "./replayPuro.ts";
 import { esperaResposta, type Gabarito, responderOutraViagem, responderPorRegra } from "./clienteSimulado.ts";
 import { casosParaRodar } from "./rodadaPura.ts";
-import { FAMILIAS, gerarMutacoes, idDaMutacao, notaDoModoPerguntar, type Modo } from "./mutacoes.ts";
+import { aplicarMensagens, FAMILIAS, gerarMutacoes, idDaMutacao, notaDoModoPerguntar, type Modo } from "./mutacoes.ts";
 import { chaveDoPedido, idDasInstrucoes, type Modelo, textoDoPedido } from "./pedidoPuro.ts";
 
 const args = parseArgs(Deno.args, { string: ["espelho", "so", "max", "voltas", "rep", "mut"] });
@@ -129,6 +129,7 @@ let casos: Linha[] = casosParaRodar(tabelas.bot_casos ?? [], args.so, args.max);
 // --mut todas|mut_data,mut_picada,...: roda SÓ as variantes determinísticas (mutacoes.ts) dos casos escolhidos, como casos sintéticos
 // (id v:<caso8>:<padrao>) sobre conversas copiadas; o desfecho esperado vem do código. Vaga: 15 (ou o `vagas` da mutação lotado).
 let vagasDoCaso: number | null = null;
+const geradas_do_arquivo: { caso: string; tipo: string; n: number; mensagens: string[] }[] = Deno.env.get("SIM_VARIANTES") ? JSON.parse(await Deno.readTextFile(Deno.env.get("SIM_VARIANTES")!)) : [];
 if (args.mut) {
   const familias = args.mut === "todas" ? [...FAMILIAS] : args.mut.split(",");
   const obsPorConversa = new Map<string, Linha[]>();
@@ -142,12 +143,18 @@ if (args.mut) {
   for (const c of casos) {
     const obs = (obsPorConversa.get(String(c.chatwoot_conversation_id)) ?? []).map((o) => ({ author: String(o.author), content: String(o.content ?? ""), created_at: String(o.created_at), chatwoot_message_id: o.chatwoot_message_id as number | null }))
       .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
-    for (const m of gerarMutacoes({ id: String(c.id), marcaEm: String(c.marca_em), esperado: (c.esperado ?? []) as never, obs, leitura: [] }, familias)) {
+    const base = { id: String(c.id), marcaEm: String(c.marca_em), esperado: (c.esperado ?? []) as never, obs, leitura: [] };
+    // paráfrases e áudios gerados por subagente e já conferidos (gerador.ts): SIM_VARIANTES=<aceitas.json>
+    const geradas = geradas_do_arquivo.filter((g) => g.caso === String(c.id).slice(0, 8)).flatMap((g) => {
+      const o = aplicarMensagens(base, g.mensagens);
+      return o ? [{ padrao: `${g.tipo}${g.n}`, familia: g.tipo, obs: o, marcaEm: base.marcaEm, esperado: [], modo: "igual" as Modo, vagas: null, metamorfica: true }] : [];
+    });
+    for (const m of [...gerarMutacoes(base, familias), ...geradas]) {
       const conv = String(9_000_000_000 + ++n);
       (tabelas.bot_observations ??= []).push(...m.obs.map((f) => ({ chatwoot_conversation_id: conv, author: f.author, content: f.content, created_at: f.created_at, chatwoot_message_id: f.chatwoot_message_id ?? null })));
       variantes.push({
         ...c, id: `${c.id}`, idRelatorio: idDaMutacao(idDoCaso(c), m.padrao), chatwoot_conversation_id: conv, marca_em: m.marcaEm,
-        esperado: m.esperado.length ? m.esperado : c.esperado, modoMut: m.modo, esperadoMut: m.esperado, vagas: m.vagas,
+        esperado: m.esperado.length ? m.esperado : c.esperado, modoMut: m.modo, esperadoMut: m.esperado.length ? m.esperado : m.modo === "perguntar" ? [] : c.esperado, vagas: m.vagas,
       });
     }
   }

@@ -87,3 +87,11 @@ Deno.test("resumo das variantes: crítica, erro novo repetido e metamórfica que
   const r = resumoDasVariantes(base, nova, orig, [[L("v:aaaa1111:mut_picada", "certo")]], [[L("v:aaaa1111:mut_picada", "errado")]], new Set(["v:aaaa1111:mut_picada"]));
   assertEquals([r.criticaBase, r.criticaNova, r.criticaNovaRepetida, r.metamorficasQuebradas, r.novas], [1, 2, 1, 1, ["v:aaaa1111:mut_picada"]]);
 });
+
+Deno.test("mensagens geradas: trocam as do cliente em ordem; número diferente não entra", async () => {
+  const { aplicarMensagens, mensagensDoCliente } = await import("./mutacoes.ts");
+  assertEquals(mensagensDoCliente(CASO).length, 2);
+  const o = aplicarMensagens(CASO, ["a", "b"])!;
+  assertEquals(o.map((f) => f.content), ["a", "b", "Agendado ☑️"]);
+  assertEquals(aplicarMensagens(CASO, ["a"]), null);
+});

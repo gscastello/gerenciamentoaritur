@@ -171,3 +171,13 @@ export function resumoDasVariantes(
   }).length;
   return { criticaBase: errado(base).length, criticaNova: errado(nova).length, criticaNovaRepetida: repetida, metamorficasQuebradas: quebradas, novas: novas.map((l) => l.caso) };
 }
+
+/** Mensagens do cliente (antes da marca, em ordem) trocadas pelas de uma variante gerada; null se o número não bate. */
+export function aplicarMensagens(c: CasoBase, mensagens: string[]): Fala[] | null {
+  const idx = c.obs.map((f, i) => [f, i] as const).filter(([f]) => doCliente(f) && antes(c)(f)).sort((a, b) => Date.parse(a[0].created_at) - Date.parse(b[0].created_at)).map(([, i]) => i);
+  if (idx.length !== mensagens.length) return null;
+  const obs = [...c.obs];
+  idx.forEach((i, k) => (obs[i] = { ...obs[i], content: mensagens[k] }));
+  return obs;
+}
+export const mensagensDoCliente = (c: CasoBase): string[] => c.obs.filter((f) => doCliente(f) && antes(c)(f)).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)).map((f) => f.content);
