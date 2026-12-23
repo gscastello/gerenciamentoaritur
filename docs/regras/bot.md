@@ -618,6 +618,11 @@ Limites ditos na tela: `whatsapp_messages` não diz se a saída é do bot ou da 
   de novo. Diferença entre versões é repetida 5x em cada uma (`--rep 1..5`); a nova errando mais que a do ar = `ERRO NOVO`
   (código 1, não publica); senão é variação. A nota é sempre do código. Mudança só de código (mesmo texto) reaproveita as
   respostas guardadas: grátis e sem variação. O `avaliar-bot` (função) e o CI não gastam API.
+  **Método novo (#841): `avaliar.ts --rodada <R> [--variantes]`**, com lotes para subagentes que não rodam programa nem veem
+  a nota (`lotes.ts`), assinatura completa das diferenças, juiz cego (`juiz.ts`), variantes `mut_*` incluindo lotação
+  (`atender.ts --mut`), auditoria de vazamento (`auditar-vazamento.ts`) e relatório com GATE (G1–G7) e limites em
+  `scripts/simulador/limites.json`. Projeto, briefs e gate: `docs/arion-evolucao/avaliacao-com-claude.md`; comandos:
+  `scripts/simulador/README.md`. Os briefs antigos (`brief-noar.md`, com dicas e leitura da nota pelo respondente) não valem mais.
 
 ## Autoaperfeiçoamento do Arion (P3, #833)
 Rotina diária `arion-autoaperfeicoamento` (04:50, chama `sentinela-pedidos` com `{"autoaperfeicoar":1}`; sem IA paga).

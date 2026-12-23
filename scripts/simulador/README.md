@@ -102,3 +102,25 @@ que diferem e dá o veredito. Saída 0 = aprovada, 1 = erro novo, 2 = faltam res
 é o Claude: um subagente Haiku por lote de pedidos, lendo `<chave>.pedido.txt` + `instrucoes-<hash>.txt` e gravando
 `<chave>.resposta.json` (`{"content":[{"type":"text"|"tool_use",...}]}`), sem abrir gabarito, espelho nem código; depois
 roda o comando de novo. Sem API paga, sem chave.
+
+## Rodada com gate (#841, método novo)
+
+Projeto completo, briefs dos subagentes (§4.1 respondente, §4.2 juiz, §4.3 gerador) e gate (§8) em
+`docs/arion-evolucao/avaliacao-com-claude.md`. O respondente NÃO roda programa nem lê dica ou nota: lê o manifesto, as
+instruções e os pedidos do lote e escreve só a saída. Quem roda os programas é o Claude principal (orquestrador).
+
+```bash
+deno run -A scripts/simulador/avaliar.ts --rodada R --base origin/main [--variantes] [--triagem haiku] [--max N]
+#   saída 2: imprime "LOTE <manifesto> respondente <modelo> <n>" -> um subagente por lote (haiku = scout, sonnet = builder)
+deno run -A scripts/simulador/lotes.ts gravar <manifesto>     # valida a saída do subagente e cria as respostas
+#   repetir os dois até avaliar.ts sair com 0 (APROVADA), 1 (REPROVADA) ou 3 (INDICATIVA: gate parcial, não aprova)
+deno run -A scripts/simulador/juiz.ts montar --rodada R       # dossiês cegos (LOTE ... juiz); depois juiz.ts gravar / resumo
+deno run -A scripts/simulador/gerador.ts montar --rodada R    # paráfrase e áudio (LOTE ... gerador); gravar; SIM_VARIANTES=<aceitas.json>
+deno run -A scripts/simulador/auditar-vazamento.ts --rodada R # G6
+deno run -A scripts/simulador/avaliar.ts --rodada R --relatorio   # refaz só as contas (extras.json: variantes, juiz, vazamento)
+```
+
+Estado e saídas ficam em `~/.simulador/rodadas/R/` (fora do repo). Limites do gate: `limites.json` (versionado; o relatório
+os registra no bloco `limites`). Variantes sem custo de modelo: `atender.ts --mut todas` (data, sentido, hoje saiu, picada,
+áudio, lotado). Não implementadas ainda: `mut_volta_ambigua`, `mut_nome_perfil`, `calibrar.ts` (G7), replay de lição pelos
+lotes, validação do Assistente.

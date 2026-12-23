@@ -1,6 +1,6 @@
 # Avaliação com o Claude (sem API paga) — projeto
 
-Refs #841. Decisão do dono (23/12): **nunca mais rodada paga da API Anthropic**. Teste, avaliação e validação do Arion
+Refs #841. (P1–P8 implementados em scripts/simulador; P9–P14 pendentes.) Decisão do dono (23/12): **nunca mais rodada paga da API Anthropic**. Teste, avaliação e validação do Arion
 (WhatsApp) e do Assistente são feitos por subagentes do Claude Code do plano: `scout` = Haiku, `builder` = Sonnet,
 `architect` = Opus. Este documento é o projeto. Ninguém implementou nada ainda. O plano de passos (§12) é para um
 `builder` executar depois.
