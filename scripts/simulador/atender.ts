@@ -17,6 +17,7 @@ import { chaveRpc, type Linha } from "./postgrest.ts";
 import { pseudonimizar } from "./pseudonimo.ts";
 import { cadernoComLicao, cadernoUsavel, lerLicao, licaoNoPedido } from "./replayPuro.ts";
 import { esperaResposta, type Gabarito, responderOutraViagem, responderPorRegra } from "./clienteSimulado.ts";
+import { chaveDoPedido, idDasInstrucoes, type Modelo, textoDoPedido } from "./pedidoPuro.ts";
 
 const args = parseArgs(Deno.args, { string: ["espelho", "so", "max", "voltas", "rep"] });
 const CASA = Deno.env.get("USERPROFILE") ?? Deno.env.get("HOME")!;
@@ -39,12 +40,11 @@ Deno.env.set("ANTHROPIC_API_KEY", "falsa"); // nunca sai da máquina: o fetch ab
 
 /** Uma volta do modelo pelo Claude do plano, guardada em disco (repetir não gasta de novo). */
 async function modelo(corpo: Linha): Promise<Linha> {
-  const rapido = String(corpo.model).includes("haiku") ? "haiku" : "sonnet";
+  const rapido: Modelo = String(corpo.model).includes("haiku") ? "haiku" : "sonnet";
   if (LICAO && licaoNoPedido({ system: corpo.system, messages: corpo.messages }, LICAO)) licaoVista = true;
   if (ECO) return { content: [{ type: "text", text: "Para qual dia e de onde você sai?" }], model: rapido, usage: {} };
   const pedido = JSON.stringify({ instrucoes: corpo.system, ferramentas: corpo.tools, mensagens: corpo.messages }, (k, v) => (k === "cache_control" ? undefined : v));
-  const chave = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(rapido + pedido + (REP ? `|rep${REP}` : ""))))]
-    .map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
+  const chave = await chaveDoPedido(rapido, pedido, REP);
   const arquivo = join(MEMO, `${chave}.json`);
   try {
     return JSON.parse(await Deno.readTextFile(arquivo));
@@ -60,13 +60,12 @@ async function modelo(corpo: Linha): Promise<Linha> {
       // O que muda por conversa/turno (cliente, calendário) vai no .pedido.txt.
       const blocos = (Array.isArray(corpo.system) ? corpo.system : [{ text: String(corpo.system) }]) as { text: string }[];
       const fixo = `${blocos[0].text}\n\n=== FERRAMENTAS (JSON) ===\n${JSON.stringify(corpo.tools, (k, v) => (k === "cache_control" ? undefined : v))}\n`;
-      const idFixo = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(fixo)))].map((x) => x.toString(16).padStart(2, "0")).join("").slice(0, 12);
+      const idFixo = await idDasInstrucoes(fixo);
       await Deno.writeTextFile(join(MEMO, `instrucoes-${idFixo}.txt`), fixo);
       const porTurno = blocos.slice(1).map((b) => b.text).join("\n\n");
       await Deno.writeTextFile(
         join(MEMO, `${chave}.pedido.txt`),
-        `INSTRUCOES FIXAS: instrucoes-${idFixo}.txt (ler uma vez)\n\n=== DESTA CONVERSA/TURNO ===\n${porTurno}\n\n=== MENSAGENS (JSON) ===\n` +
-          JSON.stringify(corpo.messages, (k, v) => (k === "cache_control" ? undefined : v), 1),
+        textoDoPedido({ idFixo, modelo: rapido, rep: REP, porTurno, mensagens: JSON.stringify(corpo.messages, (k, v) => (k === "cache_control" ? undefined : v), 1) }),
       );
       pendentes.add(`${chave}.pedido.txt`);
       throw new Error("PENDENTE");
