@@ -118,6 +118,7 @@ deno run -A scripts/simulador/juiz.ts montar --rodada R       # dossiês cegos (
 deno run -A scripts/simulador/gerador.ts montar --rodada R    # paráfrase e áudio (LOTE ... gerador); gravar; SIM_VARIANTES=<aceitas.json>
 deno run -A scripts/simulador/auditar-vazamento.ts --rodada R # G6
 deno run -A scripts/simulador/avaliar.ts --rodada R --relatorio   # refaz só as contas (extras.json: variantes, juiz, vazamento)
+deno run -A scripts/simulador/avaliar.ts --rodada C --base origin/main --controle   # P13: controle A/A (a base contra ela mesma, rep 50+); o que divergir é o piso de ruído e erro_novo deve ser 0
 ```
 
 Estado e saídas ficam em `~/.simulador/rodadas/R/` (fora do repo). Limites do gate: `limites.json` (versionado; o relatório

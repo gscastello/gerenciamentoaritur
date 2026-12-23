@@ -17,7 +17,7 @@ import { resumoDasVariantes } from "./mutacoes.ts";
 import { casosParaRodar, type Extras, montarRelatorio, relatorioMd, travaViva } from "./rodadaPura.ts";
 import { montar as montarLotes } from "./lotes.ts";
 
-const args = parseArgs(Deno.args, { string: ["base", "so", "max", "licao", "rodada", "triagem"], boolean: ["sem-base", "relatorio", "variantes"] });
+const args = parseArgs(Deno.args, { string: ["base", "so", "max", "licao", "rodada", "triagem"], boolean: ["sem-base", "relatorio", "variantes", "controle"] });
 const CASA = Deno.env.get("USERPROFILE") ?? Deno.env.get("HOME")!;
 const RAIZ = fromFileUrl(new URL("../..", import.meta.url));
 const cmd = async (c: string, a: string[], cwd: string, env: Record<string, string> = {}) => {
@@ -129,7 +129,9 @@ if (args.rodada) {
   const mudancas = (await cmd("git", ["diff", "HEAD", "--", ...caminhos], RAIZ)).out + (await cmd("git", ["ls-files", "-o", "--exclude-standard", "--", ...caminhos], RAIZ)).out;
   const alteracoes = mudancas.trim() ? [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(mudancas)))].map((b) => b.toString(16).padStart(2, "0")).join("") : "";
   const baseRef = args.base ?? (estado.base_ref as string | undefined) ?? "origin/main";
-  const baseSha = await sha(baseRef), novaSha = await sha("HEAD");
+  // --controle (A/A, P13): a "nova" é a própria base com outra amostra do modelo (rep 50+). O que divergir é o piso de ruído do gate.
+  const controle = args.controle === true;
+  const baseSha = await sha(baseRef), novaSha = controle ? await sha(baseRef) : await sha("HEAD");
   const espelho = join(CASA, ".simulador", "espelho", "bot_casos.json");
   const casosAtivos = casosParaRodar(JSON.parse(await Deno.readTextFile(espelho).catch(() => "[]")), args.so, args.max).length;
   let extras = await lerJson<Extras>("extras.json", {});
@@ -142,6 +144,7 @@ if (args.rodada) {
     await Deno.writeTextFile(join(dirR, "relatorio.json"), JSON.stringify(rel, null, 1));
     await Deno.writeTextFile(join(dirR, "relatorio.md"), relatorioMd(rel));
     console.log(rel.linha_pr);
+    if (controle) console.log(`CONTROLE A/A: ${rel.divergentes.length} divergente(s) = piso de ruído; erro_novo esperado 0, obtido ${rel.erro_novo.length}${rel.erro_novo.length ? " (FALSO ALARME: o gate precisa de mais repetições)" : ""}`);
     console.log(`relatório: ${join(dirR, "relatorio.md")}`);
     return rel.gate.status === "aprovada" ? 0 : rel.gate.status === "reprovada" ? 1 : 3;
   };
@@ -166,13 +169,14 @@ if (args.rodada) {
     return fechar(2);
   };
   const baseRaiz = await raizDaBase(baseRef);
-  const nova0 = await rodar(RAIZ, 0);
+  const rodarNova = (rep: number, ids?: string[], env: Record<string, string> = {}, extra: string[] = []) => rodar(controle ? baseRaiz : RAIZ, rep + (controle ? 50 : 0), ids, env, extra);
+  const nova0 = await rodarNova(0);
   const base0 = await rodar(baseRaiz, 0);
   if (pendentes.length) await faltam();
   const dif = diferentes(nova0, base0);
   const repN: Linha[][] = [], repB: Linha[][] = [];
   for (let rep = 1; dif.length && rep <= limites.repeticoes; rep++) {
-    repN.push(await rodar(RAIZ, rep, dif));
+    repN.push(await rodarNova(rep, dif));
     repB.push(await rodar(baseRaiz, rep, dif));
   }
   if (pendentes.length) await faltam();
@@ -180,7 +184,7 @@ if (args.rodada) {
   if (args.variantes) {
     // G4: variantes determinísticas (mutacoes.ts) em base e nova; erro novo é conferido em repetições, como nos casos reais
     const mut = ["--mut", "todas"];
-    const vN = await rodar(RAIZ, 0, undefined, {}, mut), vB = await rodar(baseRaiz, 0, undefined, {}, mut);
+    const vN = await rodarNova(0, undefined, {}, mut), vB = await rodar(baseRaiz, 0, undefined, {}, mut);
     if (pendentes.length) await faltam();
     const erra = (ls: Linha[]) => new Set(ls.filter((l) => l.resultado === "errado").map((l) => l.caso));
     const eB = erra(vB);
@@ -188,7 +192,7 @@ if (args.rodada) {
     const origens = [...new Set(novasErradas.map((c) => c.split(":")[1]))];
     const vRepN: Linha[][] = [], vRepB: Linha[][] = [];
     for (let rep = 1; origens.length && rep <= limites.repeticoes; rep++) {
-      vRepN.push(await rodar(RAIZ, rep, origens, {}, mut));
+      vRepN.push(await rodarNova(rep, origens, {}, mut));
       vRepB.push(await rodar(baseRaiz, rep, origens, {}, mut));
     }
     if (pendentes.length) await faltam();
