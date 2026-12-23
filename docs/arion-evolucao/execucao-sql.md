@@ -189,3 +189,13 @@ Arion = `whatsapp_messages`, `bot_operacoes` motor arion, `audit_logs`, `bot_tar
 **Não medido (com motivo, também em `nao_medido`):** Arion: latência por ferramenta (o banco guarda por chamada de IA; a latência por chamada é mostrada). Assistente: transferência para humano, tempo de processamento,
 latência, uso de ferramentas e recuperação de falhas. Limitação: as mensagens do Assistente vivem 30 dias (`assistente_conversas`); janela maior que isso subconta.
 
+
+## Lacunas da auditoria de aceite (migrações 211-213, testes 30-33, concorrência real; #841)
+
+Rodada local completa em 23/12/2026; ver o resultado no fim desta seção.
+- **211** `rpc_edit_reservation`: "Quantidade inválida" vira `raise` (o handler do bloco devolve o mesmo `success=false` e desfaz contato e detalhes). Teste 30 falhava contra a 200 e passa na 211.
+- **212** `rpc_bot_acerto` com `coalesce(fn_has_role, false)`. O 07b agora passa. Causa do achado: a 168 é tolerada neste runner (faltam as RPCs do `retrofit-soft-delete-rpc.sql` e `rpc_soft_delete_route_point`), então o runner local nunca a aplicava; em produção a 168 já cobre, e a 212 é idempotente.
+- **213** `fn_expirar_propostas_vencidas` + job `assistente-propostas-expirar` (a cada 10 min); teste 33.
+- Testes novos: 30 (Agenda atômica), 31 (fila 191), 32 (sentido e embarque por proposta), 33 (expirar vencidas). README de `database/tests` atualizado (inclui 17, 18, 22).
+- **Concorrência real** (`ferramentas/sql-local-concorrencia.mjs`): com o banco local de pé e migrações aplicadas (mantenha o processo do `embedded-postgres` vivo, por exemplo um script que sobe, aplica as migrações e fica em `setInterval`), rode `node concorrencia.mjs` (copiado para o diretório com `pg`). Grava de verdade, só em banco local descartável. Resultado: (a) duas decisões da mesma proposta: a 2ª espera o lock e recebe o replay (1 reserva, 1 operação); (b1) duas propostas da mesma reserva: uma cria, a outra `RESERVA_DUPLICADA`; (b2) 2+2 lugares numa viagem de 2: uma cabe, a outra recusa por vaga; (c1) substituir a mesma proposta antiga por `p_substitui_id`: só uma vale (`PROPOSTA_JA_DECIDIDA`). **ACHADO (c2)**: `p_substituir` booleano não serializa: duas substituições simultâneas deixam 2 propostas `aguardando` para o mesmo alvo (efeito medido: confirmar as duas executa UMA vez e a outra dá `RESERVA_MUDOU`). Correção possível, não feita: `pg_advisory_xact_lock` no alvo ao propor.
+- **Retentativa do Assistente**: `_shared/retentativaPura.ts` (3 chamadas, espera exponencial com jitter, teto de tempo; 429/5xx/rede repetem, 4xx comum não). `_shared/assistente.ts` usa; o `agente.ts` já tinha a sua (1 repetição) e não foi mexido.
