@@ -169,3 +169,14 @@ exceção estreita (sinal local `app.apagar_texto_da_proposta` + só esse recort
 executor e a tela) e num gatilho depois da decisão (recusada, expirada, substituída, falhou; e a própria remoção concluída). O executor 207 NÃO foi redefinido. Propostas antigas são
 limpas ao aplicar. Não coberto: o texto dito na conversa (`assistente_conversas`, 30 dias); proposta `aguardando` vencida que ninguém decide (não há job que a expire); versões antigas
 de uma memória corrigida seguem nas propostas enquanto a memória vive; concorrência real.
+
+## Análises do Arion por tema (migração 209 e teste 28, #841 Fase 5, passo 5.1)
+
+Rodada local completa em 22/12/2026 (Postgres local, porta própria): 201 arquivos de migração, 0 quebrados; todos os testes OK (inclui o novo 28), menos 04b e 07b (conhecidas).
+`rpc_arion_analise(p_tema, p_dias, p_actor)`: só `service_role`; o ator vem de `fn_ator_efetivo` e tem de ser admin (`fn_arion_barrar`). 11 temas (os 10 do §8.1 mais `operacoes_pendentes` do §10).
+Devolve `{success, tema, dias, desde, ate, contagens, itens (até 20), limite_itens, nota}`; cada número de `contagens` é uma Medida `{valor, amostra, fonte}` (valor null e amostra 0 = "sem dados").
+Motor Arion e Assistente separados (`bot_operacoes.motor`, o `operacao_id` da auditoria); textos livres passam por `fn_arion_limpar` (sem número de telefone nem e-mail); passageiro só pelo primeiro nome.
+`rpc_arion_painel` e `rpc_arion_qualidade` NÃO são chamadas (exigem `auth.uid()` e o Assistente chama pelo servidor): o tema `desempenho` recalcula as medidas das mesmas tabelas, só do Arion.
+Janela fora de 1 a 90 dias recusa (`JANELA_INVALIDA`); a conversa já limita antes. Não coberto: o banco não guarda o motivo de cada transferência (o item sai "sem motivo registrado"); `lower()` das
+perguntas depende do locale do banco (em produção UTF-8; o teste local usa `--locale=C` e por isso as perguntas do teste são ASCII).
+
