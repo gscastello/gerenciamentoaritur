@@ -11,7 +11,7 @@
 //     com dia, embarque e horário, que vale como lembrete.
 //   · Uma vez por reserva; nada no horário de silêncio.
 
-import { horarioDoEmbarque, primeiroNome, rotuloDoDia } from "./confirmacaoAoCliente.ts";
+import { cita, horarioDoEmbarque, primeiroNome, rotuloDoDia } from "./confirmacaoAoCliente.ts";
 
 /** settings.lembrete_viagem */
 export type ConfigDoLembrete = {
@@ -139,12 +139,15 @@ export function lembretesDevidos(
 /** Onde embarca, como o passageiro reconhece: "em casa (Turu, Rua das Flores, 10)", "na Rodoviária". */
 function ondeEmbarca(r: ReservaDoLembrete): string {
   if (r.pontoCodigo === "busca") {
-    const onde = [r.bairro, r.endereco].map((x) => String(x ?? "").trim()).filter(Boolean).join(", ");
+    const [bairro, rua] = [r.bairro, r.endereco].map((x) => String(x ?? "").trim());
+    // o endereço que já cita o bairro basta ("Turu, Turu rua 3"); e o bairro que já cita o endereço também
+    const onde = bairro && rua && cita(rua, bairro) ? rua : bairro && rua && cita(bairro, rua) ? bairro : [bairro, rua].filter(Boolean).join(", ");
     return onde ? `em casa (${onde})` : "em casa";
   }
   if (r.pontoCodigo === "outro" && String(r.endereco ?? "").trim()) return `em ${String(r.endereco).trim()}`;
   if (r.direcao === "volta" && r.pontoNome) {
-    const rua = String(r.endereco ?? "").trim();
+    // "Rua X, Pirapemas" em Pirapemas: a cidade já está dita antes dos parênteses
+    const rua = String(r.endereco ?? "").split(",").map((x) => x.trim()).filter((x) => x && !(cita(x, r.pontoNome ?? "") && cita(r.pontoNome ?? "", x))).join(", ");
     return rua ? `em ${r.pontoNome} (${rua})` : `em ${r.pontoNome}`;
   }
   if (!r.pontoNome) return "no seu local de embarque";

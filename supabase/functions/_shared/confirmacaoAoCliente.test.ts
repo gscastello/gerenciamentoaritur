@@ -123,3 +123,19 @@ Deno.test("#562: sem nomes internos do app e horário em destaque", () => {
   // cidade do caminho (nome vem do cronograma, sem detalhe): não vira "a confirmar"
   assertStringIncludes(mensagemDeConfirmacao([{ ...outros, pontoNome: "Bacabeira", detalhe: null }], { hoje: HOJE }) ?? "", "Embarque: Bacabeira");
 });
+
+Deno.test("Embarque sem repetir cidade, bairro ou ponto (23/12)", () => {
+  const e = (r: Partial<ReservaParaConfirmar>) => mensagemDeConfirmacao([{ ...volta, ...r }], { hoje: HOJE })!;
+  // o endereço já cita a cidade: não repete "em Pirapemas"
+  assertStringIncludes(e({ detalhe: "Rua Eurico Ribeiro, Pirapemas" }), "Embarque: Rua Eurico Ribeiro, Pirapemas\n");
+  assertStringIncludes(e({ detalhe: "Rua Eurico Ribeiro, pirapemas-ma" }), "Embarque: Rua Eurico Ribeiro, pirapemas-ma\n");
+  // sem a cidade no endereço, ela entra uma vez só
+  assertStringIncludes(e({ detalhe: "Rua Eurico Ribeiro" }), "Embarque: Rua Eurico Ribeiro, em Pirapemas\n");
+  assert(!e({ detalhe: "Rua Eurico Ribeiro, Pirapemas" }).includes("em Pirapemas"));
+  // busca em casa: o detalhe que já cita o bairro basta
+  const casa = { direcao: "ida" as const, pontoCodigo: "busca", pontoNome: "Buscar em Casa", bairro: "Cohatrac" };
+  assertStringIncludes(e({ ...casa, detalhe: "Cohatrac, rua 3" }), "Embarque: em casa (Cohatrac, rua 3)\n");
+  assertStringIncludes(e({ ...casa, detalhe: "rua 3" }), "Embarque: em casa (Cohatrac, rua 3)\n");
+  // ponto que já cita o detalhe
+  assertStringIncludes(e({ direcao: "ida", pontoCodigo: "rodoviaria", pontoNome: "Rodoviária", bairro: null, detalhe: "Rodoviária de São Luís" }), "Embarque: Rodoviária de São Luís\n");
+});
