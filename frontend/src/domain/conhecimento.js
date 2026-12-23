@@ -89,6 +89,27 @@ export function resumoDoReplay(l) {
   };
 }
 
+/** O dono cola o arquivo licao-<id>.json do simulador: texto -> objeto, ou o que está errado em português. A forma completa o servidor confere. */
+export function lerRelatorioColado(texto) {
+  const t = String(texto ?? "").trim();
+  if (!t) return { ok: false, mensagem: "Cole o conteúdo do relatório (licao-<id>.json)." };
+  let r;
+  try {
+    r = JSON.parse(t);
+  } catch {
+    return {
+      ok: false,
+      mensagem: "Isso não é um JSON válido. Cole o arquivo inteiro, de { até }.",
+    };
+  }
+  if (r === null || typeof r !== "object" || Array.isArray(r))
+    return {
+      ok: false,
+      mensagem: "O relatório precisa ser um objeto { ... }, como no arquivo do simulador.",
+    };
+  return { ok: true, relatorio: r };
+}
+
 /** Conflito: o bot (ou a equipe) sugeriu outro texto para uma lição já revisada. Nunca sobrescreve. */
 export function conflitoDaLicao(l) {
   if (!l?.proposed_content) return null;

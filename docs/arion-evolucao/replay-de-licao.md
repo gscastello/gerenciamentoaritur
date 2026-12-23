@@ -45,10 +45,21 @@ A migração 205 (`fn_licao_registrar_replay`) exige `codigo` (64 hex minúsculo
 
 ## Gravar o replay em produção (decisão do dono, 23/12)
 
-O agente **não** grava em produção (`fn_licao_registrar_replay` fica para o dono). Passo a passo:
+O agente **não** grava em produção. O dono cola o relatório na tela; o servidor grava com `fn_licao_registrar_replay` (só `service_role`).
 
-1. Rode o replay (passos acima) até sair `0` (aprovado). Abra `~/.simulador/relatorios/licao-<id>.json`.
-2. Copie o campo `codigo` (64 caracteres hexadecimais) e confira `veredito`, `casos` e `rep`.
-3. No app, abra a tela de lições (Sistema), escolha a lição pelo título e cole o código no campo do replay; confirme o veredito mostrado.
-4. Só `aprovado` libera a lição crítica; o replay fica preso ao texto da lição (md5). Se editar o texto, repita o replay.
-5. Qualquer outro veredito (`erro_novo`, `incompleto`, `sem_efeito_no_simulador`): não cole; a lição continua bloqueada.
+1. Rode o replay (passos acima) até sair `0` (aprovado). O relatório fica em `~/.simulador/relatorios/licao-<id>.json`.
+2. No app: **Sistema > Bot > Aprendizado**, ache a lição crítica pelo título (o botão só aparece para admin e só em lição de risco crítico).
+3. Toque em **Colar relatório do replay**, cole o conteúdo **inteiro** do arquivo (de `{` até `}`) e toque em **Enviar relatório**.
+4. A tela mostra o veredito que o **banco** gravou (não o que veio no texto) e a lista é relida. Só `aprovado` libera a lição crítica; o replay
+   fica preso ao texto da lição (md5). Se editar o texto, repita o replay.
+5. Erro de formato, relatório maior que 256 KB ou recusa do banco aparecem em português no próprio campo, que continua aberto com o texto colado.
+   Outro veredito (`erro_novo`, `incompleto`, `sem_efeito_no_simulador`) é gravado, mas **não libera**; `motivo` (ex.: `caderno_indisponivel`) é explicado na tela.
+
+Servidor: modo `registrar_replay` da Edge Function `assistente` (`{licao_id, relatorio}`), só admin (403 para os outros), ator = sessão verificada
+(o corpo nunca traz ator). Módulo puro `supabase/functions/_shared/replayDaLicao.ts` (testado em Deno): relatório = objeto, até 256 KB, só os 10
+campos do contrato, tipos e faixas conferidos antes de chamar o banco.
+
+**O que o banco revalida** (migração 205): os 9 campos obrigatórios, veredito entre os 4 conhecidos, contagens numéricas >= 0, `rep` de 0 a 5,
+`codigo` = 64 hex minúsculos, `aprovado` exige `casos > 0` e `erros_nova <= erros_base`, e a lição existir. **O que ninguém revalida:** se o
+relatório veio de uma rodada real do simulador. `codigo` é só formato, então um admin poderia colar um "aprovado" inventado; aceito porque quem cola
+é o dono, e cada registro gera o evento `assistente_replay_registrado` (ator, lição, veredito) no log da função.

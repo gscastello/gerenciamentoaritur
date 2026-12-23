@@ -29,6 +29,7 @@ import {
   explicacaoDoRisco,
   explicarErroDaLicao,
   filtrarPorCategoria,
+  lerRelatorioColado,
   podeAprovar,
   resumoDoReplay,
   resumoDoTeste,
@@ -49,7 +50,103 @@ const botao = (cor) => ({
   minHeight: 44,
 });
 
-function Licao({ licao, onRevisar, onEditar, onHistorico, onReverter, desativada }) {
+function ColarReplay({ licao, onRegistrar }) {
+  const [aberto, setAberto] = useState(false);
+  const [texto, setTexto] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const [erro, setErro] = useState("");
+  const [resultado, setResultado] = useState(null);
+
+  const enviar = async () => {
+    setErro("");
+    const lido = lerRelatorioColado(texto);
+    if (!lido.ok) return setErro(lido.mensagem);
+    setEnviando(true);
+    try {
+      const r = await onRegistrar(licao, lido.relatorio);
+      if (!r.ok) return setErro(r.mensagem || "Não foi possível gravar o replay.");
+      setResultado(r);
+      setTexto("");
+      setAberto(false);
+    } catch (e) {
+      setErro(explicarErroDaLicao(e) ?? mensagemAmigavel(e, "Não foi possível gravar o replay."));
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  return (
+    <div className="mt-2">
+      {resultado && (
+        <FadeIn>
+          <output
+            className="block text-[11px] mb-1"
+            style={{ color: resultado.liberado ? C.green : C.warn, overflowWrap: "anywhere" }}
+          >
+            {resultado.mensagem}
+            {resultado.motivo && <span style={{ color: C.inkSoft }}> · {resultado.motivo}</span>}
+          </output>
+        </FadeIn>
+      )}
+      {!aberto ? (
+        <button
+          type="button"
+          onClick={() => setAberto(true)}
+          aria-label={`Colar relatório do replay de ${licao.title}`}
+          className="btn-press flex items-center gap-1 text-[11px] px-2 py-1 rounded-md"
+          style={botao()}
+        >
+          <FlaskConical size={12} /> Colar relatório do replay
+        </button>
+      ) : (
+        <FadeIn>
+          <Field label="Relatório do replay (arquivo licao-<id>.json do simulador)">
+            <TextArea
+              rows={6}
+              value={texto}
+              disabled={enviando}
+              onChange={(e) => setTexto(e.target.value)}
+              placeholder='{"veredito":"aprovado", ...}'
+              style={{ minHeight: 44, fontFamily: "monospace", fontSize: 12 }}
+            />
+          </Field>
+          {enviando && <Skeleton height={44} />}
+          {erro && (
+            <div className="mt-1.5">
+              <ErrorBanner>{erro}</ErrorBanner>
+            </div>
+          )}
+          <div className="flex items-center gap-2 mt-2">
+            <button
+              type="button"
+              onClick={enviar}
+              disabled={enviando}
+              aria-label={`Enviar relatório do replay de ${licao.title}`}
+              className="btn-press flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md font-medium disabled:opacity-40"
+              style={{ background: C.amber, color: C.onBrand, minHeight: 44 }}
+            >
+              <Save size={13} /> {enviando ? "Enviando…" : "Enviar relatório"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAberto(false);
+                setErro("");
+              }}
+              disabled={enviando}
+              className="btn-press text-xs px-3 py-1.5 rounded-md"
+              style={botao()}
+            >
+              Cancelar
+            </button>
+          </div>
+        </FadeIn>
+      )}
+    </div>
+  );
+}
+
+function Licao({ licao, onRevisar, onEditar, onHistorico, onReverter, onReplay, desativada }) {
   const [editando, setEditando] = useState(false);
   const [form, setForm] = useState({ title: licao.title, content: licao.content });
   const [salvando, setSalvando] = useState(false);
@@ -181,6 +278,9 @@ function Licao({ licao, onRevisar, onEditar, onHistorico, onReverter, desativada
         )}
         {replay.motivo && <span style={{ color: C.inkSoft }}> · {replay.motivo}</span>}
       </div>
+      {admin && risco === "critico" && !desativada && (
+        <ColarReplay licao={licao} onRegistrar={onReplay} />
+      )}
       {conflito && !desativada && (
         <FadeIn>
           <div
@@ -464,6 +564,7 @@ export default function SistemaBotAprendizado() {
     }
   };
   const reverter = (licao, transicao) => ap.reverter(licao, transicao);
+  const registrarReplay = (licao, relatorio) => ap.registrarReplay(licao, relatorio);
 
   const n = ap.numeros;
   const contagens = contagensPorFiltro(ap.todas);
@@ -476,6 +577,7 @@ export default function SistemaBotAprendizado() {
     onEditar: editar,
     onHistorico: ap.historico,
     onReverter: reverter,
+    onReplay: registrarReplay,
   };
 
   return (

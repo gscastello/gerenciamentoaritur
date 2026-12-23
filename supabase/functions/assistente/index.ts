@@ -20,6 +20,10 @@
 // Modos "excecoes" e "decidir_excecao" (Sistema > Arion, §3.2, só admin): { } -> { success, pendentes, decididas } e
 //   { excecao_id, aprovar } -> { success, codigo, estado, replay, message } pela rpc_decidir_excecao_preco (194); o ator é o admin logado.
 //
+// Modo "registrar_replay" (Sistema > Bot > lições, só admin): { licao_id, relatorio } -> { success, codigo, veredito, liberado, motivo_texto, message,
+//   correlation_id }. relatorio = objeto de ~/.simulador/relatorios/licao-<id>.json colado pelo dono (<= 256 KB); grava por
+//   fn_licao_registrar_replay (service_role). O que o banco revalida e o que não: ver _shared/replayDaLicao.ts.
+//
 // Deploy: verify_jwt = true. Secrets: ANTHROPIC_API_KEY (+ os de sempre da Supabase).
 // Teto de gasto: settings.assistant_budget = { usd_mensal } (padrão US$ 20).
 
@@ -29,6 +33,7 @@ import { lerCorrigeProposta, lerPedidoDeDecisao, lerPedidoDeHistorico } from "..
 import { historicoValido } from "../_shared/assistentePuro.ts";
 import { decidirExcecao, lerPedidoDeExcecao, montarListaDeExcecoes } from "../_shared/excecaoDePreco.ts";
 import { lerDias, montarPainel } from "../_shared/painelDoArion.ts";
+import { lerPedidoDeReplay, registrarReplay } from "../_shared/replayDaLicao.ts";
 import { supabaseAdmin } from "../_shared/supabaseAdmin.ts";
 import { transcreverFala, transcricaoPropriaLigada } from "../_shared/transcricao.ts";
 
@@ -159,6 +164,16 @@ Deno.serve(async (req: Request) => {
     const { data: usuarios } = ids.length ? await supabaseAdmin.from("users").select("id, name").in("id", ids) : { data: [] };
     const nomes = Object.fromEntries((usuarios ?? []).map((u) => [u.id, u.name]));
     return json({ success: true, ...montarListaDeExcecoes(linhas ?? [], nomes), correlation_id: correlationId });
+  }
+
+  // replay de lição (plano 4.4): o dono cola o relatório do simulador; o agente nunca grava em produção
+  if (body?.modo === "registrar_replay") {
+    if (papel !== "admin") return json({ success: false, message: "Só o administrador registra o replay de uma lição." }, 403);
+    const pedido = lerPedidoDeReplay(body);
+    if (!pedido.ok) return json({ success: false, message: pedido.mensagem }, pedido.status);
+    const r = await registrarReplay((rpc, args) => supabaseAdmin.rpc(rpc, args), pedido.licaoId, pedido.relatorio);
+    evento("assistente_replay_registrado", { correlation_id: correlationId, ator: userId, licao_id: pedido.licaoId, ok: r.success, veredito: r.veredito, codigo: r.codigo });
+    return json({ ...r, correlation_id: correlationId });
   }
 
   try {

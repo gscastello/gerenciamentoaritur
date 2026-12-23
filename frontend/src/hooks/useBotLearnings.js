@@ -6,6 +6,7 @@
 import { useCallback, useMemo } from "react";
 import { mudancaDaRevisao, separarLicoes } from "../domain/botAprendizado";
 import { riscoDaLicao } from "../domain/conhecimento";
+import { assistenteService } from "../services/assistenteService";
 import { botLearningService } from "../services/botLearningService";
 import { useAsyncAction } from "./useAsyncAction";
 import { useRealtimeTable } from "./useRealtimeTable";
@@ -27,6 +28,7 @@ export function useBotLearnings() {
   const aprender = useAsyncAction(botLearningService.learnNow);
 
   const testar = useAsyncAction(botLearningService.testarTodas);
+  const replay = useAsyncAction(assistenteService.registrarReplay);
 
   const grupos = useMemo(() => separarLicoes(lista.data ?? []), [lista.data]);
 
@@ -79,6 +81,15 @@ export function useBotLearnings() {
     return resumo;
   }, [testar, lista]);
 
+  const registrarReplay = useCallback(
+    async (licao, relatorio) => {
+      const r = await replay.run(licao.id, relatorio);
+      if (r.ok) await lista.refetch();
+      return r;
+    },
+    [replay, lista],
+  );
+
   const historico = useCallback((licao) => botLearningService.listTransicoes(licao.id), []);
 
   const reverter = useCallback(
@@ -96,6 +107,8 @@ export function useBotLearnings() {
     testarTodas,
     historico,
     reverter,
+    registrarReplay,
+    registrandoReplay: replay.loading,
     numeros: numeros.data ?? null,
     notasDeClientes: notas.data ?? [],
     loading: lista.loading,

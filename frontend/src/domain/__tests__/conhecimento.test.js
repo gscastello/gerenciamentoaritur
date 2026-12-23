@@ -6,6 +6,7 @@ import {
   explicacaoDoRisco,
   explicarErroDaLicao,
   filtrarPorCategoria,
+  lerRelatorioColado,
   pendenciasParaValer,
   podeAprovar,
   resumoDoReplay,
@@ -210,5 +211,23 @@ describe("erros do banco em português", () => {
   it("erro que não é de lição fica com quem chamou", () => {
     expect(explicarErroDaLicao(new Error("Failed to fetch"))).toBeNull();
     expect(explicarErroDaLicao(null)).toBeNull();
+  });
+});
+
+describe("relatório do replay colado", () => {
+  it("aceita o objeto do arquivo e devolve o mesmo conteúdo", () => {
+    const r = { veredito: "aprovado", casos: 3 };
+    expect(lerRelatorioColado(`  ${JSON.stringify(r)}\n`)).toEqual({ ok: true, relatorio: r });
+  });
+  it("vazio, JSON quebrado, lista, texto e null viram mensagem clara", () => {
+    expect(lerRelatorioColado("")).toEqual({
+      ok: false,
+      mensagem: "Cole o conteúdo do relatório (licao-<id>.json).",
+    });
+    expect(lerRelatorioColado(undefined).ok).toBe(false);
+    expect(lerRelatorioColado("   ").ok).toBe(false);
+    expect(lerRelatorioColado("{veredito: aprovado").mensagem).toMatch(/não é um JSON válido/);
+    for (const x of ["[1]", '"a"', "null", "5"])
+      expect(lerRelatorioColado(x).mensagem).toMatch(/precisa ser um objeto/);
   });
 });

@@ -103,6 +103,22 @@ export const assistenteService = {
     return { ok: data.success === true, codigo: data.codigo ?? null, mensagem: data.message ?? "" };
   },
 
+  /** Grava o relatório do replay de uma lição (modo `registrar_replay`, só admin). Devolve o veredito que o BANCO gravou. */
+  async registrarReplay(licaoId, relatorio) {
+    const data = await chamar(
+      { modo: "registrar_replay", licao_id: licaoId, relatorio },
+      { aceitaFalha: true },
+    );
+    return {
+      ok: data.success === true,
+      codigo: data.codigo ?? null,
+      veredito: data.veredito ?? null,
+      liberado: data.liberado === true,
+      motivo: data.motivo_texto ?? null,
+      mensagem: data.message ?? "",
+    };
+  },
+
   /** Estado real (no banco) dos cartões abertos; só os ids pedidos, só da própria pessoa. */
   async estadosDasPropostas(ids) {
     if (!ids?.length) return [];
