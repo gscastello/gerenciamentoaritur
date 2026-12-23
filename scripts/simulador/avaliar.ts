@@ -13,10 +13,11 @@ import { parseArgs } from "jsr:@std/cli@1/parse-args";
 import { fromFileUrl, join } from "jsr:@std/path@1";
 import { codigoDeSaida, decidirReplay, lerLicao } from "./replayPuro.ts";
 import { diferentes, ehRuim, limites, type Linha, placar, veredito } from "./avaliarPura.ts";
+import { resumoDasVariantes } from "./mutacoes.ts";
 import { casosParaRodar, type Extras, montarRelatorio, relatorioMd, travaViva } from "./rodadaPura.ts";
 import { montar as montarLotes } from "./lotes.ts";
 
-const args = parseArgs(Deno.args, { string: ["base", "so", "max", "licao", "rodada", "triagem"], boolean: ["sem-base", "relatorio"] });
+const args = parseArgs(Deno.args, { string: ["base", "so", "max", "licao", "rodada", "triagem"], boolean: ["sem-base", "relatorio", "variantes"] });
 const CASA = Deno.env.get("USERPROFILE") ?? Deno.env.get("HOME")!;
 const RAIZ = fromFileUrl(new URL("../..", import.meta.url));
 const cmd = async (c: string, a: string[], cwd: string, env: Record<string, string> = {}) => {
@@ -45,8 +46,8 @@ async function raizDaBase(ref: string): Promise<string> {
 const pendentes: string[] = [];
 let cadernoOk = true;
 let comLicao = 0; // casos da última rodada com a lição no pedido ao modelo
-async function rodar(raiz: string, rep: number, ids?: string[], env: Record<string, string> = {}): Promise<Linha[]> {
-  const a = ["run", "--no-check", "-A", "scripts/simulador/atender.ts", "--rep", String(rep)];
+async function rodar(raiz: string, rep: number, ids?: string[], env: Record<string, string> = {}, extra: string[] = []): Promise<Linha[]> {
+  const a = ["run", "--no-check", "-A", "scripts/simulador/atender.ts", "--rep", String(rep), ...extra];
   if (ids) a.push("--so", ids.join(","));
   else if (args.so) a.push("--so", args.so);
   else if (args.max) a.push("--max", args.max);
@@ -131,7 +132,7 @@ if (args.rodada) {
   const baseSha = await sha(baseRef), novaSha = await sha("HEAD");
   const espelho = join(CASA, ".simulador", "espelho", "bot_casos.json");
   const casosAtivos = casosParaRodar(JSON.parse(await Deno.readTextFile(espelho).catch(() => "[]")), args.so, args.max).length;
-  const extras = await lerJson<Extras>("extras.json", {});
+  let extras = await lerJson<Extras>("extras.json", {});
   const fechar = async (codigo: number): Promise<never> => {
     await gravarEstado({ ...(await lerJson<Record<string, unknown>>("estado.json", estado)), em_uso: null });
     Deno.exit(codigo);
@@ -176,6 +177,28 @@ if (args.rodada) {
   }
   if (pendentes.length) await faltam();
   await Deno.writeTextFile(join(dirR, "dados.json"), JSON.stringify({ base: base0, nova: nova0, repBase: repB, repNova: repN }));
+  if (args.variantes) {
+    // G4: variantes determinísticas (mutacoes.ts) em base e nova; erro novo é conferido em repetições, como nos casos reais
+    const mut = ["--mut", "todas"];
+    const vN = await rodar(RAIZ, 0, undefined, {}, mut), vB = await rodar(baseRaiz, 0, undefined, {}, mut);
+    if (pendentes.length) await faltam();
+    const erra = (ls: Linha[]) => new Set(ls.filter((l) => l.resultado === "errado").map((l) => l.caso));
+    const eB = erra(vB);
+    const novasErradas = [...erra(vN)].filter((c) => !eB.has(c));
+    const origens = [...new Set(novasErradas.map((c) => c.split(":")[1]))];
+    const vRepN: Linha[][] = [], vRepB: Linha[][] = [];
+    for (let rep = 1; origens.length && rep <= limites.repeticoes; rep++) {
+      vRepN.push(await rodar(RAIZ, rep, origens, {}, mut));
+      vRepB.push(await rodar(baseRaiz, rep, origens, {}, mut));
+    }
+    if (pendentes.length) await faltam();
+    const metam = new Set(vN.map((l) => l.caso).filter((c) => /:mut_(picada|audio_det)$/.test(c)));
+    const rv = resumoDasVariantes(vB, vN, nova0, vRepB, vRepN, metam);
+    extras = { ...extras, variantes: { criticaBase: rv.criticaBase, criticaNova: rv.criticaNova, criticaNovaRepetida: rv.criticaNovaRepetida, metamorficasQuebradas: rv.metamorficasQuebradas } };
+    await Deno.writeTextFile(join(dirR, "extras.json"), JSON.stringify(extras, null, 1));
+    await Deno.writeTextFile(join(dirR, "variantes.json"), JSON.stringify({ base: vB, nova: vN, novasErradas, repBase: vRepB, repNova: vRepN }));
+    console.log(`variantes: ${vN.length} (crítica base ${rv.criticaBase} nova ${rv.criticaNova}, nova repetida ${rv.criticaNovaRepetida}, metamórficas quebradas ${rv.metamorficasQuebradas})`);
+  }
   await fechar(await relatar(base0, nova0, repB, repN, 0));
 }
 

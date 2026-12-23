@@ -18,9 +18,10 @@ import { pseudonimizar } from "./pseudonimo.ts";
 import { cadernoComLicao, cadernoUsavel, lerLicao, licaoNoPedido } from "./replayPuro.ts";
 import { esperaResposta, type Gabarito, responderOutraViagem, responderPorRegra } from "./clienteSimulado.ts";
 import { casosParaRodar } from "./rodadaPura.ts";
+import { FAMILIAS, gerarMutacoes, idDaMutacao, notaDoModoPerguntar, type Modo } from "./mutacoes.ts";
 import { chaveDoPedido, idDasInstrucoes, type Modelo, textoDoPedido } from "./pedidoPuro.ts";
 
-const args = parseArgs(Deno.args, { string: ["espelho", "so", "max", "voltas", "rep"] });
+const args = parseArgs(Deno.args, { string: ["espelho", "so", "max", "voltas", "rep", "mut"] });
 const CASA = Deno.env.get("USERPROFILE") ?? Deno.env.get("HOME")!;
 const PASTA = args.espelho ?? join(CASA, ".simulador", "espelho");
 const MEMO = join(CASA, ".simulador", "modelo");
@@ -123,19 +124,47 @@ if (LICAO || Deno.env.get("SIM_EXIGE_CADERNO") === "1") {
 if (LICAO) {
   tabelas.bot_learnings = [...(tabelas.bot_learnings ?? []).filter((l) => l.id !== LICAO.id), { id: LICAO.id, kind: LICAO.kind, title: LICAO.title, content: LICAO.content, status: "ativa" }];
 }
-// shortcut: vaga sempre sobra (mede o atendimento, não a lotação), como simular.ts --atendente. Em prova nada é gravado:
+const idDoCaso = (c: Linha): string => String(c.idRelatorio ?? String(c.id).slice(0, 8));
+let casos: Linha[] = casosParaRodar(tabelas.bot_casos ?? [], args.so, args.max); // sem --max roda todos os casos pedidos em --so
+// --mut todas|mut_data,mut_picada,...: roda SÓ as variantes determinísticas (mutacoes.ts) dos casos escolhidos, como casos sintéticos
+// (id v:<caso8>:<padrao>) sobre conversas copiadas; o desfecho esperado vem do código. Vaga: 15 (ou o `vagas` da mutação lotado).
+let vagasDoCaso: number | null = null;
+if (args.mut) {
+  const familias = args.mut === "todas" ? [...FAMILIAS] : args.mut.split(",");
+  const obsPorConversa = new Map<string, Linha[]>();
+  for (const o of tabelas.bot_observations ?? []) {
+    if (o.author !== "cliente" && o.author !== "equipe") continue;
+    const k = String(o.chatwoot_conversation_id);
+    (obsPorConversa.get(k) ?? obsPorConversa.set(k, []).get(k)!).push(o);
+  }
+  const variantes: Linha[] = [];
+  let n = 0;
+  for (const c of casos) {
+    const obs = (obsPorConversa.get(String(c.chatwoot_conversation_id)) ?? []).map((o) => ({ author: String(o.author), content: String(o.content ?? ""), created_at: String(o.created_at), chatwoot_message_id: o.chatwoot_message_id as number | null }))
+      .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+    for (const m of gerarMutacoes({ id: String(c.id), marcaEm: String(c.marca_em), esperado: (c.esperado ?? []) as never, obs, leitura: [] }, familias)) {
+      const conv = String(9_000_000_000 + ++n);
+      (tabelas.bot_observations ??= []).push(...m.obs.map((f) => ({ chatwoot_conversation_id: conv, author: f.author, content: f.content, created_at: f.created_at, chatwoot_message_id: f.chatwoot_message_id ?? null })));
+      variantes.push({
+        ...c, id: `${c.id}`, idRelatorio: idDaMutacao(idDoCaso(c), m.padrao), chatwoot_conversation_id: conv, marca_em: m.marcaEm,
+        esperado: m.esperado.length ? m.esperado : c.esperado, modoMut: m.modo, esperadoMut: m.esperado, vagas: m.vagas,
+      });
+    }
+  }
+  casos = variantes;
+}
+// vaga sempre sobra (15) salvo na mutação mut_lotado (`vagas`). Como simular.ts --atendente, Em prova nada é gravado:
 // criar/alterar/cancelar só anotam em `acoes`. O costume vem do espelho (a mesma conta, sem o corte "antes de").
 usarBanco({
   tabelas: { v_trip_occupancy: [], trips: [], payments: [], ...tabelas },
   rpc,
   rpcFixa: {
     ...(LICAO ? { rpc_caderno_do_atendente: () => cadernoComLicao(rpc[cadernoKey] as never, LICAO) } : {}),
-    fn_vagas_para_o_bot: () => ({ capacity: 15, available: 15 }),
+    fn_vagas_para_o_bot: () => ({ capacity: 15, available: vagasDoCaso ?? 15 }),
     fn_endereco_de_costume: (a) => rpc[chaveRpc("rpc_endereco_de_costume", { p_customer_id: a.p_customer_id })] ?? { success: true, ida: null, volta: null, sentido_sugerido: null },
   },
 });
 
-const casos = casosParaRodar(tabelas.bot_casos ?? [], args.so, args.max); // sem --max roda todos os casos pedidos em --so
 const apelidos = (tabelas.bairro_aliases ?? []) as { apelido: string; bairro: string; confirmado?: boolean | null }[];
 const bairros = (tabelas.neighborhood_pricing ?? []) as { neighborhood: string }[];
 const reservas = new Map((tabelas.reservations ?? []).map((r) => [r.id, r]));
@@ -194,6 +223,7 @@ for (const c of casos) {
   const esperadoBruto = ((c.esperado ?? []) as Linha[]);
   const origens: string[] = [];
   licaoVista = false;
+  vagasDoCaso = (c.vagas as number | null | undefined) ?? null;
   try {
     const cliente = async (fala: string) => {
       const regra = responderPorRegra(fala, esperadoBruto as Gabarito[], nomeDoPonto);
@@ -219,25 +249,29 @@ for (const c of casos) {
       if (x) origens.push(x.origem);
       return voltas < MAX_VOLTAS ? x : null;
     });
-    const esperado = esperadoBruto.map((e) => ({ ...e, unit_price: precoDoGabarito(e) }));
-    const cmp = compararProva(esperado as never, r.acoes, {
-      ultimaResposta: r.ultimaResposta,
-      pendenteOk: c.pendente_ok === true,
-      mudouDepois: c.mudou_depois != null && c.verificado !== true,
-      diaDaMarca: diaCivil(new Date(c.marca_em)),
-      textoDoCliente: r.turnos.flatMap((t) => t.cliente).join("\n"),
-      bairroNaTabela: (b: string) => bairroDaTabela(b, bairros)?.neighborhood ?? bairroPorApelido(b, apelidos),
-    });
+    const modo = (c.modoMut as Modo | undefined) ?? "igual";
+    const semPonto = (x: Linha) => (modo === "nucleo" ? { ...x, route_point_code: null, pickup_neighborhood: null } : x);
+    const esperado = ((c.esperadoMut as Linha[] | undefined) ?? esperadoBruto).map((e) => semPonto({ ...e, unit_price: precoDoGabarito(e) }));
+    const cmp = modo === "perguntar"
+      ? notaDoModoPerguntar(r.acoes as never, r.ultimaResposta)
+      : compararProva(esperado as never, (modo === "nucleo" ? r.acoes.map((a) => (a.tipo === "criar" ? semPonto(a as never) : a)) : r.acoes) as never, {
+        ultimaResposta: r.ultimaResposta,
+        pendenteOk: c.pendente_ok === true,
+        mudouDepois: c.mudou_depois != null && c.verificado !== true,
+        diaDaMarca: diaCivil(new Date(c.marca_em)),
+        textoDoCliente: r.turnos.flatMap((t) => t.cliente).join("\n"),
+        bairroNaTabela: (b: string) => bairroDaTabela(b, bairros)?.neighborhood ?? bairroPorApelido(b, apelidos),
+      });
     placar[cmp.resultado] = (placar[cmp.resultado] ?? 0) + 1;
     const sint = r.turnos.filter((t) => t.sintetico);
     const porOrigem = (o: string) => sint.filter((t) => t.origem === o).length;
-    linha = `${String(c.id).slice(0, 8)} ${cmp.resultado} turnos=${r.turnos.length} sinteticos=${sint.length}(sim:${sint.filter((t) => !t.origem).length} regra:${porOrigem("regra")} agente:${porOrigem("agente")} fixo:${porOrigem("fixo")}) ${JSON.stringify(cmp.diferencas)}`;
-    relatorio.push({ caso: String(c.id).slice(0, 8), resultado: cmp.resultado, diferencas: cmp.diferencas, turnos: r.turnos, acoes: r.acoes, licaoVista });
+    linha = `${idDoCaso(c)} ${cmp.resultado} turnos=${r.turnos.length} sinteticos=${sint.length}(sim:${sint.filter((t) => !t.origem).length} regra:${porOrigem("regra")} agente:${porOrigem("agente")} fixo:${porOrigem("fixo")}) ${JSON.stringify(cmp.diferencas)}`;
+    relatorio.push({ caso: idDoCaso(c), resultado: cmp.resultado, diferencas: cmp.diferencas, turnos: r.turnos, acoes: r.acoes, licaoVista });
   } catch (e) {
     const pendente = (e as Error).message === "PENDENTE";
     if (!pendente) placar.falha = (placar.falha ?? 0) + 1;
-    linha = `${String(c.id).slice(0, 8)} ${pendente ? "pendente" : "falha"} ${(e as Error).message.slice(0, 200)}`;
-    relatorio.push({ caso: String(c.id).slice(0, 8), resultado: pendente ? "pendente" : "falha", erro: (e as Error).message.slice(0, 200), licaoVista });
+    linha = `${idDoCaso(c)} ${pendente ? "pendente" : "falha"} ${(e as Error).message.slice(0, 200)}`;
+    relatorio.push({ caso: idDoCaso(c), resultado: pendente ? "pendente" : "falha", erro: (e as Error).message.slice(0, 200), licaoVista });
   }
   console.log = log;
   log(linha);
