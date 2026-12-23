@@ -802,6 +802,44 @@ export async function mockSupabase(page, opts = {}) {
         return route.fulfill(json(t ?? null));
       }
       if (fn === "rpc_bot_learning_stats") return route.fulfill(json(botStats));
+      if (fn === "rpc_licao_decidir") {
+        // espelha o portão da 204: crítica só ativa com teste aprovado e replay aprovado
+        const b = req.postDataJSON?.() ?? {};
+        const l = botLearnings.find((x) => x.id === b.p_licao);
+        if (!l)
+          return route.fulfill(
+            json({
+              success: false,
+              codigo: "LICAO_NAO_ENCONTRADA",
+              message: "Lição não encontrada.",
+            }),
+          );
+        if (b.p_decisao === "aprovar" && l.risco === "critico") {
+          if (!l.teste?.aprovado)
+            return route.fulfill(
+              json({
+                success: false,
+                codigo: "LICAO_SEM_TESTE",
+                message: "Lição crítica precisa do teste.",
+              }),
+            );
+          if (l.teste?.replay?.veredito !== "aprovado")
+            return route.fulfill(
+              json({
+                success: false,
+                codigo: "LICAO_SEM_REPLAY",
+                message: "Lição crítica precisa do replay.",
+              }),
+            );
+        }
+        const status = { aprovar: "ativa", recusar: "recusada", arquivar: "arquivada" }[
+          b.p_decisao
+        ];
+        botLearnings = botLearnings.map((x) =>
+          x.id === b.p_licao ? { ...x, status, needs_review: false } : x,
+        );
+        return route.fulfill(json({ success: true, status }));
+      }
       if (fn === "rpc_licao_reverter") {
         const b = req.postDataJSON?.() ?? {};
         const t = botTransicoes.find((x) => x.id === b.p_transicao);

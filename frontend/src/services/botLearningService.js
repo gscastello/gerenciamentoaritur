@@ -47,6 +47,30 @@ export const botLearningService = {
     return data ?? [];
   },
 
+  /** Aprovar, recusar ou arquivar pelo banco (só admin): o portão da lição crítica fica lá, não na tela. */
+  async decidir(licaoId, decisao, motivo = null) {
+    const { data, error } = await supabase.rpc("rpc_licao_decidir", {
+      p_licao: licaoId,
+      p_decisao: decisao,
+      p_motivo: motivo,
+    });
+    if (error) {
+      throw new ServiceError(`decidir: ${error.message}`, {
+        cause: error,
+        retryable: false,
+        code: error.code,
+      });
+    }
+    // sem success nunca vira "aprovada" na tela
+    if (!data?.success) {
+      throw new ServiceError(data?.message || "Não foi possível decidir.", {
+        retryable: false,
+        code: data?.codigo,
+      });
+    }
+    return data;
+  },
+
   async reverter(licaoId, transicaoId) {
     const { data, error } = await supabase.rpc("rpc_licao_reverter", {
       p_licao: licaoId,
