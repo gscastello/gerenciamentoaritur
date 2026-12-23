@@ -107,3 +107,9 @@ Deno.test("#458 texto: dia, sentido, onde embarca, horário e quantidade; nunca 
   assertEquals(/R\$/.test(t), false);
   assertEquals(variaveisDoModelo(base, "05:00", "2026-11-17"), { nome: "Maria Teste", dia: "amanhã, quarta (18/11)", ponto: "casa (Turu, Rua das Flores, 10)", horario: "05:00" });
 });
+
+Deno.test("lembrete sem repetir cidade nem bairro no embarque (23/12)", () => {
+  const dia = "2026-11-18";
+  assertStringIncludes(textoDoLembrete({ ...volta, endereco: "Rua Eurico Ribeiro, Cantanhede" }, "13:00", dia), "embarque em Cantanhede (Rua Eurico Ribeiro) a partir");
+  assertStringIncludes(textoDoLembrete({ ...base, bairro: "Turu", endereco: "Turu rua 3" }, "05:00", dia), "embarque em casa (Turu rua 3) a partir");
+});

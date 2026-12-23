@@ -75,6 +75,10 @@ function limpar(t: string | null | undefined): string {
     .trim();
 }
 
+const semAcento = (t: string) => t.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+/** O texto já cita o termo (sem acento, maiúscula ou pontuação)? Evita "Rua X, Pirapemas, em Pirapemas". */
+export const cita = (texto: string, termo: string) => !!termo && ` ${semAcento(texto).replace(/[^a-z0-9]+/g, " ")} `.includes(` ${semAcento(termo).replace(/[^a-z0-9]+/g, " ").trim()} `);
+
 /**
  * Onde a van pega o cliente, nas palavras dele (issue #562): sem os nomes internos do app
  * ("Outros", "Buscar em Casa"). Vazio quando não há o que dizer.
@@ -83,16 +87,18 @@ function embarque(r: ReservaParaConfirmar): string {
   const detalhe = limpar(r.detalhe);
   if (r.direcao === "volta") {
     const cidade = r.pontoNome ?? r.pontoCodigo ?? "";
-    return detalhe ? `${detalhe}, em ${cidade}` : cidade;
+    return !detalhe ? cidade : cita(detalhe, cidade) ? detalhe : `${detalhe}, em ${cidade}`;
   }
   if (r.pontoCodigo === "busca") {
-    const onde = [r.bairro, detalhe].filter(Boolean).join(", ");
+    // "Cohatrac, Cohatrac rua 3" → o detalhe que já cita o bairro basta (e o bairro que já cita o detalhe também)
+    const bairro = r.bairro ?? "";
+    const onde = (bairro && detalhe && cita(detalhe, bairro) ? detalhe : bairro && detalhe && cita(bairro, detalhe) ? bairro : [bairro, detalhe].filter(Boolean).join(", "));
     return onde ? `em casa (${onde})` : "";
   }
   // "Outros" é categoria do app, não lugar; já o nome de cidade do caminho (Bacabeira…) é lugar
   if (r.pontoCodigo === "outro" && (!r.pontoNome || r.pontoNome === "Outros")) return detalhe;
   const nome = r.pontoNome ?? r.pontoCodigo ?? "";
-  return detalhe && !nome.toLowerCase().includes(detalhe.toLowerCase()) ? `${nome} (${detalhe})` : nome;
+  return detalhe && !cita(nome, detalhe) && !cita(detalhe, nome) ? `${nome} (${detalhe})` : detalhe && cita(detalhe, nome) ? detalhe : nome;
 }
 
 /** "05:40" → "5h40"; "12:00" → "12h". */

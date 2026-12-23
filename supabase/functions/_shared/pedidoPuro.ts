@@ -109,18 +109,16 @@ export function temSim(
   return !ilegivelNoPedido(mensagens, pedido);
 }
 
-const reais = (v: number) => `R$ ${v.toFixed(2).replace(".", ",")}`;
-
 /**
- * O resumo que o cliente confirma, montado sem IA. `precos[i]` é o total de calcular_valor do item i: vazio vira
- * "a combinar", nunca R$ 0; encomenda e cancelamento não têm valor. Só chame com o pedido completo (oQueFalta vazio).
+ * O resumo que o cliente confirma, montado sem IA. SEM valor (dono, 23/12): a estrutura de preços vai ser refeita
+ * antes de o preço voltar à mensagem; `_precos` fica na assinatura para esse dia. Só chame com o pedido completo.
  */
 export function resumoParaOCliente(
   pedido: Pedido,
-  precos: (number | null | undefined)[],
+  _precos: (number | null | undefined)[],
   ctx: { hoje: string; pontos?: Record<string, string> },
 ): string {
-  const blocos = pedido.itens.map((item, i) => {
+  const blocos = pedido.itens.map((item) => {
     const c = item.campos;
     const tipo = c.type ?? "passagem";
     const linhas = bloco({
@@ -136,12 +134,10 @@ export function resumoParaOCliente(
       aConfirmar: [],
     }, ctx.hoje);
     if (item.acao === "cancelar") return `*Cancelar:* ${linhas[0]}`;
-    const preco = precos[i];
-    if (tipo === "passagem") linhas.push(`Valor: ${preco && preco > 0 ? reais(preco) : "a combinar"}`);
     if (item.acao === "alterar") linhas.unshift("*Alteração*, vai ficar assim:");
     return linhas.join("\n");
   });
-  return ["Confere pra mim:", ...blocos, "Posso confirmar?"].join("\n\n");
+  return ["Confere pra mim:", ...blocos, "Posso confirmar? Responda *sim* para confirmar ou me diga o que corrigir."].join("\n\n");
 }
 
 // ---- memória do pedido no turno do atendente (issue #672) ----

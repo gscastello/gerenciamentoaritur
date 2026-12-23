@@ -9,7 +9,11 @@
 //   CHATWOOT_BASE_URL    opcional; padrão https://app.chatwoot.com
 
 import { corpoDeBotoes } from "./botoesPuro.ts";
-import { conversaInterna } from "./contatosInternos.ts";
+import { getBotContext } from "./botContext.ts";
+import { conversaInterna as conversaInternaDoBanco } from "./contatosInternos.ts";
+
+// número de teste da equipe (#825, #845): é contato interno, mas responde de verdade só ele
+const conversaInterna = async (id: number) => getBotContext()?.testeEquipe !== true && (await conversaInternaDoBanco(id));
 
 function config() {
   const token = Deno.env.get("CHATWOOT_API_TOKEN");
