@@ -6,6 +6,8 @@
 // guardada no banco). Gravar só com { modo: "decidir", proposta_id, decisao } — o
 // toque em "Confirmar"/"Recusar" no cartão; o banco executa por id.
 //
+// Modo "painel" (Sistema > Arion, só admin): { dias? } -> { success, dias, metricas, pendentes, sugestoes, correlation_id }; cada fonte é
+//   { dados } ou { erro }; as medidas vêm cruas ({valor, amostra, motivo}) para o app dizer "sem dados"/"não medido".
 // Modo "historico" (tela Arion): { limite? } -> { success, grupos, limite, conversas, conversas_ok, correlation_id }.
 //   grupos = propostas/operações por correlation_id (rpc 201). conversas = texto da conversa dos últimos 30 dias do PRÓPRIO
 //   usuário (rpc 202, tabela assistente_conversas), mais recentes primeiro por dia:
@@ -22,6 +24,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { conversar, conversasDoUsuario, decidirProposta, gastoDoMes, gravarConversa, historicoDoUsuario, montarContexto, registrarUso, respostaDaDecisao } from "../_shared/assistente.ts";
 import { lerCorrigeProposta, lerPedidoDeDecisao, lerPedidoDeHistorico } from "../_shared/assistenteDecidir.ts";
 import { historicoValido } from "../_shared/assistentePuro.ts";
+import { lerDias, montarPainel } from "../_shared/painelDoArion.ts";
+import { supabaseAdmin } from "../_shared/supabaseAdmin.ts";
 import { transcreverFala, transcricaoPropriaLigada } from "../_shared/transcricao.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
@@ -117,6 +121,15 @@ Deno.serve(async (req: Request) => {
       evento("bot_erro", { etapa: "assistente_historico", correlation_id: correlationId, erro: String(err).slice(0, 300) });
       return json({ success: false, message: "Não consegui ler o histórico agora. Tente de novo em instantes." }, 500);
     }
+  }
+
+  // painel de desempenho (Sistema > Arion, plano 5.5): só admin, só leitura, sem IA e fora do teto de gasto. As RPCs 209/210 são só de
+  // service_role; o ator verificado vai em p_actor e o banco confere admin de novo.
+  if (body?.modo === "painel") {
+    if (papel !== "admin") return json({ success: false, message: "Só o administrador vê o desempenho do Arion." }, 403);
+    const painel = await montarPainel((rpc, args) => supabaseAdmin.rpc(rpc, args), userId, lerDias(body?.dias));
+    evento("assistente_painel", { correlation_id: correlationId, dias: painel.dias, sugestoes: painel.sugestoes.length });
+    return json({ ...painel, correlation_id: correlationId });
   }
 
   try {

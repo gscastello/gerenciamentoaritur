@@ -86,3 +86,22 @@ export function sugestoesDaAnalise(e: EntradaDeSugestoes): Sugestao[] {
   }
   return s.slice(0, LIMITE_DE_SUGESTOES);
 }
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Entrada das sugestões a partir dos temas `erros_repetidos` e `sem_resposta` (painel, plano 5.5). Só o que as duas análises já
+// trazem; o que elas não trazem (incompletas do período anterior, lições para rever) fica de fora e não vira sugestão.
+// biome-ignore lint/suspicious/noExplicitAny: saída das RPCs, validada campo a campo
+export function entradaDeSugestoes(erros: any, semResposta: any): EntradaDeSugestoes {
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  // biome-ignore lint/suspicious/noExplicitAny: item da RPC
+  const itens: any[] = Array.isArray(erros?.itens) ? erros.itens : [];
+  return {
+    correcoesDeLeitura: itens
+      .filter((i) => i?.origem === "correcao" && String(i?.detalhe ?? "").startsWith("leitura_agendado"))
+      .reduce((s, i) => s + n(i.n), 0),
+    errosDeOperacao: itens
+      .filter((i) => i?.origem === "operacao" && n(i.n) >= MINIMOS_DE_SUGESTAO.erro)
+      .map((i) => ({ codigo: String(i.detalhe ?? ""), vezes: n(i.n) })),
+    perguntasRepetidas: n(semResposta?.contagens?.perguntas_repetidas_3_ou_mais?.valor),
+  };
+}

@@ -77,6 +77,17 @@ export const assistenteService = {
     };
   },
 
+  /** Desempenho do Arion (modo `painel`, só admin, sem IA): métricas por motor, pendentes e sugestões. */
+  async painel(dias = 7) {
+    const data = await chamar({ modo: "painel", dias });
+    return {
+      dias: data.dias,
+      metricas: data.metricas,
+      pendentes: data.pendentes,
+      sugestoes: data.sugestoes ?? [],
+    };
+  },
+
   /** Estado real (no banco) dos cartões abertos; só os ids pedidos, só da própria pessoa. */
   async estadosDasPropostas(ids) {
     if (!ids?.length) return [];

@@ -240,6 +240,11 @@ export default function Painel({ estado, nome, pendencias, onFechar, onIrPendenc
     if (!pedido || pensando || enviados.current.has(pedido.at)) return;
     enviados.current.add(pedido.at);
     pedidoEnviado();
+    // `preencher`: só põe o texto na entrada (sugestões do painel); a pessoa decide se manda
+    if (pedido.preencher) {
+      setRascunho((r) => ({ texto: pedido.texto, n: r.n + 1 }));
+      return;
+    }
     mandar(pedido.texto, {
       contexto: pedido.contexto,
       pendencia: pedido.pendencia,

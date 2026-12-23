@@ -149,6 +149,13 @@ Componentes (`app/arion/`):
 | `Controles.jsx` | `aberta`, `onFechar`, `onNovaConversa`, `onAbrirAntigo` | `FolhaDeBaixo`: ler respostas em voz alta, nova conversa, "Usar o Assistente antigo", o que cada nível de autonomia significa (§9). |
 | `ArionTela.jsx` | `nome`, `papel`, `telas`, `pendencias`, `onIr` | Compõe tudo; `React.lazy` no `App.jsx`; chama `sincronizarEstados` ao montar/voltar o foco; emite `ARION_TELA_ABERTA`. |
 
+### Modo `painel` da Edge Function `assistente` (Fase 5, passo 5.5)
+
+- Corpo `{ modo: "painel", dias? }` (1 a 90, padrão 7). **Só admin** (403 para os outros papéis); sem IA, fora do teto de gasto.
+- Chama `rpc_arion_metricas` e `rpc_arion_analise` (temas `operacoes_pendentes`, `erros_repetidos`, `sem_resposta`) com `service_role` e o ator verificado em `p_actor`; o banco confere admin de novo (209/210 não têm grant para o frontend).
+- Resposta `{ success, dias, metricas, pendentes, sugestoes, correlation_id }`. `metricas` e `pendentes` são `{ dados }` ou `{ erro }` (uma fonte que falha não derruba as outras). As medidas vêm **cruas** (`{valor, amostra, motivo?}`): o app escreve "sem dados" / "não medido: motivo", nunca 0. `sugestoes` = `sugestoesDaAnalise` (só preparam; `executa: false`). Lógica em `_shared/painelDoArion.ts` (teste `painelDoArion.test.ts`).
+- Fora das sugestões, por falta de fonte nas análises: reservas incompletas do período anterior e lições para rever.
+
 ## 3. Passos
 
 Legenda: **[P]** = paralelo seguro (arquivos disjuntos). Cada passo = 1 commit Conventional com `Refs #841`, DoD do `AGENTS.md §0`

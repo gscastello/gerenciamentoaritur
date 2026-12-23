@@ -18,6 +18,7 @@ import { FadeIn, Skeleton, Stagger } from "../../ui/motion/index.js";
 import { useAbrirAssistente } from "../assistente/contexto.jsx";
 import { C, Card, ErrorBanner, Pill } from "../tabShared.jsx";
 import CartaoBairrosSemMapeamento from "./CartaoBairrosSemMapeamento.jsx";
+import CartaoDesempenhoArion from "./CartaoDesempenhoArion.jsx";
 
 // Fase 6 do Arion 2.0: visão geral só de leitura. Cada cartão mostra o que o banco mede; o que
 // ainda não é medido aparece dito, nunca como zero.
@@ -385,6 +386,8 @@ export default function SistemaArion({ modoAtendimento, onIrPara }) {
               </div>
             )}
           </div>
+
+          <CartaoDesempenhoArion />
 
           <CartaoBairrosSemMapeamento />
 
