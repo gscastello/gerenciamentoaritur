@@ -55,11 +55,11 @@ Deno.test("mensagem ilegível depois do resumo derruba o sim", () => {
   assertEquals(proximoPasso(comSim, ok, msg(11, "equipe")), "gravar");
 });
 
-Deno.test("resumo: preço vazio é a combinar, encomenda sem valor", () => {
+Deno.test("resumo: sem valor, responde sim ou corrige por texto; encomenda e cancelamento sem R$", () => {
   const ctx = { hoje: "2026-12-14", pontos: { pirapemas: "Pirapemas" } };
   const r = resumoParaOCliente(pedido(), [70], ctx);
-  assert(r.includes("*Volta* de sábado (19/12)") && r.includes("Embarque: Pirapemas") && r.includes("Valor: R$ 70,00"));
-  for (const vazio of [null, 0, undefined]) assert(resumoParaOCliente(pedido(), [vazio], ctx).includes("Valor: a combinar"));
+  assert(r.includes("*Volta* de sábado (19/12)") && r.includes("Embarque: Pirapemas") && !r.includes("Valor") && !r.includes("R$"));
+  assert(r.includes("Responda *sim* para confirmar ou me diga o que corrigir."));
   const enc = resumoParaOCliente(pedido({ itens: [{ ...item, campos: { ...item.campos, type: "encomenda" } }] }), [50], ctx);
   assert(!enc.includes("Valor") && !enc.includes("R$"));
   const canc = resumoParaOCliente(pedido({ itens: [{ ...item, acao: "cancelar" }] }), [70], ctx);
