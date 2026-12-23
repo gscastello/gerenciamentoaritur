@@ -73,6 +73,7 @@ import {
 } from "../_shared/rascunhoReserva.ts";
 import { supabaseAdmin } from "../_shared/supabaseAdmin.ts";
 import { whatsappService } from "../_shared/whatsappService.ts";
+import { janelaDaEspera } from "../_shared/debouncePuro.ts";
 
 const WEBHOOK_SECRET = Deno.env.get("CHATWOOT_WEBHOOK_SECRET") ?? "";
 const INBOX_ID = Number(Deno.env.get("CHATWOOT_INBOX_ID") ?? "0");
@@ -128,7 +129,7 @@ function emSegundoPlano(p: Promise<unknown>) {
   if (runtime?.waitUntil) runtime.waitUntil(seguro);
 }
 
-const ESPERA_PARA_JUNTAR_MS = Number(Deno.env.get("BOT_ESPERA_MS") ?? "5000");
+const ESPERA_PARA_JUNTAR_MS = janelaDaEspera(Deno.env.get("BOT_ESPERA_MS"));
 
 /** Pedido sobre passagem de outra pessoa (issue #608), depois que o cliente termina de escrever. */
 async function triarReservaDeOutro(e: { telefone: string; chatwootConversationId: number; conversationId: string; mensagemId: number }) {

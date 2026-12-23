@@ -36,6 +36,7 @@ import {
   ultimaPerguntaDaEmpresa,
   USO_ZERADO,
 } from "./agentePuro.ts";
+import { deveCeder, janelaDaEspera, primeiraPendenteMs, tetoDaEspera } from "./debouncePuro.ts";
 import { confereComResultado, confirmacaoDoGravado, contextoDoPedido, divergenciasDeCampo, motivoDoBarramento } from "./comunicacaoPura.ts";
 import { clienteAntesDe, type ContextoDoAgente, executarFerramenta, FERRAMENTAS } from "./agenteFerramentas.ts";
 import { custoUsd } from "./custoPuro.ts";
@@ -66,7 +67,9 @@ const ESFORCO = "medium";
 const MODELO_RAPIDO = Deno.env.get("BOT_AGENTE_MODELO_RAPIDO") ?? "claude-haiku-5-5";
 const MAX_VOLTAS = 8;
 const MAX_CORRECOES = 2;
-const ESPERA_PARA_JUNTAR_MS = Number(Deno.env.get("BOT_ESPERA_MS") ?? "5000");
+const ESPERA_PARA_JUNTAR_MS = janelaDaEspera(Deno.env.get("BOT_ESPERA_MS"));
+// teto da espera acumulada = BOT_ESPERA_TETO_FATOR × janela; vazio = sem teto (como antes). Ligar exige trava por conversa (ver relatório #841).
+const TETO_DA_ESPERA_MS = tetoDaEspera(ESPERA_PARA_JUNTAR_MS, Deno.env.get("BOT_ESPERA_TETO_FATOR"));
 
 function evento(nome: string, dados: Record<string, unknown>) {
   console.log(JSON.stringify({ evento: nome, ...dados }));
@@ -515,7 +518,7 @@ export async function responderComAgente(
   if (!teste) await dormir(ESPERA_PARA_JUNTAR_MS);
   const carregada = await carregarConversa(bot.chatwootConversationId, teste ? Number.MAX_SAFE_INTEGER : mensagemId);
   const historico = carregada.historico;
-  if (carregada.cedeu) {
+  if (deveCeder({ chegouMaisNova: carregada.cedeu, agoraMs: Date.now(), primeiraPendenteMs: primeiraPendenteMs(historico), tetoMs: TETO_DA_ESPERA_MS })) {
     evento("bot_agente_cedeu", { conversa: bot.chatwootConversationId, motivo: "chegou mensagem mais nova" });
     return;
   }
