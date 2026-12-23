@@ -190,7 +190,7 @@ sentido, `ja_perguntado` (códigos de `corretor_decisoes` + `support_tickets.met
 7. Depois do commit, aviso ao cliente (§4.4). Falha no aviso não desfaz; vira `aviso='falhou'` + pendência.
 8. `perguntar`: confere o código no catálogo `PERGUNTAS_AO_CLIENTE` (`rascunhoPuro.ts`), `ja_perguntado`, áudio não lido
    (`naoPerguntarPorAudioNaoLido`) e chama `fn_corretor_perguntar` (220): a trava da conversa (`fn_corretor_pode_agir`), uma pergunta
-   por reserva (`JA_PERGUNTADO`), decisão `perguntada` idempotente e tarefa `comunicacao` aguardando liberação (nada é enviado no banco).
+   por código e por reserva (`JA_PERGUNTADO` só para o mesmo código, 235), decisão `perguntada` idempotente e tarefa `comunicacao` aguardando liberação (nada é enviado no banco).
    Em sombra a decisão fica `sombra` e fora de `ja_perguntado`. A Edge Function só envia `perguntaAoCliente(...)` com
    `settings.corretor.pergunta_liberada = true` (o aviso da correção, com `aviso_liberado = true`; ambos `false` por padrão, a 220 os
    acrescenta sem sobrescrever) e resolve a tarefa por `fn_corretor_aviso_resolver` (`enviado`/`falhou`/`desligado`).
@@ -331,7 +331,7 @@ reserva (urgente em ≤ 24 h) e linha no relatório.
 - **Freio global:** 2 erros em 14 dias, ou 1 erro grave (dia, sentido ou ponto errado numa viagem que já saiu) → `modo = 'sombra'`
   para tudo.
 - **Orçamento de erro:** meta 99,9% → no máximo 1 erro por 1.000 reservas em 14 dias somando bot + Corretor (`rpc_bot_acerto`);
-  estourou → Corretor em sombra.
+  estourou → Corretor em sombra. O denominador tem piso de 1.000 reservas (231): 1 erro isolado não derruba o Corretor; 2 erros em 14 dias sim.
 - O Corretor nunca muda o próprio freio, limites, catálogo ou categorias (N3). Religar é do dono (um toque no Sistema ou pedido
   no chat, executado pela sessão).
 

@@ -64,8 +64,7 @@ begin
   -- 4) idempotência e uma pergunta por reserva
   v_r := fn_corretor_perguntar(v_tok, v_a, v_ver, 'cidade');
   assert (v_r ->> 'replay')::boolean and (v_r ->> 'decisao_id')::uuid = v_id, '4: repetir = replay: ' || v_r::text;
-  v_r := fn_corretor_perguntar(v_tok, v_a, v_ver, 'sem_sentido');
-  assert v_r ->> 'codigo' = 'JA_PERGUNTADO' and not (v_r ->> 'success')::boolean, '4: segunda pergunta na mesma reserva: ' || v_r::text;
+  -- (um código por reserva, não uma pergunta por reserva: teste 51)
   assert (select count(*) from corretor_decisoes where reservation_id = v_a and acao = 'perguntar') = 1, '4: continua 1 decisão';
 
   -- 5) o desfecho do envio entra pela rotina que já conta o aviso
@@ -83,5 +82,5 @@ begin
   assert fn_corretor_perguntar(v_tok, v_b, (select updated_at from reservations where id = v_b), 'cidade') ->> 'codigo' = 'DESLIGADO', '7: desligado';
 
   assert (select count(*) from whatsapp_messages) = v_wa0, 'nenhuma mensagem enviada em todo o teste';
-  raise exception 'OK: corretor perguntar: grava a pergunta idempotente, uma por reserva, sombra fora de ja_perguntado, tarefa aguardando liberação, trava da conversa e desligado; settings sem sobrescrever';
+  raise exception 'OK: corretor perguntar: grava a pergunta idempotente, uma por código, sombra fora de ja_perguntado, tarefa aguardando liberação, trava da conversa e desligado; settings sem sobrescrever';
 end $$;
