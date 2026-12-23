@@ -107,6 +107,8 @@ const TEXTOS: Record<string, string> = {
   INTERROMPIDA: "A operação foi interrompida e precisa de revisão.",
   SUBSTITUIDA: "Essa proposta foi substituída por outra mais nova.",
   RECUSADA: "Proposta recusada. Nada foi alterado.",
+  SUBSTITUICAO_INVALIDA: "Não encontrei a proposta que você quer corrigir. Nada foi criado.",
+  PROPOSTA_JA_DECIDIDA: "A proposta que você quer corrigir já foi decidida ou venceu. Nada foi criado; peça de novo.",
 };
 export function codigoParaTexto(codigo: string): string {
   return TEXTOS[String(codigo ?? "").toUpperCase()] ?? TEXTOS.FALHOU;

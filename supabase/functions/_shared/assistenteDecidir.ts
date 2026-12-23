@@ -34,6 +34,19 @@ export function lerPedidoDeDecisao(
   return { ok: true, propostaId: id, decisao };
 }
 
+/** `corrige_proposta_id` do modo "conversar": ausente = null; presente e não uuid = 400 (nunca ignorado calado). */
+export function lerCorrigeProposta(
+  body: Linha | null | undefined,
+): { ok: true; id: string | null } | { ok: false; status: 400; mensagem: string } {
+  const bruto = body?.corrige_proposta_id;
+  if (bruto === undefined || bruto === null) return { ok: true, id: null };
+  const id = typeof bruto === "string" ? bruto : "";
+  return UUID.test(id) ? { ok: true, id } : { ok: false, status: 400, mensagem: "Proposta a corrigir inválida." };
+}
+
+/** Só a PRIMEIRA proposta criada no turno substitui a que o usuário corrige; as outras nascem soltas. */
+export const idDaCorrecao = (corrigeId: string | null, jaCriadas: number): string | null => (jaCriadas === 0 ? corrigeId : null);
+
 /** Corpo do modo "historico": só o limite (1..50, padrão 20). Não é número = 400. */
 export function lerPedidoDeHistorico(
   body: Linha | null | undefined,
@@ -93,7 +106,7 @@ async function substituiveisNoWeb(banco: BancoDePropostas, userId: string, p: Pr
 export async function gravarPropostaVia(
   banco: BancoDePropostas,
   p: PropostaParaGravar,
-  o: { userId: string; origem: "web" | "voz"; sessao: string | null; correlationId: string; substituir: boolean },
+  o: { userId: string; origem: "web" | "voz"; sessao: string | null; correlationId: string; substituir: boolean; substituiId?: string | null },
   log: Registro = registroPadrao,
 ): Promise<Gravada> {
   const web = o.origem === "web" && !o.substituir ? await substituiveisNoWeb(banco, o.userId, p) : [];
@@ -112,6 +125,7 @@ export async function gravarPropostaVia(
     p_validade_min: 10,
     p_substituir: o.substituir || web.length > 0,
     p_motor: motorDoTipo(p.tipo),
+    p_substitui_id: o.substituiId ?? null,
   });
   if (error || !data?.success) {
     const codigo = String(data?.codigo ?? "FALHOU");
@@ -119,7 +133,7 @@ export async function gravarPropostaVia(
     return { ok: false, codigo, mensagem: textoDoErro(codigo, error ? null : data?.mensagem) };
   }
   log("assistente_proposta", { correlation_id: o.correlationId, tipo: p.tipo, proposta_id: data.proposta_id, origem: o.origem });
-  return { ok: true, propostaId: String(data.proposta_id), expiraEm: String(data.expira_em), substituidas: web };
+  return { ok: true, propostaId: String(data.proposta_id), expiraEm: String(data.expira_em), substituidas: o.substituiId ? [...new Set([...web, o.substituiId])] : web };
 }
 
 /** Estado da proposta no banco depois da decisão (o do servidor, nunca inferido de código). null = não se sabe. */

@@ -20,7 +20,7 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { conversar, conversasDoUsuario, decidirProposta, gastoDoMes, gravarConversa, historicoDoUsuario, montarContexto, registrarUso, respostaDaDecisao } from "../_shared/assistente.ts";
-import { lerPedidoDeDecisao, lerPedidoDeHistorico } from "../_shared/assistenteDecidir.ts";
+import { lerCorrigeProposta, lerPedidoDeDecisao, lerPedidoDeHistorico } from "../_shared/assistenteDecidir.ts";
 import { historicoValido } from "../_shared/assistentePuro.ts";
 import { transcreverFala, transcricaoPropriaLigada } from "../_shared/transcricao.ts";
 
@@ -139,6 +139,9 @@ Deno.serve(async (req: Request) => {
 
     const historico = historicoValido(body?.mensagens);
     if (!historico.length) return json({ success: false, message: "Escreva o pedido." }, 400);
+    const corrige = lerCorrigeProposta(body);
+    if (!corrige.ok) return json({ success: false, message: corrige.mensagem }, corrige.status);
+    ctx.corrigePropostaId = corrige.id;
     const { gasto, teto } = await gastoDoMes();
     if (gasto >= teto) {
       evento("assistente_teto", { correlation_id: correlationId, gasto, teto });

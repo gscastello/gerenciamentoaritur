@@ -6,6 +6,8 @@ import {
   gravarPropostaVia,
   pendentesSubstituiveis,
   separarPendentesDaVoz,
+  idDaCorrecao,
+  lerCorrigeProposta,
   lerPedidoDeDecisao,
   lerPedidoDeHistorico,
   PEDIDO_DE_CONFIRMACAO_EXPLICITA,
@@ -335,5 +337,41 @@ Deno.test("historico: limite padrão 20, de 1 a 50, não número = 400", () => {
   for (const ruim of ["abc", "", {}, [], true, Number.NaN]) {
     const r = lerPedidoDeHistorico({ limite: ruim });
     assert(!r.ok && r.status === 400, String(ruim));
+  }
+});
+
+Deno.test("corrige_proposta_id: ausente = null; uuid vale; qualquer outra coisa = 400 claro (nunca ignorado)", () => {
+  assertEquals(lerCorrigeProposta({ modo: "conversar" }), { ok: true, id: null });
+  assertEquals(lerCorrigeProposta({ corrige_proposta_id: null }), { ok: true, id: null });
+  assertEquals(lerCorrigeProposta({ corrige_proposta_id: ID }), { ok: true, id: ID });
+  for (const ruim of ["", "abc", 12, {}, ID + "x"]) {
+    const r = lerCorrigeProposta({ corrige_proposta_id: ruim });
+    assert(!r.ok && r.status === 400 && r.mensagem === "Proposta a corrigir inválida.");
+  }
+});
+
+Deno.test("correção: só a primeira proposta do turno leva o id", () => {
+  assertEquals(idDaCorrecao(ID, 0), ID);
+  assertEquals(idDaCorrecao(ID, 1), null);
+  assertEquals(idDaCorrecao(null, 0), null);
+});
+
+Deno.test("propor com substituiId: vai em p_substitui_id e a antiga volta em substituidas; sem id vai null", async () => {
+  const { b, chamadas } = banco(null, () => ({ success: true, proposta_id: ID, expira_em: "2026-12-22T10:00:00Z" }));
+  const g = await gravarPropostaVia(b, criar, { userId: EU, origem: "web", sessao: null, correlationId: CORR, substituir: false, substituiId: OUTRO }, mudo);
+  assert(g.ok);
+  assertEquals(chamadas[0].args.p_substitui_id, OUTRO);
+  assertEquals(g.substituidas, [OUTRO]);
+  await gravarPropostaVia(b, criar, { userId: EU, origem: "web", sessao: null, correlationId: CORR, substituir: false }, mudo);
+  assertEquals(chamadas[1].args.p_substitui_id, null);
+});
+
+Deno.test("propor com substituiId recusado pelo banco: devolve o código e o texto, nada some calado", async () => {
+  for (const codigo of ["SUBSTITUICAO_INVALIDA", "PROPOSTA_JA_DECIDIDA"]) {
+    const { b } = banco(null, () => ({ success: false, codigo, mensagem: "x" }));
+    const g = await gravarPropostaVia(b, criar, { userId: EU, origem: "web", sessao: null, correlationId: CORR, substituir: false, substituiId: OUTRO }, mudo);
+    assert(!g.ok && g.codigo === codigo);
+    assertEquals(g.mensagem, codigoParaTexto(codigo));
+    assert(g.mensagem !== codigoParaTexto("FALHOU"));
   }
 });

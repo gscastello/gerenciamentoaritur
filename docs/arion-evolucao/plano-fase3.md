@@ -82,6 +82,16 @@ conversar) e `assistente-voz` gravam a fala e a resposta em `assistente_conversa
 `gravarConversa`; falha de gravação NUNCA derruba a resposta (evento `bot_aviso` `assistente_conversa_nao_gravada`). Retenção de 30 dias por
 `pg_cron` (`fn_purgar_assistente_conversas`). Evento `assistente_historico` ganha `dias_de_conversa`.
 
+**Corrigir uma proposta (migração 203, achado da revisão da Fase 3).** O modo `conversar` aceita o campo opcional
+`corrige_proposta_id` (uuid da proposta `aguardando` que o usuário quer corrigir). Ausente/`null` = comportamento de antes. Presente e
+não uuid = 400 `{ success: false, message: "Proposta a corrigir inválida." }` (nunca ignorado). O servidor passa o id como
+`p_substitui_id` de `rpc_assistente_propor` SÓ para a primeira proposta criada no turno (as outras nascem soltas); o texto de contexto ao
+modelo (parte variável, nunca a instrução fixa) diz que a próxima proposta substitui a indicada. No banco, na mesma transação da criação, a
+indicada vira `substituida` (`for update`, mesmo ator, `aguardando`, não vencida; histórico em `bot_transicoes`). A resposta traz o id antigo
+em `substituidas` (a UI tira o cartão). Erros do banco viram texto em `texto` e nada é criado: `SUBSTITUICAO_INVALIDA` (id inexistente ou de
+outro usuário) e `PROPOSTA_JA_DECIDIDA` (já concluída/recusada/substituída/expirada ou vencida). Se o modelo não criar proposta, a antiga
+continua `aguardando` (nada some calado). Funções: `lerCorrigeProposta`, `idDaCorrecao` (`assistenteDecidir.ts`).
+
 ### App (JS)
 
 ```js

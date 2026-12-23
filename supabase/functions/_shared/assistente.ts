@@ -47,7 +47,7 @@ import {
 import { autorizar, ferramentasPermitidas } from "./autorizacaoPura.ts";
 import { rotasUsadas, rotear } from "./roteador.ts";
 import { estadoPadrao, type RespostaDoMotor } from "./contratoArion.ts";
-import { decidirPropostaVia, type Decidida, encerrarPendentesDaCorrecao, gravarPropostaVia } from "./assistenteDecidir.ts";
+import { decidirPropostaVia, type Decidida, encerrarPendentesDaCorrecao, gravarPropostaVia, idDaCorrecao } from "./assistenteDecidir.ts";
 import { argsDeCriacao, argsDeMudanca, codigoParaTexto, type PropostaParaGravar, resumoEstruturado, valorSolicitado } from "./propostaPura.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 import { lugaresContraOSentido } from "./ladoDaRota.ts";
@@ -77,6 +77,8 @@ export type Contexto = {
   /** canal do pedido e id que liga logs, proposta e operação (um por pedido) */
   origem: "web" | "voz";
   correlationId: string;
+  /** proposta que o usuário está corrigindo (web): a PRIMEIRA proposta criada no turno a substitui */
+  corrigePropostaId: string | null;
   /** nomes das ferramentas que passaram por rotear + autorizar nesta resposta (vira `rotas`) */
   ferramentas: string[];
 };
@@ -137,6 +139,7 @@ export async function montarContexto(
     conhecimento,
     origem: canal.origem,
     correlationId: canal.correlationId,
+    corrigePropostaId: null,
     ferramentas: [],
   };
 }
@@ -638,9 +641,11 @@ export async function conversar(historico: MensagemDoChat[], ctx: Contexto, opco
     .flatMap((d) => ctx.pontosCompletos[d].map((p) => `- ${d}: ${p.code} = ${p.name}`))
     .join("\n");
   const system = instrucoesDoAssistente({ pontos, desembarques, voz: opcoes.voz, ...ctx.conhecimento });
+  // parte variável (nunca a instrução fixa/cache): o pedido é a correção de um cartão que já existe
+  const corrige = ctx.corrigePropostaId ? "\n\nCORREÇÃO: o usuário está corrigindo a proposta anterior; a próxima proposta que você criar SUBSTITUI a indicada." : "";
   const messages: Linha[] = historico.map((m, i) => ({
     role: m.papel === "usuario" ? "user" : "assistant",
-    content: i === historico.length - 1 ? `HOJE (São Luís):\n${calendarioParaOPrompt(new Date())}\n\nPEDIDO:\n${m.texto}` : m.texto,
+    content: i === historico.length - 1 ? `HOJE (São Luís):\n${calendarioParaOPrompt(new Date())}${corrige}\n\nPEDIDO:\n${m.texto}` : m.texto,
   }));
   // o modelo só enxerga as ferramentas que o papel pode chamar (financeiro não recebe propor_*)
   const ferramentas = ferramentasPermitidas(FERRAMENTAS_DO_ASSISTENTE, ctx.papel, { servidor: ctx.servidor });
@@ -674,14 +679,18 @@ export async function conversar(historico: MensagemDoChat[], ctx: Contexto, opco
   const propostas: Proposta[] = [];
   const recusas: string[] = [];
   const substituidas: string[] = [];
+  let corrige_id = ctx.corrigePropostaId; // só a primeira proposta do turno substitui; se ela é recusada pelo banco, não se insiste
   for (const a of ctx.acoes) {
     try {
-      const g = await gravarProposta(a, ctx, ctx.origem === "voz" && propostas.length === 0);
+      const g = await gravarProposta(a, ctx, ctx.origem === "voz" && propostas.length === 0, idDaCorrecao(corrige_id, propostas.length));
       if (g.ok) {
         propostas.push(g.proposta);
         substituidas.push(...g.substituidas);
+        corrige_id = null;
+      } else {
+        if (g.codigo === "SUBSTITUICAO_INVALIDA" || g.codigo === "PROPOSTA_JA_DECIDIDA") corrige_id = null;
+        recusas.push(g.mensagem);
       }
-      else recusas.push(g.mensagem);
     } catch (err) {
       evento("bot_erro", { etapa: "assistente_propor", correlation_id: ctx.correlationId, erro: String(err).slice(0, 300) });
       recusas.push(codigoParaTexto("FALHOU"));
@@ -811,17 +820,18 @@ async function propostaDaAcao(a: Acao, ctx: Contexto): Promise<PropostaParaGrava
 type Proposta = { id: string; proposta_id: string; estado: "aguardando"; expira_em: string; descricao: string; tipo: Acao["tipo"]; aviso: string | null; valor_solicitado: number | null };
 
 /** Grava a proposta no banco (rpc_assistente_propor com o ator verificado). `substituir`: a nova vale no lugar das que esperavam (voz). */
-async function gravarProposta(a: Acao, ctx: Contexto, substituir: boolean): Promise<{ ok: true; proposta: Proposta; substituidas: string[] } | { ok: false; mensagem: string }> {
+async function gravarProposta(a: Acao, ctx: Contexto, substituir: boolean, substituiId: string | null = null): Promise<{ ok: true; proposta: Proposta; substituidas: string[] } | { ok: false; codigo: string; mensagem: string }> {
   const p = await propostaDaAcao(a, ctx);
-  if ("erro" in p) return { ok: false, mensagem: p.erro };
+  if ("erro" in p) return { ok: false, codigo: "FALHOU", mensagem: p.erro };
   const g = await gravarPropostaVia(supabaseAdmin, p, {
     userId: ctx.userId,
     origem: ctx.origem,
     sessao: ctx.origem === "voz" ? `voz:${ctx.userId}` : null,
     correlationId: ctx.correlationId,
     substituir,
+    substituiId,
   });
-  if (!g.ok) return { ok: false, mensagem: g.mensagem };
+  if (!g.ok) return { ok: false, codigo: g.codigo, mensagem: g.mensagem };
   return {
     ok: true,
     substituidas: g.substituidas,

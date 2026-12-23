@@ -71,7 +71,7 @@ begin
      and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'));
   assert v_anon = '{}', '6: anon/authenticated executam: ' || v_anon::text;
   assert has_function_privilege('service_role', 'rpc_assistente_decidir(uuid,text,uuid,numeric)', 'execute'), '6: service_role executa o executor';
-  assert has_function_privilege('service_role', 'rpc_assistente_propor(uuid,text,text,text,jsonb,text,uuid,uuid,numeric,numeric,uuid,integer,boolean,text)', 'execute'), '6: service_role executa o propor';
+  assert has_function_privilege('service_role', 'rpc_assistente_propor(uuid,text,text,text,jsonb,text,uuid,uuid,numeric,numeric,uuid,integer,boolean,text,uuid)', 'execute'), '6: service_role executa o propor';
   assert not has_table_privilege('anon', 'assistente_propostas', 'select') and not has_table_privilege('anon', 'excecoes_de_preco', 'select'), '6: anon sem grant nas tabelas novas';
 
   raise exception 'OK: anon sem EXECUTE, authenticated só nas RPCs de painel, admin passa, não-admin barrado';

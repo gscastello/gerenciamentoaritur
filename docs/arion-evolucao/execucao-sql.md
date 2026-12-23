@@ -1,4 +1,4 @@
-# Execução real das migrações 193-202 e dos testes SQL (#841)
+# Execução real das migrações 193-203 e dos testes SQL (#841)
 
 Rodado em 22/12/2026 num Postgres local descartável (npm `embedded-postgres`, PG 18 para Windows). Nenhum banco remoto, produção ou
 Supabase MCP foi tocado.
@@ -99,6 +99,16 @@ insert só `service_role`, sem update/delete para ninguém (privilégios revogad
 `rpc_assistente_conversas(p_actor, p_limite=200, p_dias=30)`: só `service_role`, ator por `fn_ator_efetivo`, só o próprio usuário, até 200
 mensagens e 30 dias, agrupadas por dia (America/Sao_Paulo) e `correlation_id`. Guarda texto com nomes de passageiros por decisão do dono
 (sistema interno). Teste: 21. O agendamento do cron só foi provado no stub (existência do job).
+
+## Corrigir proposta (migração 203, Fase 3)
+
+Rodada completa local em 22/12/2026: 194 migrações (até a 203), 0 quebradas; todos os testes OK, menos 04b e 07b (conhecidas). `rpc_assistente_propor`
+ganha o último parâmetro `p_substitui_id uuid default null` (a função antiga de 14 argumentos é removida com `drop function`; EXECUTE só
+`service_role`; o teste 07 passou a esperar a nova assinatura). Marca como `substituida`, na mesma transação da criação, SÓ a proposta
+indicada (mesmo ator, `aguardando`, não vencida, com `for update`); outra coisa: `SUBSTITUICAO_INVALIDA` ou `PROPOSTA_JA_DECIDIDA`, sem criar
+nada. Teste 22: indicada substituída e outras (do mesmo usuário e de outro) intactas, histórico, replay, de outro usuário, inexistente, recusada,
+vencida, atomicidade (criação que estoura não substitui), sem id = comportamento antigo, voz continua substituindo a sessão, privilégios. Atenção:
+reaplicar a 196 DEPOIS da 203 recria a função de 14 argumentos ao lado da nova (chamada por nome ficaria ambígua); aplicar sempre em ordem.
 
 ## O que o ambiente local NÃO cobre
 
