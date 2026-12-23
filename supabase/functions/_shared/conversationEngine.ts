@@ -576,7 +576,7 @@ async function handleWaitlistChoice(conversation: any, state: any, to: string) {
   const result = await whatsappService.createReservation(conversation.id, {
     tripDate: state.tripDate, direction: state.direction, customerName: customer?.name ?? state.customerName ?? "",
     customerPhone: to, routePointCode: state.routePointCode ?? null, quantity: state.quantity ?? 1,
-    unitPrice: state.routePointPrice ?? 0, status: "espera",
+    unitPrice: state.routePointPrice ?? null, status: "espera",
   });
   await whatsappService.updateConversationState(conversation.id, { step: "idle" });
   await sendText(conversation.id, to, "Você entrou na lista de espera! Avisamos assim que houver vaga. ⏳");

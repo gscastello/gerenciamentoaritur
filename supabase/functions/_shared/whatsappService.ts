@@ -26,6 +26,7 @@ import { chaveDaOperacao } from "./operacaoPura.ts";
 import { acharOuCriar, type Resultado } from "./conversaPura.ts";
 import { reivindicar, type Reivindicacao } from "./idempotenciaPura.ts";
 import { codigoDaRecusa, recusaDaRpc } from "./resultadoPuro.ts";
+import { precoParaGravar } from "./precoDaReservaPura.ts";
 import { variantesTelefone } from "./telefone.ts";
 import { supabaseAdmin, getBotUserId } from "./supabaseAdmin.ts";
 
@@ -267,6 +268,7 @@ export const whatsappService = {
     // em vez de criar um segundo cadastro com a forma que o WhatsApp entregou.
     const existente = await this.identifyCustomer(String(payload.customerPhone ?? ""));
 
+    const preco = precoParaGravar(payload.unitPrice as number | null | undefined, payload.type as string | undefined, payload.extraData as Record<string, unknown> | undefined);
     const args = {
       p_trip_date: payload.tripDate,
       p_direction: payload.direction,
@@ -275,8 +277,8 @@ export const whatsappService = {
       p_type: payload.type ?? "passagem",
       p_route_point_code: payload.routePointCode ?? null,
       p_quantity: payload.quantity ?? 1,
-      // Arion: preço vazio segue null (a 197 grava vazio + a_confirmar); os outros caminhos mantêm 0
-      p_unit_price: payload.unitPrice ?? ((payload.extraData as { origem?: string } | undefined)?.origem === "agente" ? null : 0),
+      // preço vazio nunca vira R$ 0: passagem grava nulo + a_confirmar (como a 197); encomenda segue 0
+      p_unit_price: preco.p_unit_price,
       p_payment_method: payload.paymentMethod ?? "dinheiro",
       p_pickup_neighborhood: payload.pickupNeighborhood ?? null,
       p_pickup_detail: payload.pickupDetail ?? null,
@@ -286,7 +288,7 @@ export const whatsappService = {
       p_dropoff_area: payload.dropoffArea ?? null,
       p_pending_reason: payload.pendingReason ?? null,
       p_status: payload.status ?? "confirmada",
-      p_extra_data: payload.extraData ?? {},
+      p_extra_data: preco.p_extra_data,
       p_whatsapp_source_message_id: payload.waMessageId ?? null,
       p_created_by: botId,
     };
