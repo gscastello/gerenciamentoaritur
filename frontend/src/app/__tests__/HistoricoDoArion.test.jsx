@@ -15,7 +15,8 @@ const base = {
   recarregar: vi.fn(),
 };
 const agora = new Date().toISOString();
-const hoje = agora.slice(0, 10);
+const d0 = new Date();
+const hoje = `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, "0")}-${String(d0.getDate()).padStart(2, "0")}`;
 const prop = (extra) => ({
   proposta_id: "p",
   tipo: "reservar",
