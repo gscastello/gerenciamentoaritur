@@ -1,7 +1,6 @@
 -- Teste 07b: login válido que NÃO está em public.users (fn_has_role devolve NULL) não pode passar nas RPCs de painel.
 -- Era a lacuna da issue #727 (PR #728, migração 167): `not NULL` é NULL e o `if` não disparava.
--- ACHADO (NÃO corrigido aqui: é produção): rpc_bot_acerto (devolve a precisão do bot e nomes da equipe) ainda usa `if not fn_has_role(...)` sem coalesce, então
--- o login sem cadastro passa. Hoje este teste FALHA com 'ACHADO: ...'; passa quando a guarda ganhar o coalesce.
+-- rpc_bot_acerto ficou sem o coalesce na 167/168 (a 168 é tolerada onde faltam RPCs do retrofit); a 212 corrige só essa função. Passa com 'OK: ...'.
 do $$
 declare
   v_sem uuid := gen_random_uuid();  -- sub de JWT que não existe em users
