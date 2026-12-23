@@ -1,6 +1,6 @@
 # Relatório final — Arion, centro de comando (Issue #841)
 
-Branch `feature/841-arion-centro-de-comando`, 88 commits desde `12884fd` (o Arion da head).
+Branch `feature/841-arion-centro-de-comando`, 93 commits desde `12884fd` (o Arion da head).
 **Nada foi publicado e nada foi aplicado em banco remoto** (prompt mestre, seção 14.4).
 
 ## 1. O que foi implementado
@@ -30,19 +30,20 @@ Ordem e proibições (nunca reaplicar 196/203 depois da 207): `publicacao.md`.
 
 | Item | Resultado |
 |---|---|
-| `deno test -A` `_shared` + `_e2e` | 1.042 passaram, 0 falharam |
+| `deno test -A` `_shared` + `_e2e` | 1.055 passaram, 0 falharam |
 | `deno check` dos `index.ts` | 13 de 13 |
 | SQL local (mesmo comando do job `banco`) | 206 migrações, 0 quebradas; 35 testes ok + 04b esperado; concorrência real ok |
 | Biome / knip / arch | 0 erros (86 avisos que já existiam) / limpo / 0 violações |
 | Vitest | 731 passaram (70 arquivos) |
 | Build | ok |
-| Playwright completo | 556 passaram, 42 pulados, 0 falharam |
+| Playwright completo | 560 passaram, 46 pulados, 0 falharam |
 | Stryker (`src/domain`, mínimo 75) | arion 86+, conhecimento 96, memória 94,5, desempenho 94,5, assistente 82 |
 
 ## 4. Riscos conhecidos
 
 1. **Atendente de WhatsApp sem a rodada completa de avaliação.** A branch muda `agente.ts` (conferência barra divergência e cai na confirmação do gravado), o preço vazio (nulo, não R$ 0) e a fila do `chatwoot-bot`. O replay do simulador cobre só 41 de 1.469 casos (leituras guardadas velhas). O substituto gratuito (`comunicacaoCorpus.test.ts`, 1.193 respostas reais) mostra 1 barramento em 145 respostas com gravação, e é o acerto verdadeiro. **Não publicar o atendente antes da sua rodada.**
-2. Lacuna aceita: frase que abre outro trecho antes de "posso confirmar?" fica sem conferência de data. O contexto dos trechos já gravados ainda não é passado pelo `agente.ts`.
+2. Lacuna aceita: frase que abre outro trecho antes de "posso confirmar?" fica sem conferência de data. O contexto dos trechos já gravados agora é passado pelo `agente.ts`.
+   Observação do runner SQL: as migrações 96, 155 e 168 (anteriores a este trabalho) são toleradas no banco local; a 168 aborta com 'Esperava 31 funções, reescreveu 25'. Não foi investigado se ocorre também em produção.
 3. Concorrência, RLS e `pg_cron` provados só no Postgres local. O job `banco` do CI nunca rodou no GitHub (Linux).
 4. Janela de publicação: o app antigo manda `modo:"executar"` e a função nova recusa (400). Seguir a ordem de `publicacao.md`.
 5. Privacidade: `assistente_conversas` guarda nomes por 30 dias (decisão do dono); propostas guardam nome e telefone sem regra de retenção própria.
@@ -51,9 +52,9 @@ Ordem e proibições (nunca reaplicar 196/203 depois da 207): `publicacao.md`.
 
 ## 5. Pendências
 
-- Agrupamento de mensagens ainda com espera fixa (`BOT_ESPERA_MS`) — §3.8.
-- Ferramenta para retomar operação interrompida pela conversa (hoje só lista).
-- Tela do fluxo de exceção de preço (existe só no banco).
+- Agrupamento (§3.8): janela configurável (`BOT_ESPERA_MS`, padrão 5000) que reinicia a cada mensagem; o teto (`BOT_ESPERA_TETO_FATOR`) está desligado até existir trava por conversa no banco (migração futura).
+- Retomar operação (`propor_retomar_operacao`): só para propostas do Assistente; operações do atendente sem proposta não são retomáveis; handler sem teste automatizado com banco.
+- Exceção de preço agora tem tela (Sistema › Arion, só admin); o admin pode aprovar a própria exceção (decisão 'vale').
 - Voz lê o banco com service role, sem RLS por trás (barreira é a tabela de papéis).
 - Piloto controlado e retirada da interface anterior do Assistente: **não feitos**; o Assistente antigo continua acessível como fallback.
 - Logotipo "ARION" em maiúsculas no cabeçalho: aguarda o dono (regra `visual.md`).
