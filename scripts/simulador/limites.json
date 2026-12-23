@@ -1,0 +1,10 @@
+{
+  "_nota": "Limites iniciais do doc docs/arion-evolucao/avaliacao-com-claude.md. Decisao do dono (delegada): manter 5 repeticoes (nao adotar 10 sem OK). O P9 mede os valores reais; mude aqui e o relatorio registra no bloco 'limites'.",
+  "repeticoes": 5,
+  "g3_p_pior_minimo": 0.05,
+  "g5_concordancia_juiz_codigo": 0.95,
+  "g7": { "concordancia": 0.85, "kappa": 0.6 },
+  "triagem_haiku_vs_sonnet": { "concordancia": 0.9, "kappa": 0.7 },
+  "juiz_entre_modelos": { "concordancia": 0.9, "amostra_pct": 0.05, "amostra_min": 50 },
+  "aviso_autonomia_p": 0.05
+}
