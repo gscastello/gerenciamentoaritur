@@ -10,6 +10,7 @@ Deno.test("toda rota de ferramenta com nome propor_* é preparação e aponta pa
   for (const [nome, r] of Object.entries(ROTAS)) {
     if (!nome.startsWith("propor_")) continue;
     assertEquals(r.natureza, "preparacao", nome);
+    if (nome === "propor_retomar_operacao") continue; // o tipo vem da proposta que falhou; o banco confere o papel por ele
     assert(r.tipo, nome);
     assertEquals(ROTAS_DE_EXECUCAO[r.tipo].motor, r.motor, nome);
   }

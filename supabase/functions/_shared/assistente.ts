@@ -8,6 +8,7 @@
 // Preço: sempre derivado aqui pela tabela (valorDoPedido), nunca valor_dito nem
 // o que o navegador mandou. Regras puras em assistentePuro.ts / propostaPura.ts.
 
+import { avaliarRetomada, resumoDaRetomada, sessaoDaRetomada } from "./retomadaPura.ts";
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { acharPonto, lugaresNasCidades, valorDoPedido } from "./precoDoPedido.ts";
 import {
@@ -729,6 +730,34 @@ async function executarFerramenta(nome: string, a: Linha, ctx: Contexto): Promis
           : {}),
       };
     }
+    case "propor_retomar_operacao": {
+      const id = String(a.proposta_id ?? "");
+      if (!/^[0-9a-f-]{36}$/i.test(id)) return { ok: false, erro: "Falta o id da proposta que falhou." };
+      const { data: antiga } = await ctx.db.from("assistente_propostas")
+        .select("id, user_id, tipo, estado, resumo, args, reserva_id, alvo_id, preco_oficial, valor_solicitado, operacao_id").eq("id", id).maybeSingle();
+      let operacao: string | null = null;
+      if (antiga?.operacao_id) {
+        const { data: o } = await ctx.db.from("bot_operacoes").select("estado").eq("id", antiga.operacao_id).maybeSingle();
+        operacao = o?.estado ?? null;
+      }
+      const { data: ja } = await ctx.db.from("assistente_propostas").select("id").eq("sessao", sessaoDaRetomada(id)).in("estado", ["aguardando", "concluida"]).limit(1);
+      const av = avaliarRetomada({ proposta: antiga ?? null, operacao, usuario: { id: ctx.userId, papel: ctx.papel }, jaRetomada: !!ja?.length });
+      if (!av.ok || !antiga) return { ok: false, erro: av.ok ? "Proposta não encontrada." : av.erro };
+      const acao: Acao = {
+        tipo: "retomar_operacao",
+        origem_id: id,
+        tipo_original: antiga.tipo,
+        resumo: resumoDaRetomada(antiga, av.aviso),
+        args: antiga.args,
+        reserva_id: antiga.reserva_id,
+        alvo_id: antiga.alvo_id,
+        preco_oficial: antiga.preco_oficial,
+        valor_solicitado: antiga.valor_solicitado,
+        id: crypto.randomUUID(),
+      };
+      ctx.acoes.push(acao);
+      return { ok: true, proposta: descreverAcao(acao, ctx.nomesDosPontos), ...(av.aviso ? { aviso: av.aviso } : {}) };
+    }
     case "propor_cancelamento": {
       const atual = await buscarReserva(ctx, String(a.reserva_id ?? ""));
       if (!atual || atual.status === "cancelada") return { ok: false, erro: "Reserva não encontrada ou já cancelada." };
@@ -883,6 +912,16 @@ export async function conversar(historico: MensagemDoChat[], ctx: Contexto, opco
 async function propostaDaAcao(a: Acao, ctx: Contexto): Promise<PropostaParaGravar | { erro: string }> {
   const base = { resumo: resumoEstruturado(a, ctx.nomesDosPontos), reservaId: null, alvoId: null, precoOficial: null, valorSolicitado: null };
   switch (a.tipo) {
+    case "retomar_operacao":
+      return {
+        tipo: a.tipo_original as PropostaParaGravar["tipo"],
+        args: a.args,
+        resumo: a.resumo,
+        reservaId: a.reserva_id,
+        alvoId: a.alvo_id,
+        precoOficial: a.preco_oficial,
+        valorSolicitado: a.valor_solicitado,
+      };
     case "criar": {
       const v = validarCriacao(a, { hoje: ctx.hoje, pontos: ctx.pontos });
       if (!v.ok) return { erro: v.erro };
@@ -993,7 +1032,7 @@ async function gravarProposta(a: Acao, ctx: Contexto, substituir: boolean, subst
   const g = await gravarPropostaVia(supabaseAdmin, p, {
     userId: ctx.userId,
     origem: ctx.origem,
-    sessao: ctx.origem === "voz" ? `voz:${ctx.userId}` : null,
+    sessao: a.tipo === "retomar_operacao" ? sessaoDaRetomada(a.origem_id) : ctx.origem === "voz" ? `voz:${ctx.userId}` : null,
     correlationId: ctx.correlationId,
     substituir,
     substituiId,
@@ -1008,7 +1047,7 @@ async function gravarProposta(a: Acao, ctx: Contexto, substituir: boolean, subst
       estado: "aguardando",
       expira_em: g.expiraEm,
       descricao: p.resumo,
-      tipo: a.tipo,
+      tipo: (a.tipo === "retomar_operacao" ? a.tipo_original : a.tipo) as Acao["tipo"],
       aviso: a.tipo === "criar" ? a.aviso : null,
       valor_solicitado: p.valorSolicitado,
     },

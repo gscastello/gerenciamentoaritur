@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertFalse, assertStringIncludes } from "jsr:@std/assert";
-import { argsDeCriacao, argsDeMudanca, codigoParaTexto, type CriacaoSemPreco, type Mudancas, resumoEstruturado, valorSolicitado } from "./propostaPura.ts";
+import { argsDeCriacao, cabecalhoDaProposta, camposDaProposta, argsDeMudanca, codigoParaTexto, type CriacaoSemPreco, type Mudancas, resumoEstruturado, valorSolicitado } from "./propostaPura.ts";
 
 const base: CriacaoSemPreco = {
   tipo: "criar", data: "2026-12-30", sentido: "ida", tipo_reserva: "passagem", nome: "Fulano", telefone: "98999990000",
@@ -105,4 +105,12 @@ Deno.test("resumo: cancelar, rascunho, pendência, instruir e ensinar", () => {
   const e = resumoEstruturado({ id: "7", tipo: "ensinar", licao_tipo: "operacao", titulo: "Horário", conteudo: "Sai às 6h" });
   assertStringIncludes(e, "Campo: Ensino\nNovo: Horário - Sai às 6h");
   assertStringIncludes(resumoEstruturado({ id: "8", tipo: "ensinar_lugar", cidade: "sao_luis", nome: "Condomínio X", bairro: "Turu" }), "Novo: bairro Turu (São Luís)");
+});
+
+import { descreverAcao } from "./assistentePuro.ts";
+Deno.test("#841: retomar_operacao tem cartão sem cabeçalho próprio e descrição", () => {
+  const a = { tipo: "retomar_operacao" as const, id: "x", origem_id: "o", tipo_original: "cancelar", resumo: "Retomada: da proposta o\nReserva: abc", args: {}, reserva_id: "r", alvo_id: null, preco_oficial: null, valor_solicitado: null };
+  assertEquals(cabecalhoDaProposta(a), []);
+  assertEquals(camposDaProposta(a), []);
+  assertEquals(descreverAcao(a), "Refazer proposta que não terminou (cancelar): Reserva: abc");
 });

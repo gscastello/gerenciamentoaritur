@@ -45,6 +45,7 @@ export const PAPEIS_DA_FERRAMENTA: Readonly<Record<string, Papeis>> = {
   metricas: ["admin"],
   consultar_licoes: ADMIN_E_ATENDENTE, // financeiro e motorista não veem o que o bot aprendeu
   registrar_correcao: EQUIPE,
+  propor_retomar_operacao: ADMIN_E_ATENDENTE, // o banco confere o papel pelo tipo original ao propor (fn_assistente_pode)
   rpc_arion_painel: ["admin"],
   rpc_arion_qualidade: ["admin"],
   bot_correcoes: ["admin"],

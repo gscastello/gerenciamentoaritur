@@ -169,7 +169,20 @@ export type AcaoInstruirCliente = { tipo: "instruir_cliente"; cliente_id: string
 export type AcaoMemoriaSalvar = { tipo: "memoria_salvar"; conteudo: string; categoria: string; escopo: "pessoal" | "global"; relevancia: number; expira_em: string | null };
 export type AcaoMemoriaCorrigir = Omit<AcaoMemoriaSalvar, "tipo"> & { tipo: "memoria_corrigir"; memoria_id: string; anterior: string; versao: string };
 export type AcaoMemoriaRemover = { tipo: "memoria_remover"; memoria_id: string; categoria: string; anterior: string; versao: string };
+/** Retomar proposta que falhou (#841 §15.11): nova proposta com os args da antiga; `tipo_original` é o tipo que vai ao banco. */
+export type AcaoRetomar = {
+  tipo: "retomar_operacao";
+  origem_id: string;
+  tipo_original: string;
+  resumo: string;
+  args: Record<string, unknown>;
+  reserva_id: string | null;
+  alvo_id: string | null;
+  preco_oficial: number | null;
+  valor_solicitado: number | null;
+};
 export type Acao = (
+  | AcaoRetomar
   | AcaoMemoriaSalvar
   | AcaoMemoriaCorrigir
   | AcaoMemoriaRemover
@@ -447,6 +460,7 @@ const brl = (n: number) => `R$ ${n.toFixed(2).replace(".", ",")}`;
 
 /** Texto do cartão de confirmação no app. */
 export function descreverAcao(a: Acao, nomesDosPontos: Record<string, string> = {}): string {
+  if (a.tipo === "retomar_operacao") return `Refazer proposta que não terminou (${a.tipo_original}): ${a.resumo.split("\n").slice(-1)[0]}`;
   if (a.tipo === "memoria_salvar") return `Guardar na memória (${a.escopo}): ${a.conteudo}`;
   if (a.tipo === "memoria_corrigir") return `Corrigir a memória: ${a.anterior} → ${a.conteudo}`;
   if (a.tipo === "memoria_remover") return `Esquecer a memória: ${a.anterior}`;
@@ -816,6 +830,12 @@ export const FERRAMENTAS_DO_ASSISTENTE = [
     name: "propor_cancelamento",
     description: "Propõe cancelar uma reserva (fica no histórico; nada é apagado).",
     input_schema: { type: "object", properties: { reserva_id: { type: "string" } }, required: ["reserva_id"] },
+  },
+  {
+    name: "propor_retomar_operacao",
+    description:
+      "Propõe refazer uma proposta que FALHOU, ficou pela metade ou foi interrompida (ver 'pendencias'/análise de operações pendentes). Não executa nada: abre uma proposta nova, igual à antiga, que só vale no Confirmar. Memória não se retoma.",
+    input_schema: { type: "object", properties: { proposta_id: { type: "string", description: "id da proposta que falhou" } }, required: ["proposta_id"] },
   },
   {
     name: "propor_licao",

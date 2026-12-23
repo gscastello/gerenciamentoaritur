@@ -33,6 +33,8 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
   metricas: consulta("metricas", "arion"),
   // fila de correções do Claude: grava em bot_correcoes, nunca em reserva (por isso preparação, não execução)
   registrar_correcao: { motor: "assistente", natureza: "preparacao", operacao: "registrar_correcao" },
+  // retomar: abre proposta NOVA igual à que falhou (o tipo e o papel conferem de novo no banco ao propor); nada executa aqui
+  propor_retomar_operacao: { motor: "assistente", natureza: "preparacao", operacao: "propor_retomar_operacao" },
   propor_reserva: propor("criar"),
   propor_mudanca: propor("mudar"),
   propor_cancelamento: propor("cancelar"),

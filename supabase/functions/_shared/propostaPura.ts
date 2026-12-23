@@ -149,6 +149,8 @@ export function cabecalhoDaProposta(a: Acao, nomes: Record<string, string> = {},
   const out: [string, string | null][] = [];
   const curto = (id: unknown) => (typeof id === "string" && id ? id.slice(0, 8) : null);
   switch (a.tipo) {
+    case "retomar_operacao":
+      break; // o resumo já vem montado (resumoDaRetomada)
     case "criar":
       out.push(["Passageiro", a.nome || "(sem nome)"], ["Viagem", viagem(a.data, a.sentido)], ["Tipo", a.tipo_reserva === "encomenda" ? "Encomenda" : "Passagem"]);
       break;
@@ -252,6 +254,7 @@ export function camposDaProposta(a: Acao, nomes: Record<string, string> = {}, o?
     case "lancar_rascunho":
     case "descartar_rascunho":
     case "resolver_pendencia":
+    case "retomar_operacao":
       break;
   }
   return c;
