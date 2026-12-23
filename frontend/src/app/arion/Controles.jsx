@@ -27,6 +27,7 @@ export default function Controles({
   autonomia,
   leitura,
   onNovaConversa,
+  onMemoria,
   onAbrirAntigo,
 }) {
   return (
@@ -75,6 +76,11 @@ export default function Controles({
           {onNovaConversa && (
             <button type="button" className="ar-botao-2 btn-press" onClick={onNovaConversa}>
               Nova conversa
+            </button>
+          )}
+          {onMemoria && (
+            <button type="button" className="ar-botao-2 btn-press" onClick={onMemoria}>
+              Memória do Arion
             </button>
           )}
           <button type="button" className="ar-botao-2 btn-press" onClick={onAbrirAntigo}>

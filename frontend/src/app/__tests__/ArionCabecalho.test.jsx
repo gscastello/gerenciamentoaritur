@@ -50,12 +50,13 @@ describe("AcessosRapidos", () => {
       "Pendências",
       "Desempenho",
       "Histórico de operações",
+      "Memória",
     ]);
   });
 
   it("financeiro não vê Pendências nem Desempenho", () => {
     render(<AcessosRapidos telas={[{ id: "financeiro" }]} />);
-    expect(nomes()).toEqual(["Ensinar Arion", "Análises", "Histórico de operações"]);
+    expect(nomes()).toEqual(["Ensinar Arion", "Análises", "Histórico de operações", "Memória"]);
   });
 
   it("cada acesso leva ao destino certo", () => {

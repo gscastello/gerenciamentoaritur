@@ -29,6 +29,7 @@ import Controles from "./Controles.jsx";
 import Conversa from "./Conversa.jsx";
 import Entrada from "./Entrada.jsx";
 import { HistoricoDoArion } from "./HistoricoDoArion.jsx";
+import MemoriaDoArion from "./MemoriaDoArion.jsx";
 import "./arion.css";
 
 const CORRIGIR = "Corrija a proposta: ";
@@ -69,6 +70,7 @@ export default function ArionTela({
   const [corrigindo, setCorrigindo] = useState(null); // { id, resumo }: proposta que o próximo pedido corrige
   const [historico, setHistorico] = useState(false);
   const [controles, setControles] = useState(false);
+  const [memoria, setMemoria] = useState(false);
   const [, reavaliar] = useReducer((n) => n + 1, 0);
   const fim = useRef(null);
 
@@ -188,6 +190,7 @@ export default function ArionTela({
           onIr={onIr}
           onPreencher={preencher}
           onHistorico={() => setHistorico(true)}
+          onMemoria={() => setMemoria(true)}
         />
       </div>
       <div className="ar-area-centro">
@@ -259,6 +262,12 @@ export default function ArionTela({
         onFechar={() => setHistorico(false)}
         mensagens={mensagens}
       />
+      <MemoriaDoArion
+        aberta={memoria}
+        onFechar={() => setMemoria(false)}
+        papel={papel}
+        onPedido={preencher}
+      />
       <Controles
         aberta={controles}
         onFechar={() => setControles(false)}
@@ -273,6 +282,10 @@ export default function ArionTela({
               }
             : null
         }
+        onMemoria={() => {
+          setControles(false);
+          setMemoria(true);
+        }}
         onAbrirAntigo={() => {
           setControles(false);
           onAbrirAntigo?.();
