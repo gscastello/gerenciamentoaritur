@@ -4,7 +4,7 @@
 // `montar` imprime `LOTE <manifesto> respondente <modelo> <n>`; `gravar` valida a saída do subagente e cria <chave>.resposta.json.
 import { parseArgs } from "jsr:@std/cli@1/parse-args";
 import { join } from "jsr:@std/path@1";
-import { ferramentasDasInstrucoes, type Lote, montarLotes, type PedidoPendente, validarSaida } from "./lotesPuro.ts";
+import { ferramentasDasInstrucoes, irmaoDoPedido, type Lote, montarLotes, type PedidoPendente, validarSaida } from "./lotesPuro.ts";
 import { lerCabecalho, type Modelo } from "./pedidoPuro.ts";
 
 const CASA = Deno.env.get("USERPROFILE") ?? Deno.env.get("HOME") ?? ".";
@@ -21,8 +21,9 @@ export async function pedidosPendentes(pasta = PASTA_MODELO): Promise<PedidoPend
   for (const n of nomes) {
     const m = n.match(/^([0-9a-f]{32})\.pedido\.txt$/);
     if (!m || nomes.has(`${m[1]}.resposta.json`) || nomes.has(`${m[1]}.json`)) continue;
-    const h = lerCabecalho(await Deno.readTextFile(join(pasta, n)));
-    if (h.instrucoes) out.push({ chave: m[1], modelo: h.modelo, instrucoes: h.instrucoes });
+    const txt = await Deno.readTextFile(join(pasta, n));
+    const h = lerCabecalho(txt);
+    if (h.instrucoes) out.push({ chave: m[1], modelo: h.modelo, instrucoes: h.instrucoes, irmao: await irmaoDoPedido(txt) });
   }
   return out;
 }

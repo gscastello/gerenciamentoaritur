@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { ferramentasDasInstrucoes, idDoLote, montarLotes, validarSaida } from "./lotesPuro.ts";
+import { ferramentasDasInstrucoes, idDoLote, irmaoDoPedido, montarLotes, validarSaida } from "./lotesPuro.ts";
 
 const FERR = new Set(["criar_reserva", "responder"]);
 const ctx = (jaExistem: string[] = []) => ({ chaves: new Set(["k1", "k2", "k3"]), ferramentas: FERR, jaExistem: new Set(jaExistem) });
@@ -51,4 +51,16 @@ Deno.test("ferramentas: lidas do arquivo de instruções", () => {
   const txt = `regras...\n\n=== FERRAMENTAS (JSON) ===\n[{"name":"criar_reserva","input_schema":{}},{"name":"responder"}]\n`;
   assertEquals([...ferramentasDasInstrucoes(txt)], ["criar_reserva", "responder"]);
   assertEquals(ferramentasDasInstrucoes("sem ferramentas").size, 0);
+});
+
+Deno.test("lote: repetições da mesma conversa (irmãs) nunca caem no mesmo lote", async () => {
+  const corpo = (rep: number, c: string) => `MODELO: haiku\nREP: ${rep}\nINSTRUCOES FIXAS: instrucoes-x.txt (ler uma vez)\n\n${c}`;
+  assertEquals(await irmaoDoPedido(corpo(1, "oi")), await irmaoDoPedido(corpo(51, "oi")));
+  assert((await irmaoDoPedido(corpo(1, "oi"))) !== (await irmaoDoPedido(corpo(1, "tchau"))));
+  const ps = [];
+  for (const conversa of ["a", "b", "c"]) for (let rep = 0; rep < 5; rep++) ps.push({ chave: `${conversa}${rep}`.padEnd(32, "0"), modelo: "haiku" as const, instrucoes: "i", irmao: conversa });
+  const ls = await montarLotes(ps, { haiku: 40, sonnet: 25 });
+  assertEquals(ls.length, 5);
+  for (const l of ls) assertEquals(new Set(l.chaves.map((c) => c[0])).size, l.chaves.length);
+  assertEquals(ls.flatMap((l) => l.chaves).length, 15);
 });

@@ -2,13 +2,18 @@
 // de confiança: o que o subagente escreve só vira resposta depois de passar aqui). docs/arion-evolucao/avaliacao-com-claude.md §3.1.
 import type { Modelo } from "./pedidoPuro.ts";
 
-export type PedidoPendente = { chave: string; modelo: Modelo | null; instrucoes: string };
+// `irmao`: hash do pedido sem a linha REP. Repetições da mesma conversa são irmãs e nunca vão no mesmo lote (§6.2):
+// juntas, o subagente copia a mesma resposta e a repetição deixa de ser amostra nova.
+export type PedidoPendente = { chave: string; modelo: Modelo | null; instrucoes: string; irmao?: string };
 export type Lote = { lote: string; modelo: Modelo; instrucoes: string; chaves: string[] };
 export const TAMANHO_DO_LOTE: Record<Modelo, number> = { haiku: 40, sonnet: 25 };
 
 async function sha256(t: string): Promise<string> {
   return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
+
+/** Hash do pedido sem a linha REP: repetições da mesma conversa dão o mesmo valor. */
+export const irmaoDoPedido = (txt: string) => sha256(txt.replace(/^REP: \d+$/m, ""));
 
 /** Mesmas chaves, mesmo id (a ordem não conta). */
 export async function idDoLote(chaves: string[]): Promise<string> {
@@ -20,20 +25,30 @@ export async function idDoLote(chaves: string[]): Promise<string> {
  * Pedido antigo sem modelo (`null`) vai como sonnet. `forcar` = triagem (tudo no mesmo modelo).
  */
 export async function montarLotes(pedidos: PedidoPendente[], tamanho = TAMANHO_DO_LOTE, forcar?: Modelo): Promise<Lote[]> {
-  const grupos = new Map<string, { modelo: Modelo; instrucoes: string; chaves: string[] }>();
+  const grupos = new Map<string, { modelo: Modelo; instrucoes: string; itens: Map<string, string> }>();
   for (const p of pedidos) {
     const modelo = forcar ?? p.modelo ?? "sonnet";
     const k = `${modelo}|${p.instrucoes}`;
-    const g = grupos.get(k) ?? { modelo, instrucoes: p.instrucoes, chaves: [] };
-    g.chaves.push(p.chave);
+    const g = grupos.get(k) ?? { modelo, instrucoes: p.instrucoes, itens: new Map() };
+    g.itens.set(p.chave, p.irmao ?? p.chave);
     grupos.set(k, g);
   }
   const lotes: Lote[] = [];
   for (const g of [...grupos.values()].sort((a, b) => (a.modelo + a.instrucoes).localeCompare(b.modelo + b.instrucoes))) {
-    const chaves = [...new Set(g.chaves)].sort();
-    for (let i = 0; i < chaves.length; i += tamanho[g.modelo]) {
-      const parte = chaves.slice(i, i + tamanho[g.modelo]);
-      lotes.push({ lote: await idDoLote(parte), modelo: g.modelo, instrucoes: g.instrucoes, chaves: parte });
+    // camada n = a n-ésima irmã de cada conversa; os lotes saem de uma camada só, então irmãs nunca se encontram
+    const vez = new Map<string, number>();
+    const camadas: string[][] = [];
+    for (const chave of [...g.itens.keys()].sort()) {
+      const irmao = g.itens.get(chave)!;
+      const n = vez.get(irmao) ?? 0;
+      vez.set(irmao, n + 1);
+      (camadas[n] ??= []).push(chave);
+    }
+    for (const chaves of camadas) {
+      for (let i = 0; i < chaves.length; i += tamanho[g.modelo]) {
+        const parte = chaves.slice(i, i + tamanho[g.modelo]);
+        lotes.push({ lote: await idDoLote(parte), modelo: g.modelo, instrucoes: g.instrucoes, chaves: parte });
+      }
     }
   }
   return lotes;
