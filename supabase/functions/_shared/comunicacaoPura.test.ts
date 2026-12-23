@@ -66,3 +66,41 @@ Deno.test("confirmação padrão do gravado não diverge de si mesma", () => {
   assertEquals(divergenciasDeCampo(t, [g2]), []);
   assertEquals(confirmacaoDoGravado([{ acao: "criar", trip_date: "2026-12-25", direction: "ida", valor_total: null }]), "Reserva confirmada para 25/12, na ida, valor a confirmar.");
 });
+
+// Casos do corpus real (#841) reescritos sem dado de passageiro.
+const ida20 = { acao: "criar" as const, trip_date: "2026-11-20", direction: "ida", quantidade: 1, valor_unitario: 80, valor_total: 80 };
+const volta22 = { acao: "criar" as const, trip_date: "2026-11-22", direction: "volta", quantidade: 1, valor_unitario: 80, valor_total: 80 };
+Deno.test("586ee4c3: pergunta sobre outro trecho (data e sentido) não diverge", () => {
+  assertEquals(divergenciasDeCampo("Só para não errar: no dia 22/11 é a volta, saindo de A para B, certo?", [ida20]), []);
+  assertEquals(divergenciasDeCampo("Reservado! Ida de *sexta 20/11*, de A até B. A volta do dia *22/11* é de B para A? Se for, me diz de onde sai.", [ida20]), []);
+  assertEquals(divergenciasDeCampo("Reservado! Ida de sexta 20/11. E a volta, *domingo 22/11*: sai de B e desce em A, 1 passagem. Posso confirmar?", [ida20]), []);
+  // mas afirmar como gravada uma data que não existe continua barrado
+  assertEquals(divergenciasDeCampo("Reservado! Ida de sexta 21/11.", [ida20]), ["data_diferente_do_gravado"]);
+});
+Deno.test("586ee4c3: data do trecho já gravado antes (contexto) não diverge", () => {
+  const t = "Pronto, reservadas! Ida *sexta 20/11*, e volta *domingo 22/11*, 1 passagem cada.";
+  assertEquals(divergenciasDeCampo(t, [volta22]), ["data_diferente_do_gravado"]);
+  assertEquals(divergenciasDeCampo(t, [volta22], [ida20]), []);
+});
+Deno.test("c4155261: gravou a ida e propõe a volta com pergunta", () => {
+  const t = "Reservado! Quarta, *02/12*, ida, 1 passagem. Pra volta de quinta, *03/12*, de B, 1 passagem: posso reservar?";
+  assertEquals(divergenciasDeCampo(t, [{ ...ida20, trip_date: "2026-12-02" }]), []);
+  assertEquals(divergenciasDeCampo(t, [{ ...ida20, trip_date: "2026-12-04" }]), ["data_diferente_do_gravado"]);
+});
+Deno.test("d8a7fc17: 'as 3 passagens' = soma de 3 reservas de 1; acerto 71edceba mantido", () => {
+  const tres = [1, 2, 3].map(() => ({ acao: "criar" as const, trip_date: "2026-11-29", direction: "volta", quantidade: 1 }));
+  assertEquals(divergenciasDeCampo("Reservado! As três passagens de *domingo 29/11*, Volta. Onde descem?", tres), []);
+  assertEquals(divergenciasDeCampo("Reservado! As 3 passagens estão feitas para domingo 29/11, volta.", tres), []);
+  assertEquals(divergenciasDeCampo("Reservado! As 4 passagens estão feitas para domingo 29/11, volta.", tres), ["quantidade_diferente_do_gravado"]);
+  assertEquals(divergenciasDeCampo("Reservado! Sua ida de 08/12 está confirmada, 1 passagem.", [{ acao: "criar", trip_date: "2026-12-08", direction: "ida", quantidade: 3 }]), ["quantidade_diferente_do_gravado"]);
+});
+Deno.test("ccdd32ec: 'por volta das 6h' não é sentido Volta", () => {
+  const g = [{ acao: "criar" as const, trip_date: "2026-12-05", direction: "ida" }];
+  assertEquals(divergenciasDeCampo("Beleza! Pode esperar aí, a van passa por volta das 6h.", g), []);
+  assertEquals(divergenciasDeCampo("Beleza! Sua volta está reservada, a van passa por volta das 6h.", g), ["sentido_diferente_do_gravado"]);
+});
+Deno.test("afirma_*: negação não conta", () => {
+  assertEquals(confereComResultado("Ainda não reservei, preciso do nome.", []).divergencias, []);
+  assertEquals(confereComResultado("Não cancelei sua passagem, ela segue de pé.", []).divergencias, []);
+  assertEquals(confereComResultado("Cancelei sua passagem.", []).divergencias, ["afirma_cancelada_sem_gravacao"]);
+});

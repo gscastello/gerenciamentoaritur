@@ -23,29 +23,45 @@ const frase = (t: string, i: number) => {
   const fim = t.slice(i).search(/[!?\n]|\.(?!\d)/);
   return t.slice(ini, fim < 0 ? t.length : i + fim);
 };
+const NEGA = /\b(?:nao|nem|nunca|jamais|nenhum\w*)\b/i;
+const ANCORA = /\b(?:reservad|confirmad|garantid|registrad|remarcad|alterad|atualizad|cancelad|pronto|feit[oa]s?|reservei|confirmei)\w*/i;
+/** Frases do texto (já sem acento); `q` = termina em "?" (pergunta/proposta, não afirma gravação). */
+// pergunta que pede aval ao trecho proposto (diferente de "qual o nome?")
+const PROPOE = /\b(?:posso|podemos|pode|certo|ne|correto|confirm\w*|quer|ok|isso|fecha)\b/i;
+// frase que abre outro trecho ("E a volta, domingo 22/11: ...") e é seguida de "posso confirmar?"
+const TRECHO_NOVO = /^\W*(?:e|pra|para|ja|ainda)?\W*(?:a\s+)?(?:volta|ida)\b/i;
+const frases = (t: string) => [...t.matchAll(/[^.!?\n]*?(?:\.(?!\d)|[!?\n]|$)/g)].filter((m) => m[0].trim()).map((m) => ({ txt: m[0], q: m[0].trimEnd().endsWith("?") }));
 const dinheiro = (n: number) => n.toFixed(2).replace(".", ",");
 
 /** Devolve códigos curtos de divergência (sem dado pessoal). `ok` = nenhuma. */
-export function confereComResultado(texto: string, gravados: Gravado[]): { ok: boolean; divergencias: string[] } {
+export function confereComResultado(texto: string, gravados: Gravado[], contexto: Gravado[] = []): { ok: boolean; divergencias: string[] } {
   const div: string[] = [];
   const t = sem(texto);
   const fez = (a: Gravado["acao"]) => gravados.some((g) => g.acao === a);
-  if (RE_CRIOU.test(t) && !fez("criar")) div.push("afirma_criada_sem_gravacao");
-  if (RE_ALTEROU.test(t) && !fez("alterar")) div.push("afirma_alterada_sem_gravacao");
-  if (RE_CANCELOU.test(t) && !fez("cancelar")) div.push("afirma_cancelada_sem_gravacao");
+  // afirmação negada ("ainda não reservei") não é afirmação
+  const afirma = (re: RegExp) => [...t.matchAll(new RegExp(re.source, "gi"))].some((m) => !NEGA.test(frase(t, m.index ?? 0)));
+  if (afirma(RE_CRIOU) && !fez("criar")) div.push("afirma_criada_sem_gravacao");
+  if (afirma(RE_ALTEROU) && !fez("alterar")) div.push("afirma_alterada_sem_gravacao");
+  if (afirma(RE_CANCELOU) && !fez("cancelar")) div.push("afirma_cancelada_sem_gravacao");
+
+  // data/sentido só valem na frase que AFIRMA o gravado: pergunta ("...?") ou a frase logo antes de uma pergunta sem verbo de gravação é proposta de outro trecho
+  const fs = frases(t);
+  const afirmadas = fs.filter((f, i) => !f.q && !(!ANCORA.test(f.txt) && TRECHO_NOVO.test(f.txt) && fs[i + 1]?.q && PROPOE.test(fs[i + 1].txt))).map((f) => f.txt);
+  const ta = afirmadas.join(" ").replace(/\bpor volta (?:de|da|das|do|dos)\b/gi, "por_volta");
 
   const datas = gravados.map((g) => g.trip_date).filter((d): d is string => !!d);
   if (datas.length) {
     // data citada como alternativa ("a próxima é 27/12") não é a gravada
-    const dosTextos = [...t.matchAll(/\b(\d{1,2})\/(\d{1,2})\b/g)].filter((m) => !/proxim|outra|outro|alternativ|tambem|em vez/i.test(frase(t, m.index ?? 0))).map((m) => `${m[1].padStart(2, "0")}/${m[2].padStart(2, "0")}`);
-    const gravadas = datas.map((d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`);
+    const dosTextos = [...ta.matchAll(/\b(\d{1,2})\/(\d{1,2})\b/g)].filter((m) => !/proxim|outra|outro|alternativ|tambem|em vez/i.test(frase(ta, m.index ?? 0))).map((m) => `${m[1].padStart(2, "0")}/${m[2].padStart(2, "0")}`);
+    // data de outro trecho já gravado antes (contexto) também é do cliente, não invenção
+    const gravadas = [...datas, ...contexto.map((g) => g.trip_date).filter((d): d is string => !!d)].map((d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`);
     if (dosTextos.some((d) => !gravadas.includes(d))) div.push("data_diferente_do_gravado");
   }
 
-  const sentidos = new Set(gravados.map((g) => g.direction).filter(Boolean));
+  const sentidos = new Set([...gravados, ...contexto].map((g) => g.direction).filter(Boolean));
   if (sentidos.size) {
-    const ida = /\bida\b/i.test(t);
-    const volta = /\bvolta\b/i.test(t);
+    const ida = /\bida\b/i.test(ta);
+    const volta = /\bvolta\b/i.test(ta);
     if (ida !== volta && ((ida && !sentidos.has("ida")) || (volta && !sentidos.has("volta")))) div.push("sentido_diferente_do_gravado");
   }
 
@@ -53,7 +69,9 @@ export function confereComResultado(texto: string, gravados: Gravado[]): { ok: b
   if (quantidades.length) {
     // "restam 5 vagas" fala da viagem, não da reserva
     const dosTextos = [...t.matchAll(/\b(\d+|um|uma|dois|duas|tres|quatro|cinco|seis)\s+(?:passagem|passagens|vagas?|lugares?)\b/gi)].filter((m) => !/\b(?:restam?|sobram?|sobra|temos|tem|ha|disponiv\w*|livres?)\b/i.test(frase(t, m.index ?? 0))).map((m) => NUM_EXTENSO[m[1].toLowerCase()] ?? Number(m[1]));
-    if (dosTextos.some((q) => !quantidades.includes(q))) div.push("quantidade_diferente_do_gravado");
+    // "as 3 passagens" com 3 reservas de 1 no turno: vale a soma
+    const soma = quantidades.reduce((a, b) => a + b, 0);
+    if (dosTextos.some((q) => !quantidades.includes(q) && q !== soma)) div.push("quantidade_diferente_do_gravado");
   }
 
   const campos = gravados.flatMap((g) => [g.valor, g.valor_unitario, g.valor_total]);
@@ -66,8 +84,8 @@ export function confereComResultado(texto: string, gravados: Gravado[]): { ok: b
 }
 
 /** Só os códigos de campo (data, sentido, quantidade, valor): os que barram a resposta. */
-export const divergenciasDeCampo = (texto: string, gravados: Gravado[]): string[] =>
-  confereComResultado(texto, gravados).divergencias.filter((d) => !d.startsWith("afirma_"));
+export const divergenciasDeCampo = (texto: string, gravados: Gravado[], contexto: Gravado[] = []): string[] =>
+  confereComResultado(texto, gravados, contexto).divergencias.filter((d) => !d.startsWith("afirma_"));
 
 const PEDIDO_DO_BARRAMENTO: Record<string, string> = {
   data_diferente_do_gravado: "uma data que não é a gravada",
