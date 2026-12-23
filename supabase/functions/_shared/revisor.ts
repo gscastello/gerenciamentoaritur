@@ -373,7 +373,7 @@ async function abrirPendencia(customerId: string, telefone: string, detalhe: str
 }
 
 /** Aviso de ação do bot ao cliente (mesma chave das confirmações). Falha não desfaz a alteração. */
-async function avisarTexto(chatwoot: number, texto: string): Promise<boolean> {
+export async function avisarTexto(chatwoot: number, texto: string): Promise<boolean> {
   try {
     if (!(await avisoLigado())) return false;
     await chatwootClient.postMessage(chatwoot, texto);
@@ -389,7 +389,7 @@ async function avisoLigado(): Promise<boolean> {
   return data?.value?.ativo !== false;
 }
 
-async function avisarCliente(chatwoot: number, reservas: ReservaRevisada[], nome: string | null, hoje: string) {
+export async function avisarCliente(chatwoot: number, reservas: ReservaRevisada[], nome: string | null, hoje: string) {
   const { data: cfg } = await supabaseAdmin.from("settings").select("value").eq("key", "agendado_confirmacao").maybeSingle();
   if (cfg?.value?.ativo === false) return;
   const { data: pontos } = await supabaseAdmin.from("route_points").select("code, name").is("deleted_at", null);
