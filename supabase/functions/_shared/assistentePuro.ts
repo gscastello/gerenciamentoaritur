@@ -9,6 +9,7 @@
 
 import { normalizarTexto, palavraParecida } from "./grafia.ts";
 import { REGRA_DO_LUGAR } from "./ladoDaRota.ts";
+import { avaliarMemoria, CATEGORIAS_MEMORIA, LIMITES, MENSAGEM_MEMORIA } from "./memoriaPura.ts";
 
 import { custoUsd, MODELOS, type Uso } from "./custoPuro.ts";
 
@@ -155,7 +156,14 @@ export type AcaoCostume = {
   desembarque: string | null;
 };
 export type AcaoInstruirCliente = { tipo: "instruir_cliente"; cliente_id: string; cliente_nome: string; texto: string };
+/** Memória da administração (passo 4.8): guardar, corrigir e remover só valem depois do "Confirmar". `versao` = atualizado_em lido ao propor. */
+export type AcaoMemoriaSalvar = { tipo: "memoria_salvar"; conteudo: string; categoria: string; escopo: "pessoal" | "global"; relevancia: number; expira_em: string | null };
+export type AcaoMemoriaCorrigir = Omit<AcaoMemoriaSalvar, "tipo"> & { tipo: "memoria_corrigir"; memoria_id: string; anterior: string; versao: string };
+export type AcaoMemoriaRemover = { tipo: "memoria_remover"; memoria_id: string; categoria: string; anterior: string; versao: string };
 export type Acao = (
+  | AcaoMemoriaSalvar
+  | AcaoMemoriaCorrigir
+  | AcaoMemoriaRemover
   | AcaoCriar
   | AcaoMudar
   | AcaoCancelar
@@ -275,6 +283,35 @@ export function validarLugar(a: Record<string, unknown>): { ok: true; acao: Acao
   if (cidade === "sao_luis" && !bairro) return { ok: false, erro: "Em São Luís, diga o bairro (nome da tabela)." };
   return { ok: true, acao: { tipo: "ensinar_lugar", cidade, nome, bairro: cidade === "sao_luis" ? bairro : null } };
 }
+
+/**
+ * Confere a memória que o assistente propõe guardar ou corrigir (o servidor confere de novo): telefone, tempo relativo sem validade,
+ * crítica e global só admin. `validade_dias` (1 a 90) vira `expira_em`. Sem prova de quem pediu, nada é proposto.
+ */
+export function validarMemoria(
+  a: Record<string, unknown>,
+  papel: string,
+  agora: Date,
+): { ok: true; acao: Omit<AcaoMemoriaSalvar, "tipo"> } | { ok: false; erro: string } {
+  const conteudo = txt(a.conteudo, LIMITES.maxLetras);
+  const dias = a.validade_dias == null ? null : Number(a.validade_dias);
+  if (dias != null && !(Number.isInteger(dias) && dias >= 1 && dias <= LIMITES.validadeMaxDias)) {
+    return { ok: false, erro: `Validade em dias de 1 a ${LIMITES.validadeMaxDias}.` };
+  }
+  const expiraEm = dias == null ? null : new Date(agora.getTime() + dias * 86_400_000);
+  const escopo = a.escopo === "global" ? "global" : "pessoal";
+  const rel = a.relevancia == null ? 3 : Number(a.relevancia);
+  if (!Number.isInteger(rel) || rel < 1 || rel > 5) return { ok: false, erro: "Relevância de 1 a 5." };
+  const r = avaliarMemoria({ conteudo: conteudo ?? "", categoria: String(a.categoria ?? ""), escopo, relevancia: rel, expiraEm }, papel, agora);
+  if (!r.ok) return { ok: false, erro: MENSAGEM_MEMORIA[r.codigo] ?? ERRO_DE_MEMORIA[r.codigo] ?? "A memória não pode ser guardada." };
+  return { ok: true, acao: { conteudo: conteudo as string, categoria: String(a.categoria), escopo, relevancia: rel, expira_em: expiraEm ? expiraEm.toISOString() : null } };
+}
+const ERRO_DE_MEMORIA: Record<string, string> = {
+  MEMORIA_GLOBAL_SO_ADMIN: "Só o admin guarda memória global.",
+  MEMORIA_CRITICA_SO_ADMIN: "Memória sobre preço, horário, vaga, cancelamento, permissão, fato ou regra só o admin guarda.",
+  SEM_PERMISSAO: "Seu papel não guarda memória.",
+};
+export const CATEGORIAS_DA_MEMORIA = CATEGORIAS_MEMORIA;
 
 /** Onde está o erro registrado para o Claude (issue #516, tabela bot_correcoes). */
 export const AREAS_DE_CORRECAO = ["leitura_agendado", "resposta_ao_cliente", "revisor", "transcricao", "assistente", "app", "outro"] as const;
@@ -401,6 +438,9 @@ const brl = (n: number) => `R$ ${n.toFixed(2).replace(".", ",")}`;
 
 /** Texto do cartão de confirmação no app. */
 export function descreverAcao(a: Acao, nomesDosPontos: Record<string, string> = {}): string {
+  if (a.tipo === "memoria_salvar") return `Guardar na memória (${a.escopo}): ${a.conteudo}`;
+  if (a.tipo === "memoria_corrigir") return `Corrigir a memória: ${a.anterior} → ${a.conteudo}`;
+  if (a.tipo === "memoria_remover") return `Esquecer a memória: ${a.anterior}`;
   if (a.tipo === "ensinar") return `Ensinar ao bot (${NOME_DO_TIPO[a.licao_tipo]}): ${a.titulo} — ${a.conteudo}`;
   if (a.tipo === "instruir_cliente") return `Guardar sobre ${a.cliente_nome}: ${a.texto}`;
   if (a.tipo === "costume") {
@@ -514,6 +554,11 @@ REGRAS DE RESERVA (as mesmas do app)
   pergunte qual, dizendo o dia, o sentido e o embarque de cada uma.
 - Data relativa ("amanhã", "sexta") pela data de hoje informada. Ambíguo? Pergunte uma coisa só.
 - Nunca mande mensagem ao cliente; você não tem como. Nunca apague nada (cancelar é mudar o status).
+
+MEMÓRIA DA ADMINISTRAÇÃO (o que a equipe pede para lembrar)
+- "Lembre que...", "anote que...": proponha propor_memoria_salvar com uma frase geral (categoria da lista da ferramenta). A memória é só contexto: nunca muda preço, vaga, horário nem permissão. Sem telefone ou documento; o que é de hoje ou desta semana precisa de validade_dias.
+- "O que você sabe sobre...", "o que eu te pedi para lembrar?": use consultar_memoria (só lê, responda direto). Para corrigir ou esquecer, consulte primeiro, pegue o id e proponha propor_memoria_corrigir ou propor_memoria_remover. Nada muda sem o "Confirmar".
+- Isso não é ensinar o bot: o que o bot do WhatsApp deve saber continua sendo propor_licao e propor_lugar.
 
 NÚMEROS DO FINANCEIRO (ferramenta financeiro)
 - Lucro/resultado = receita − despesa dos LANÇAMENTOS do Financeiro. Por sentido (Ida/Volta), por viagem, ticket médio e quem mais viaja vêm das RESERVAS do app.
@@ -806,6 +851,54 @@ export const FERRAMENTAS_DO_ASSISTENTE = [
       },
       required: ["cliente_id", "texto"],
     },
+  },
+  {
+    name: "consultar_memoria",
+    description:
+      "Consulta a memória da administração (o que a equipe pediu para lembrar): as suas e, para o admin, as globais. Só lê. Use para 'o que você sabe sobre...' e para achar o id antes de corrigir ou esquecer.",
+    input_schema: {
+      type: "object",
+      properties: {
+        busca: { type: "string", description: "palavra ou trecho a procurar" },
+        categoria: { type: "string", enum: [...CATEGORIAS_MEMORIA] },
+      },
+    },
+  },
+  {
+    name: "propor_memoria_salvar",
+    description:
+      "Propõe guardar na memória da administração algo que a equipe pediu para lembrar ('lembre que...'). Só contexto: nunca muda preço, vaga, horário nem permissão. Sem telefone nem documento. Informação de hoje/semana precisa de validade_dias.",
+    input_schema: {
+      type: "object",
+      properties: {
+        conteudo: { type: "string", description: "a memória numa ou duas frases (10 a 800 letras)" },
+        categoria: { type: "string", enum: [...CATEGORIAS_MEMORIA] },
+        escopo: { type: "string", enum: ["pessoal", "global"], description: "pessoal (padrão) ou global (só admin)" },
+        relevancia: { type: "integer", description: "1 a 5 (padrão 3)" },
+        validade_dias: { type: "integer", description: "de 1 a 90; obrigatório se a informação vence (hoje, amanhã, esta semana)" },
+      },
+      required: ["conteudo", "categoria"],
+    },
+  },
+  {
+    name: "propor_memoria_corrigir",
+    description: "Propõe corrigir o texto de uma memória que a pessoa já tem (use o id de consultar_memoria). O texto anterior fica guardado para desfazer.",
+    input_schema: {
+      type: "object",
+      properties: {
+        memoria_id: { type: "string" },
+        conteudo: { type: "string", description: "o texto novo, completo" },
+        categoria: { type: "string", enum: [...CATEGORIAS_MEMORIA] },
+        relevancia: { type: "integer" },
+        validade_dias: { type: "integer" },
+      },
+      required: ["memoria_id", "conteudo", "categoria"],
+    },
+  },
+  {
+    name: "propor_memoria_remover",
+    description: "Propõe esquecer uma memória ('esqueça isso'): o texto é apagado de verdade (use o id de consultar_memoria).",
+    input_schema: { type: "object", properties: { memoria_id: { type: "string" } }, required: ["memoria_id"] },
   },
   {
     name: "propor_lugar",

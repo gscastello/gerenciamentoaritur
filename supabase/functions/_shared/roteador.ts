@@ -24,6 +24,8 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
   financeiro: consulta("financeiro"),
   conferir_agendados: consulta("conferir_agendados"),
   endereco_de_costume: consulta("endereco_de_costume"),
+  // memória da administração (207): consultar lê direto; guardar, corrigir e esquecer só por proposta confirmada
+  consultar_memoria: consulta("consultar_memoria"),
   // fila de correções do Claude: grava em bot_correcoes, nunca em reserva (por isso preparação, não execução)
   registrar_correcao: { motor: "assistente", natureza: "preparacao", operacao: "registrar_correcao" },
   propor_reserva: propor("criar"),
@@ -34,6 +36,9 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
   propor_costume: propor("costume"),
   propor_instrucao_cliente: propor("instruir_cliente"),
   propor_resolver_pendencia: propor("resolver_pendencia"),
+  propor_memoria_salvar: propor("memoria_salvar"),
+  propor_memoria_corrigir: propor("memoria_corrigir"),
+  propor_memoria_remover: propor("memoria_remover"),
   // ensinar o atendente: proposta do motor Arion (as RPCs são do Arion), executada pelo mesmo executor
   propor_licao: propor("ensinar", "arion"),
   propor_lugar: propor("ensinar_lugar", "arion"),
@@ -55,6 +60,9 @@ export const ROTAS_DE_EXECUCAO: Readonly<Record<TipoDeProposta, Rota>> = {
   resolver_pendencia: { motor: "assistente", natureza: "execucao", operacao: "resolver_pendencia", tipo: "resolver_pendencia" },
   ensinar: { motor: "arion", natureza: "execucao", operacao: "ensinar", tipo: "ensinar" },
   ensinar_lugar: { motor: "arion", natureza: "execucao", operacao: "ensinar_lugar", tipo: "ensinar_lugar" },
+  memoria_salvar: { motor: "assistente", natureza: "execucao", operacao: "memoria_salvar", tipo: "memoria_salvar" },
+  memoria_corrigir: { motor: "assistente", natureza: "execucao", operacao: "memoria_corrigir", tipo: "memoria_corrigir" },
+  memoria_remover: { motor: "assistente", natureza: "execucao", operacao: "memoria_remover", tipo: "memoria_remover" },
 };
 
 export type Roteada = { ok: true; rota: Rota } | { ok: false; codigo: "FERRAMENTA_DESCONHECIDA"; erro: string };

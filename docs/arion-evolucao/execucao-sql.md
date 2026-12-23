@@ -127,6 +127,19 @@ nasce em `revisao` (só admin ativa); 200 por pessoa e 500 globais. Remover = `r
 Decisões: sem job de purga (o texto já some na remoção; vencida só some das consultas); `rpc_assistente_decidir` e `fn_assistente_pode` NÃO mudaram (passo 4.8, migração 207);
 o plano citava 8 categorias de memória e estado `expirada`: seguiu-se a ordem recebida (nove categorias do conhecimento, estado `revisao`). Não coberto: concorrência real, UI.
 
+## Memória pela conversa (migração 207 e teste 26, #841 passo 4.8)
+
+Rodada local completa em 22/12/2026: 198 arquivos de migração, 0 quebrados; todos os testes OK (inclui o novo 26 e o 25 ajustado), menos 04b e 07b (conhecidas).
+`rpc_assistente_decidir` = corpo da 196 (nenhuma migração 197-206 o redefiniu) + o passo 5b (a memória que será corrigida ou removida trava com `for update` e
+tem de estar na versão da proposta: `args.p_versao` = `atualizado_em` lido ao propor; senão `expirada/MEMORIA_MUDOU`) + os ramos `memoria_salvar`, `memoria_corrigir`,
+`memoria_remover`, que só chamam `rpc_memoria_salvar`/`rpc_memoria_estado` da 206 com `p.user_id` (ator verificado por `fn_ator_efetivo`). O código da recusa da 206 vai no
+começo da mensagem (`fn_memoria_exige_sucesso`) e entra na lista de códigos do `v_codigo`. `rpc_assistente_propor` = corpo da 203 + tipos novos na lista + as conferências da memória ao propor.
+Novos: `rpc_memoria_obter(p_actor, p_id, p_travar)` (só service_role, mesmo recorte de visibilidade da listagem), `fn_memoria_exige_sucesso`, `fn_assistente_pode` com os 3 tipos
+(admin e atendente), checks de `assistente_propostas.tipo` e `bot_operacoes.acao`. O teste 25 passou a aceitar `rpc_memoria_obter` entre as funções que leem a tabela.
+Decisões: o texto da memória fica em `assistente_propostas.args/resumo` (a proposta é imutável e nunca se apaga), então a remoção apaga o texto da memória, mas a proposta que
+o guardou continua com ele; o cartão de remoção mostra só 40 letras. Retenção/limpeza das propostas é decisão do dono. Aplicar sempre em ordem: reaplicar a 196 ou a 203 depois
+desta devolve as versões sem memória. Não coberto: concorrência real e a execução com o modelo de IA (o Assistente escolhe as ferramentas; o teste cobre validação, cartão, rotas e papéis).
+
 ## O que o ambiente local NÃO cobre
 
 - **RLS/Auth reais do Supabase**: `auth.users`, `auth.uid()`, `auth.jwt()`, `auth.role()` são stubs mínimos; roles `anon`,

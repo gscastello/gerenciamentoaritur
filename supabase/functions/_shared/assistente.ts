@@ -43,6 +43,7 @@ import {
   validarCorrecao,
   validarCostume,
   validarInstrucaoDoCliente,
+  validarMemoria,
 } from "./assistentePuro.ts";
 import { autorizar, ferramentasPermitidas } from "./autorizacaoPura.ts";
 import { rotasUsadas, rotear } from "./roteador.ts";
@@ -579,6 +580,47 @@ async function executarFerramenta(nome: string, a: Linha, ctx: Contexto): Promis
       ctx.acoes.push(acao);
       return { ok: true, proposta: descreverAcao(acao, ctx.nomesDosPontos) };
     }
+    case "consultar_memoria": {
+      // só leitura, escopada ao ator: RPC só de service_role com o usuário já verificado em p_actor
+      const { data, error } = await supabaseAdmin.rpc("rpc_memoria_listar", {
+        p_actor: ctx.userId,
+        p_busca: a.busca ? String(a.busca).slice(0, 100) : null,
+        p_categoria: a.categoria ? String(a.categoria) : null,
+        p_estado: null,
+        p_limite: 20,
+      });
+      if (error || !data?.success) return { ok: false, erro: codigoParaTexto(String(data?.codigo ?? "FALHOU")) };
+      return {
+        ok: true,
+        memorias: (data.itens as Linha[]).map((m) => ({
+          id: m.id, texto: m.conteudo, categoria: m.categoria, escopo: m.escopo, estado: m.estado, relevancia: m.relevancia, vale_ate: m.expira_em,
+        })),
+      };
+    }
+    case "propor_memoria_salvar":
+    case "propor_memoria_corrigir":
+    case "propor_memoria_remover": {
+      let item: Linha | null = null;
+      if (nome !== "propor_memoria_salvar") {
+        const id = String(a.memoria_id ?? "");
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return { ok: false, erro: "Use consultar_memoria e passe o memoria_id." };
+        const { data } = await supabaseAdmin.rpc("rpc_memoria_obter", { p_actor: ctx.userId, p_id: id });
+        if (!data?.success) return { ok: false, erro: codigoParaTexto(String(data?.codigo ?? "MEMORIA_NAO_ENCONTRADA")) };
+        item = data.item as Linha;
+      }
+      if (nome === "propor_memoria_remover" && item) {
+        const acao: Acao = { tipo: "memoria_remover", memoria_id: item.id, categoria: item.categoria, anterior: item.conteudo, versao: item.atualizado_em, id: crypto.randomUUID() };
+        ctx.acoes.push(acao);
+        return { ok: true, proposta: descreverAcao(acao, ctx.nomesDosPontos) };
+      }
+      const v = validarMemoria(item ? { ...a, escopo: item.escopo } : a, ctx.papel, new Date());
+      if (!v.ok) return { ok: false, erro: v.erro };
+      const acao: Acao = item
+        ? { ...v.acao, tipo: "memoria_corrigir", memoria_id: item.id, anterior: item.conteudo, versao: item.atualizado_em, id: crypto.randomUUID() }
+        : { ...v.acao, tipo: "memoria_salvar", id: crypto.randomUUID() };
+      ctx.acoes.push(acao);
+      return { ok: true, proposta: descreverAcao(acao, ctx.nomesDosPontos) };
+    }
     case "propor_licao":
     case "propor_lugar": {
       const v = nome === "propor_licao" ? validarLicao(a) : validarLugar(a);
@@ -813,6 +855,17 @@ async function propostaDaAcao(a: Acao, ctx: Contexto): Promise<PropostaParaGrava
       return { ...base, tipo: "ensinar", args: { p_tipo: a.licao_tipo, p_titulo: a.titulo, p_conteudo: a.conteudo } };
     case "ensinar_lugar":
       return { ...base, tipo: "ensinar_lugar", args: { p_cidade: a.cidade, p_nome: a.nome, p_bairro: a.bairro } };
+    case "memoria_salvar":
+      return { ...base, tipo: "memoria_salvar", args: { p_conteudo: a.conteudo, p_categoria: a.categoria, p_escopo: a.escopo, p_relevancia: a.relevancia, p_expira_em: a.expira_em } };
+    case "memoria_corrigir":
+      return {
+        ...base,
+        tipo: "memoria_corrigir",
+        alvoId: a.memoria_id,
+        args: { p_conteudo: a.conteudo, p_categoria: a.categoria, p_escopo: a.escopo, p_relevancia: a.relevancia, p_expira_em: a.expira_em, p_versao: a.versao },
+      };
+    case "memoria_remover":
+      return { ...base, tipo: "memoria_remover", alvoId: a.memoria_id, args: { p_versao: a.versao } };
   }
 }
 

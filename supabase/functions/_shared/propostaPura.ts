@@ -2,10 +2,12 @@
 // (passo 1.6). Regra de preço (prompt mestre 3.2): `valor_dito` NUNCA vira p_unit_price; é guardado à parte
 // (valorSolicitado) e só vira preço por exceção aprovada no banco. Sem preço na tabela = null + a_confirmar, nunca 0.
 import { type Acao, type AcaoCriar, type AcaoMudar, NOME_DA_CIDADE_DO_LUGAR, NOME_DO_TIPO } from "./assistentePuro.ts";
+import { MENSAGEM_MEMORIA } from "./memoriaPura.ts";
 
 export type TipoDeProposta =
   | "criar" | "mudar" | "cancelar" | "lancar_rascunho" | "descartar_rascunho"
-  | "costume" | "instruir_cliente" | "ensinar" | "ensinar_lugar" | "resolver_pendencia";
+  | "costume" | "instruir_cliente" | "ensinar" | "ensinar_lugar" | "resolver_pendencia"
+  | "memoria_salvar" | "memoria_corrigir" | "memoria_remover";
 export type EstadoDaProposta = "aguardando" | "concluida" | "falhou" | "recusada" | "expirada" | "substituida";
 export type PropostaParaGravar = {
   tipo: TipoDeProposta;
@@ -109,6 +111,15 @@ const TEXTOS: Record<string, string> = {
   RECUSADA: "Proposta recusada. Nada foi alterado.",
   SUBSTITUICAO_INVALIDA: "Não encontrei a proposta que você quer corrigir. Nada foi criado.",
   PROPOSTA_JA_DECIDIDA: "A proposta que você quer corrigir já foi decidida ou venceu. Nada foi criado; peça de novo.",
+  // memória da administração (207): as frases do servidor (memoriaPura) e os códigos de papel, escopo, versão e limite
+  ...MENSAGEM_MEMORIA,
+  MEMORIA_NAO_ENCONTRADA: "Não encontrei essa memória (ela pode ter sido removida ou não ser sua).",
+  MEMORIA_MUDOU: "A memória mudou depois da proposta. Consulte de novo e peça outra vez.",
+  MEMORIA_GLOBAL_SO_ADMIN: "Só o admin guarda memória global.",
+  MEMORIA_CRITICA_SO_ADMIN: "Memória sobre preço, horário, vaga, cancelamento, permissão, fato ou regra só o admin guarda.",
+  LIMITE_DE_MEMORIAS: "Limite de memórias atingido: arquive ou remova alguma antes.",
+  PARAMETRO_INVALIDO: "Pedido de memória inválido.",
+  SEM_IDENTIDADE: "Não consegui identificar quem pediu.",
 };
 export function codigoParaTexto(codigo: string): string {
   return TEXTOS[String(codigo ?? "").toUpperCase()] ?? TEXTOS.FALHOU;
@@ -126,6 +137,11 @@ const dia = (iso: string) => iso.split("-").reverse().slice(0, 2).join("/");
 const sentidoTxt = (s: unknown) => (s === "ida" ? "Ida" : s === "volta" ? "Volta" : null);
 const real = (n: unknown) => (typeof n === "number" && Number.isFinite(n) ? `R$ ${n.toFixed(2).replace(".", ",")}` : null);
 const viagem = (data: unknown, sentido: unknown) => [sentidoTxt(sentido), typeof data === "string" ? dia(data) : null].filter(Boolean).join(" ") || null;
+const NOME_DA_CATEGORIA: Record<string, string> = {
+  fato: "Fato", localidade: "Lugar", endereco: "Endereço", apelido: "Apelido", regra_operacional: "Regra da operação", linguagem: "Jeito de falar",
+  preferencia_atendimento: "Preferência de atendimento", instrucao_cliente: "Instrução sobre cliente", procedimento: "Procedimento",
+};
+const validade = (iso: string | null) => (iso ? dia(iso.slice(0, 10)) : null);
 /** A linha é "Rótulo: valor" e o parser do cartão corta a primeira linha em "→": sem quebra de linha, sem seta. */
 const limpo = (v: unknown) => String(v ?? "").replace(/\s*\n\s*/g, " ").replace(/→/g, ">").trim();
 
@@ -158,6 +174,15 @@ export function cabecalhoDaProposta(a: Acao, nomes: Record<string, string> = {},
       break;
     case "ensinar_lugar":
       out.push(["Lugar", a.nome]);
+      break;
+    case "memoria_salvar":
+      out.push(["Memória", NOME_DA_CATEGORIA[a.categoria] ?? a.categoria], ["Valerá para", a.escopo === "global" ? "toda a administração" : "só você"]);
+      break;
+    case "memoria_corrigir":
+      out.push(["Memória", NOME_DA_CATEGORIA[a.categoria] ?? a.categoria], ["Código", curto(a.memoria_id)]);
+      break;
+    case "memoria_remover":
+      out.push(["Memória", NOME_DA_CATEGORIA[a.categoria] ?? a.categoria], ["Código", curto(a.memoria_id)]);
       break;
   }
   return out.filter((x): x is [string, string] => !!x[1]).map(([r, v]) => [r, limpo(v)]);
@@ -206,6 +231,17 @@ export function camposDaProposta(a: Acao, nomes: Record<string, string> = {}, o?
       break;
     case "ensinar_lugar":
       novo("Fica em", null, a.cidade === "sao_luis" ? `bairro ${a.bairro} (São Luís)` : NOME_DA_CIDADE_DO_LUGAR[a.cidade]);
+      break;
+    case "memoria_salvar":
+      novo("Texto", null, a.conteudo);
+      novo("Vale até", null, validade(a.expira_em));
+      break;
+    case "memoria_corrigir":
+      novo("Texto", a.anterior, a.conteudo);
+      novo("Vale até", null, validade(a.expira_em));
+      break;
+    case "memoria_remover":
+      novo("Texto", a.anterior.length > 40 ? `${a.anterior.slice(0, 40)}...` : a.anterior, "será esquecido (o texto é apagado)");
       break;
     case "cancelar":
     case "lancar_rascunho":

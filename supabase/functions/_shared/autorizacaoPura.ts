@@ -20,6 +20,9 @@ export const PAPEIS_POR_TIPO: Readonly<Record<TipoDeProposta | "solicitar_exceca
   ensinar: ADMIN_E_ATENDENTE,
   ensinar_lugar: ADMIN_E_ATENDENTE,
   resolver_pendencia: ADMIN_E_ATENDENTE,
+  memoria_salvar: ADMIN_E_ATENDENTE,
+  memoria_corrigir: ADMIN_E_ATENDENTE,
+  memoria_remover: ADMIN_E_ATENDENTE,
   solicitar_excecao_preco: ADMIN_E_ATENDENTE,
   aprovar_excecao_preco: ["admin"],
 };
@@ -37,6 +40,7 @@ export const PAPEIS_DA_FERRAMENTA: Readonly<Record<string, Papeis>> = {
   financeiro: ["admin", "financeiro"],
   conferir_agendados: ["admin"],
   endereco_de_costume: EQUIPE,
+  consultar_memoria: ADMIN_E_ATENDENTE, // financeiro e motorista não têm memória administrativa
   registrar_correcao: EQUIPE,
   rpc_arion_painel: ["admin"],
   rpc_arion_qualidade: ["admin"],

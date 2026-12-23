@@ -170,9 +170,9 @@ begin
   assert not exists (
     select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
      where n.nspname = 'public' and p.prosrc ilike '%arion_memoria%'
-       and p.proname not in ('rpc_memoria_salvar', 'rpc_memoria_estado', 'rpc_memoria_listar')),
+       and p.proname not in ('rpc_memoria_salvar', 'rpc_memoria_estado', 'rpc_memoria_listar', 'rpc_memoria_obter')),
     '10: só as RPCs da memória leem a tabela: ' || (select string_agg(p.proname, ', ') from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-       where n.nspname = 'public' and p.prosrc ilike '%arion_memoria%' and p.proname not in ('rpc_memoria_salvar', 'rpc_memoria_estado', 'rpc_memoria_listar'));
+       where n.nspname = 'public' and p.prosrc ilike '%arion_memoria%' and p.proname not in ('rpc_memoria_salvar', 'rpc_memoria_estado', 'rpc_memoria_listar', 'rpc_memoria_obter'));
   assert not exists (select 1 from pg_policies where tablename <> 'arion_memoria' and (qual ilike '%arion_memoria%' or with_check ilike '%arion_memoria%')), '10b: nenhuma política lê a memória';
 
   raise exception 'OK: memória validada pelo servidor, crítica só admin e em revisão, escopo e RLS, remoção apaga o texto, limites, ninguém mais lê a tabela';
