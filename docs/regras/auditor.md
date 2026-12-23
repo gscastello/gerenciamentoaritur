@@ -10,3 +10,12 @@ conectores), no mesmo ambiente dos resumos. O `auditor_routine_id` já está no 
 2. Na rotina, adicionar o gatilho de API e guardar o token no Vault como `auditor_fire_token`.
 
 Sem o token de disparo, nada roda. O texto do prompt vive na própria rotina.
+
+## Categoria e gravidade do achado (`database/232`)
+
+A rotina deve mandar, em `fn_auditor_registrar`, `p_categoria` e `p_gravidade` (opcionais):
+
+- `p_categoria`: `real` (problema que a equipe precisa resolver: abre tarefa) | `sem_conversa` | `desembarque` | `ruido` | `outro` (só registram, sem tarefa).
+- `p_gravidade`: `baixa` | `media` | `alta` (vale na tarefa de categoria `real`).
+
+Sem categoria (auditor antigo) ou com valor desconhecido, o banco usa a regex de texto livre da 230 como rede de segurança. Não dependa dela: envie a categoria.
