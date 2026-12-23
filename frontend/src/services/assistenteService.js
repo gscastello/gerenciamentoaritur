@@ -5,35 +5,58 @@
 // gravações (cada proposta fica no banco com id e validade). Gravar é outra
 // chamada (`decidir`), só com o id da proposta e "confirmar" | "recusar".
 
+import { SEM_CONEXAO, SEM_CONEXAO_DECIDIR, erroDeRede } from "../domain/arion";
 import { ServiceError, getCurrentUserId, supabase } from "../lib/supabaseClient";
 
-async function chamar(body, { aceitaFalha = false } = {}) {
+/** `codigo` do servidor (ex.: SUBSTITUICAO_INVALIDA) fica no erro para a tela decidir o que dizer. */
+function erroDoServidor(msg, { cause, retryable, codigo, rede } = {}) {
+  const e = new ServiceError(msg, { cause, retryable });
+  if (codigo) e.codigo = codigo;
+  if (rede) e.rede = true;
+  return e;
+}
+
+async function chamar(body, { aceitaFalha = false, semConexao = SEM_CONEXAO } = {}) {
   const { data, error } = await supabase.functions.invoke("assistente", { body });
   if (error) {
+    // FunctionsFetchError: a chamada nem chegou (ou a resposta se perdeu)
+    if (erroDeRede(error))
+      throw erroDoServidor(semConexao, { cause: error, retryable: false, rede: true });
     let msg = error.message;
+    let codigo = null;
     try {
       const corpo = await error.context?.json?.();
       if (corpo?.message) msg = corpo.message;
+      codigo = corpo?.codigo ?? null;
     } catch {
       /* usa error.message */
     }
-    throw new ServiceError(msg || "O assistente não respondeu.", {
+    throw erroDoServidor(msg || "O assistente não respondeu.", {
       cause: error,
       retryable: /fetch|network|timeout/i.test(msg || ""),
+      codigo,
     });
   }
   if (!data?.success && !aceitaFalha) {
-    throw new ServiceError(data?.message || "O assistente não conseguiu atender.", {
+    throw erroDoServidor(data?.message || "O assistente não conseguiu atender.", {
       retryable: false,
+      codigo: data?.codigo,
     });
   }
   return data;
 }
 
 export const assistenteService = {
-  /** @param {{papel: "usuario"|"assistente", texto: string}[]} mensagens */
-  async conversar(mensagens) {
-    const data = await chamar({ modo: "conversar", mensagens });
+  /**
+   * @param {{papel: "usuario"|"assistente", texto: string}[]} mensagens
+   * @param {{corrigeId?: string|null}} [opcoes] corrigeId: proposta que o pedido corrige (o servidor troca só ela)
+   */
+  async conversar(mensagens, { corrigeId = null } = {}) {
+    const data = await chamar({
+      modo: "conversar",
+      mensagens,
+      ...(corrigeId ? { corrige_proposta_id: corrigeId } : {}),
+    });
     return {
       texto: data.texto ?? "",
       acoes: data.acoes ?? [],
@@ -141,7 +164,7 @@ export const assistenteService = {
   async decidir(propostaId, decisao) {
     const data = await chamar(
       { modo: "decidir", proposta_id: propostaId, decisao },
-      { aceitaFalha: true },
+      { aceitaFalha: true, semConexao: SEM_CONEXAO_DECIDIR },
     );
     return {
       ok: data.success === true,

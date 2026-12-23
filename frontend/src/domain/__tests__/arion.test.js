@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
   ESTADOS_DO_PERSONAGEM,
+  SEM_CONEXAO,
+  SEM_CONEXAO_DECIDIR,
+  correcaoRecusada,
+  erroDeRede,
   estadoDoPersonagem,
   historicoUnificado,
   horaEmFortaleza,
   mensagemDeFalha,
   nivelDeAutonomia,
+  resumoCurto,
   saudacaoContextual,
+  substituirDuplicadas,
   sugestoesDoMomento,
 } from "../arion.js";
 
@@ -223,11 +229,39 @@ describe("sugestoesDoMomento", () => {
 
 describe("mensagemDeFalha", () => {
   it("sem rede", () => {
-    const msg = "Sem conexão. Nada foi enviado; tente de novo.";
+    const msg = "Sem conexão. Nada foi enviado.";
+    expect(SEM_CONEXAO).toBe(msg);
     expect(mensagemDeFalha({ retryable: true, message: "x" })).toBe(msg);
     expect(mensagemDeFalha(new Error("Failed to fetch"))).toBe(msg);
     expect(mensagemDeFalha(new Error("NetworkError when attempting"))).toBe(msg);
     expect(mensagemDeFalha(new Error("timeout"))).toBe(msg);
+    expect(mensagemDeFalha(new Error("Failed to send a request to the Edge Function"))).toBe(msg);
+    const fetchErro = new Error("x");
+    fetchErro.name = "FunctionsFetchError";
+    expect(mensagemDeFalha(fetchErro)).toBe(msg);
+  });
+
+  it("erroDeRede reconhece só falta de rede", () => {
+    expect(erroDeRede({ rede: true })).toBe(true);
+    expect(erroDeRede({ name: "FunctionsFetchError", message: "" })).toBe(true);
+    expect(erroDeRede(new Error("Load failed"))).toBe(true);
+    expect(erroDeRede(new Error("Sem conexão. Nada foi enviado."))).toBe(true);
+    expect(erroDeRede(new Error("Negado"))).toBe(false);
+    expect(erroDeRede(null)).toBe(false);
+    expect(SEM_CONEXAO_DECIDIR).toBe(
+      "Sem conexão. Se você já confirmou, confira o cartão antes de tentar de novo.",
+    );
+  });
+
+  it("correção recusada pelo servidor diz que nada foi alterado", () => {
+    for (const codigo of ["SUBSTITUICAO_INVALIDA", "PROPOSTA_JA_DECIDIDA"]) {
+      expect(correcaoRecusada({ codigo })).toBe(true);
+      expect(mensagemDeFalha({ codigo, message: "x", retryable: true })).toBe(
+        "Essa proposta já foi decidida; nada foi alterado.",
+      );
+    }
+    expect(correcaoRecusada({ codigo: "OUTRO" })).toBe(false);
+    expect(correcaoRecusada(null)).toBe(false);
   });
 
   it("403", () => {
@@ -270,6 +304,21 @@ describe("historicoUnificado", () => {
       pendentes: [],
       operacoes: [],
     });
+  });
+
+  it("aguardando já vencida (expira_em) vai para erros como expirada; a que vale segue pendente", () => {
+    const r = h([
+      {
+        propostas: [
+          prop("v", "mudar", "aguardando", { expira_em: PASSADO }),
+          prop("w", "mudar", "aguardando", { expira_em: FUTURO }),
+          prop("x", "mudar", "aguardando", { expira_em: new Date(AGORA).toISOString() }),
+        ],
+      },
+    ]);
+    expect(r.pendentes.map((i) => i.id)).toEqual(["w"]);
+    expect(r.erros.map((i) => i.id).sort()).toEqual(["v", "x"]);
+    expect(r.erros.find((i) => i.id === "v").estado).toBe("expirada");
   });
 
   it("cada seção, com operação nula e aviso de interrompida", () => {
@@ -377,5 +426,60 @@ describe("historicoUnificado", () => {
       resumo: "Nova reserva",
       quando: "2026-12-22T10:00:00Z",
     });
+  });
+});
+
+describe("substituirDuplicadas", () => {
+  const desc = (nome, reserva = "Volta 11/11") => `Passageiro: ${nome}\nReserva: ${reserva}`;
+  const msg = (...acoes) => resposta(acoes);
+  const c = (id, nome, extra = {}) => ({
+    proposta_id: id,
+    estado: "aguardando",
+    tipo: "mudar",
+    descricao: desc(nome),
+    ...extra,
+  });
+
+  it("duas aguardando do mesmo alvo: só a mais nova segue aberta", () => {
+    const r = substituirDuplicadas([msg(c("a", "Zeca")), pessoa, msg(c("b", "Zeca"))]);
+    expect(r[0].acoes[0].estado).toBe("substituida");
+    expect(r[2].acoes[0].estado).toBe("aguardando");
+  });
+
+  it("alvos diferentes (passageiro, reserva ou tipo) não se mexem", () => {
+    const lista = [
+      msg(c("a", "Zeca"), c("b", "Maria"), c("c", "Zeca", { tipo: "cancelar" })),
+      msg({ ...c("d", "Zeca"), descricao: desc("Zeca", "Ida 12/11") }),
+    ];
+    expect(substituirDuplicadas(lista)).toEqual(lista);
+  });
+
+  it("sem passageiro ou reserva na descrição não há como afirmar o alvo", () => {
+    const sem = (id) => ({ proposta_id: id, estado: "aguardando", tipo: "mudar", descricao: "x" });
+    const semReserva = (id) => ({ ...sem(id), descricao: "Passageiro: Zeca" });
+    expect(
+      substituirDuplicadas([
+        msg(sem("a"), sem("b"), semReserva("c"), semReserva("d")),
+      ])[0].acoes.map((a) => a.estado),
+    ).toEqual(["aguardando", "aguardando", "aguardando", "aguardando"]);
+  });
+
+  it("só mexe em quem está aguardando", () => {
+    const r = substituirDuplicadas([
+      msg(c("a", "Zeca", { estado: "concluida" })),
+      msg(c("b", "Zeca")),
+    ]);
+    expect(r[0].acoes[0].estado).toBe("concluida");
+    expect(r[1].acoes[0].estado).toBe("aguardando");
+  });
+});
+
+describe("resumoCurto", () => {
+  it("usa o passageiro; sem ele, a primeira linha; corta no limite", () => {
+    expect(resumoCurto("Passageiro: Zequinha\nReserva: x")).toBe("Zequinha");
+    expect(resumoCurto("Mudar embarque\nmais")).toBe("Mudar embarque");
+    expect(resumoCurto(`Passageiro: ${"A".repeat(40)}`)).toBe(`${"A".repeat(31)}…`);
+    expect(resumoCurto(`Passageiro: ${"A".repeat(32)}`)).toBe("A".repeat(32));
+    expect(resumoCurto(null)).toBe("");
   });
 });

@@ -136,20 +136,28 @@ export function CartaoDeAcao({ acao, onConfirmar, onDescartar }) {
         )}
       </div>
       <Presence when={aberta} duration={120}>
-        {() => (
-          <div className="flex gap-2 px-3 pb-3">
+        {(est) => (
+          <div
+            className="flex gap-2 px-3 pb-3"
+            style={{
+              opacity: est === "entered" ? 1 : 0,
+              transition: "opacity 120ms var(--ease-in)",
+            }}
+          >
             <button
               type="button"
-              onClick={() => onConfirmar(acao)}
-              className="btn-press flex-1 flex items-center justify-center gap-2 rounded-xl min-h-[48px] text-[15px] font-semibold"
+              disabled={!aberta}
+              onClick={() => aberta && onConfirmar(acao)}
+              className="btn-press flex-1 flex items-center justify-center gap-2 rounded-xl min-h-[48px] text-[15px] font-semibold disabled:opacity-40"
               style={{ background: C.brand, color: C.onBrand }}
             >
               <Check size={17} /> {acao.erro ? "Tentar de novo" : "Confirmar"}
             </button>
             <button
               type="button"
-              onClick={() => onDescartar(acao)}
-              className="btn-press flex items-center justify-center gap-1.5 rounded-xl min-h-[48px] px-4 text-[15px]"
+              disabled={!aberta}
+              onClick={() => aberta && onDescartar(acao)}
+              className="btn-press flex items-center justify-center gap-1.5 rounded-xl min-h-[48px] px-4 text-[15px] disabled:opacity-40"
               style={{ background: C.panel, color: C.inkSoft }}
             >
               <X size={16} /> Cancelar

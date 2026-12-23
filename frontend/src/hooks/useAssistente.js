@@ -6,38 +6,25 @@
 // aguardando → executando → concluida | falhou | expirada | recusada | substituida.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { SEM_CONEXAO_DECIDIR, erroDeRede, substituirDuplicadas } from "../domain/arion";
 import {
   cartaoComEstadoDoServidor,
   cartaoDaDecisao,
   cartaoRestaurado,
   marcarSubstituidas,
 } from "../domain/assistente";
+import { gravarConversa, lerConversa } from "../lib/conversaDoAssistente";
 import { EVENTS, emit } from "../observability/events";
 import { assistenteService } from "../services/assistenteService";
 import { useAsyncAction } from "./useAsyncAction";
 
-const CHAVE = "assistente.conversa.v1";
 let proximoId = 1;
 const novoId = () => `m${Date.now().toString(36)}${proximoId++}`;
 
-function lerSessao() {
-  try {
-    const bruto = window.sessionStorage.getItem(CHAVE);
-    const lista = bruto ? JSON.parse(bruto) : [];
-    return Array.isArray(lista)
-      ? lista.map((m) => (m.acoes ? { ...m, acoes: m.acoes.map(cartaoRestaurado) } : m))
-      : [];
-  } catch {
-    return [];
-  }
-}
-
-function gravarSessao(lista) {
-  try {
-    window.sessionStorage.setItem(CHAVE, JSON.stringify(lista.slice(-60)));
-  } catch {
-    /* sessão cheia ou bloqueada: a conversa só não sobrevive à troca de aba */
-  }
+function lerSessao(uid) {
+  return lerConversa(uid).map((m) =>
+    m.acoes ? { ...m, acoes: m.acoes.map(cartaoRestaurado) } : m,
+  );
 }
 
 /** Texto que vai para o modelo: a fala e, nas respostas, o que foi proposto e o que aconteceu. */
@@ -53,18 +40,40 @@ function paraOModelo(m) {
   return { papel: "assistente", texto: [m.texto, propostas].filter(Boolean).join("\n") };
 }
 
-export function useAssistente() {
-  const [mensagens, setMensagens] = useState(lerSessao);
+/** `usuarioId`: a conversa é guardada por usuário; sem ele (ainda sem sessão) nada é lido nem gravado. */
+export function useAssistente({ usuarioId = null } = {}) {
+  const [mensagens, setMensagens] = useState(() => lerSessao(usuarioId));
   const conversa = useAsyncAction(assistenteService.conversar);
   const ref = useRef(mensagens);
   ref.current = mensagens;
+  const dono = useRef(usuarioId);
+  const ultimaCorrecao = useRef(null);
 
-  useEffect(() => gravarSessao(mensagens), [mensagens]);
+  // outro usuário no mesmo aparelho (ou saiu da conta): a conversa do anterior sai da memória
+  useEffect(() => {
+    if (dono.current === usuarioId) return;
+    dono.current = usuarioId;
+    ultimaCorrecao.current = null;
+    const nova = lerSessao(usuarioId);
+    ref.current = nova;
+    setMensagens(nova);
+  }, [usuarioId]);
+
+  useEffect(() => {
+    // na troca de usuário `mensagens` ainda é a do anterior: não vai para a chave do novo
+    if (mensagens === ref.current) gravarConversa(usuarioId, mensagens);
+  }, [mensagens, usuarioId]);
 
   const enviar = useCallback(
     async (
       texto,
-      { contexto = null, pendencia = null, novaConversa = false, repetir = false } = {},
+      {
+        contexto = null,
+        pendencia = null,
+        novaConversa = false,
+        repetir = false,
+        corrigeId = null,
+      } = {},
     ) => {
       const fala = String(texto ?? "").trim();
       if ((!fala && !repetir) || conversa.loading) return null;
@@ -75,28 +84,40 @@ export function useAssistente() {
       const historico = repetir ? antes : [...antes, minha];
       setMensagens(historico);
       ref.current = historico;
+      // "Tentar de novo" repete o mesmo pedido, inclusive a proposta que ele corrigia
+      const dele = dono.current;
+      const corrige = repetir ? ultimaCorrecao.current : corrigeId;
+      ultimaCorrecao.current = corrige;
       try {
-        const r = await conversa.run(historico.map(paraOModelo));
+        const r = await conversa.run(historico.map(paraOModelo), { corrigeId: corrige });
+        if (dono.current !== dele) return null; // trocou de usuário no meio: a resposta não é de quem está na tela
+        // proposta nova no lugar da corrigida: a antiga sai da tela como "substituída" (o servidor também a trocou)
+        const trocadas = [
+          ...(r.substituidas ?? []),
+          ...(corrige && r.acoes?.length ? [corrige] : []),
+        ];
         setMensagens((prev) =>
-          marcarSubstituidas(
-            [
-              ...prev,
-              {
-                id: novoId(),
-                papel: "assistente",
-                texto: r.texto,
-                em: Date.now(),
-                correlationId: r.correlationId ?? null,
-                rotas: r.rotas ?? [],
-                acoes: (r.acoes ?? []).map((a) => ({
-                  ...a,
-                  id: a.proposta_id,
-                  estado: a.estado ?? "aguardando",
-                })),
-                correcoes: r.correcoes ?? [],
-              },
-            ],
-            r.substituidas,
+          substituirDuplicadas(
+            marcarSubstituidas(
+              [
+                ...prev,
+                {
+                  id: novoId(),
+                  papel: "assistente",
+                  texto: r.texto,
+                  em: Date.now(),
+                  correlationId: r.correlationId ?? null,
+                  rotas: r.rotas ?? [],
+                  acoes: (r.acoes ?? []).map((a) => ({
+                    ...a,
+                    id: a.proposta_id,
+                    estado: a.estado ?? "aguardando",
+                  })),
+                  correcoes: r.correcoes ?? [],
+                },
+              ],
+              trocadas,
+            ),
           ),
         );
         return r;
@@ -136,14 +157,16 @@ export function useAssistente() {
         });
       } catch (err) {
         // sem resposta do servidor não se sabe se gravou: o cartão volta a aguardar e repetir é seguro (replay)
-        const msg = err?.message ?? "Não consegui falar com o servidor.";
+        const rede = erroDeRede(err);
+        const msg = rede
+          ? SEM_CONEXAO_DECIDIR
+          : (err?.message ?? "Não consegui falar com o servidor.");
+        const semResposta = rede || /Atualize o app/i.test(msg);
         emit(EVENTS.ASSISTENTE_DECISAO, { codigo: null, replay: false, estado: "aguardando" });
         mudarAcao(acao.id, {
           estado: "aguardando",
           decisao: null,
-          erro: /Atualize o app/i.test(msg)
-            ? msg
-            : `${msg} Se já gravou, tocar de novo só mostra o resultado.`,
+          erro: semResposta ? msg : `${msg} Se já gravou, tocar de novo só mostra o resultado.`,
         });
       }
     },
@@ -192,7 +215,10 @@ export function useAssistente() {
     return () => document.removeEventListener("visibilitychange", aoVoltar);
   }, [sincronizarEstados]);
 
-  const limpar = useCallback(() => setMensagens([]), []);
+  const limpar = useCallback(() => {
+    ultimaCorrecao.current = null;
+    setMensagens([]);
+  }, []);
 
   /** Registrou por engano: some do cartão e sai da fila do Claude. */
   const descartarCorrecao = useCallback(async (id) => {

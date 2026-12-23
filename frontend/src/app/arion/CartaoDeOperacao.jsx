@@ -93,7 +93,13 @@ const brl = (v) => `R$ ${String(v).replace(".", ",")}`;
 const botao =
   "btn-press flex items-center justify-center gap-1.5 rounded-xl min-h-[44px] px-4 text-[15px] font-semibold disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--arion-ambar)]";
 
-export default function CartaoDeOperacao({ acao, onConfirmar, onCorrigir, onCancelar }) {
+export default function CartaoDeOperacao({
+  acao,
+  corrigindoId,
+  onConfirmar,
+  onCorrigir,
+  onCancelar,
+}) {
   useReavaliarNaValidade(acao.expira_em, acao.estado === "aguardando");
   const estado = estadoDoCartao(acao);
   const aberta = estado === "aguardando";
@@ -102,6 +108,7 @@ export default function CartaoDeOperacao({ acao, onConfirmar, onCorrigir, onCanc
   const apagado = ["recusada", "substituida", "expirada"].includes(estado);
   const { topo: linhas, campos } = blocosDaProposta(acao.descricao);
   const fim = acao.resultado || TEXTO_FIXO[estado];
+  const emCorrecao = aberta && corrigindoId != null && corrigindoId === acao.proposta_id;
   const cor = ruim ? "var(--arion-laranja)" : "var(--arion-ambar)";
 
   return (
@@ -109,11 +116,12 @@ export default function CartaoDeOperacao({ acao, onConfirmar, onCorrigir, onCanc
       variant="pop"
       as="article"
       data-acao={estado}
+      data-corrigindo={emCorrecao ? "sim" : undefined}
       aria-label={TITULO[acao.tipo] ?? "Operação"}
       className="rounded-2xl overflow-hidden mt-3"
       style={{
         background: "var(--arion-superficie)",
-        boxShadow: `inset 0 0 0 1px ${aberta || ruim ? cor : "var(--arion-borda)"}`,
+        boxShadow: `inset 0 0 0 ${emCorrecao ? 2 : 1}px ${aberta || ruim ? cor : "var(--arion-borda)"}`,
         opacity: apagado ? 0.7 : 1,
         transition: "opacity var(--motion-base) var(--ease-out-quart)",
       }}
@@ -139,6 +147,16 @@ export default function CartaoDeOperacao({ acao, onConfirmar, onCorrigir, onCanc
               : (ESTADO[estado] ?? estado)}
           </span>
         </div>
+
+        {emCorrecao && (
+          <p
+            className="m-0 mt-1 text-[13px] font-semibold"
+            data-testid="arion-cartao-corrigindo"
+            style={{ color: "var(--arion-ambar)" }}
+          >
+            Corrigindo esta proposta
+          </p>
+        )}
 
         <dl
           className="mt-2.5 grid gap-x-3 gap-y-1.5 text-[14px]"
@@ -211,18 +229,13 @@ export default function CartaoDeOperacao({ acao, onConfirmar, onCorrigir, onCanc
           </p>
         )}
         {acao.erro && (
-          <p
-            className="text-[14px] mt-2.5 font-medium"
-            role="alert"
-            style={{ color: "var(--arion-laranja)" }}
-          >
+          <p className="text-[14px] mt-2.5 font-medium" style={{ color: "var(--arion-laranja)" }}>
             {acao.erro}
           </p>
         )}
         {fim && (
           <p
             className="text-[14px] mt-2.5"
-            role={estado === "falhou" ? "alert" : undefined}
             style={{ color: ruim ? "var(--arion-laranja)" : "var(--arion-texto-suave)" }}
           >
             {fim}
@@ -240,12 +253,18 @@ export default function CartaoDeOperacao({ acao, onConfirmar, onCorrigir, onCanc
       </div>
 
       <Presence when={aberta || executando} duration={120}>
-        {() => (
-          <div className="flex flex-wrap gap-2 px-3 pb-3">
+        {(est) => (
+          <div
+            className="flex flex-wrap gap-2 px-3 pb-3"
+            style={{
+              opacity: est === "entered" ? 1 : 0,
+              transition: "opacity 120ms var(--ease-in)",
+            }}
+          >
             <button
               type="button"
-              disabled={executando}
-              onClick={() => onConfirmar(acao)}
+              disabled={!aberta || executando}
+              onClick={() => aberta && !executando && onConfirmar(acao)}
               className={`${botao} flex-1`}
               style={{ background: "var(--arion-ambar)", color: "var(--arion-texto-sobre-ambar)" }}
             >
@@ -253,8 +272,8 @@ export default function CartaoDeOperacao({ acao, onConfirmar, onCorrigir, onCanc
             </button>
             <button
               type="button"
-              disabled={executando}
-              onClick={() => onCorrigir(acao)}
+              disabled={!aberta || executando}
+              onClick={() => aberta && !executando && onCorrigir(acao)}
               className={botao}
               style={{
                 color: "var(--arion-texto)",
@@ -265,8 +284,8 @@ export default function CartaoDeOperacao({ acao, onConfirmar, onCorrigir, onCanc
             </button>
             <button
               type="button"
-              disabled={executando}
-              onClick={() => onCancelar(acao)}
+              disabled={!aberta || executando}
+              onClick={() => aberta && !executando && onCancelar(acao)}
               className={botao}
               style={{ color: "var(--arion-texto-suave)" }}
             >

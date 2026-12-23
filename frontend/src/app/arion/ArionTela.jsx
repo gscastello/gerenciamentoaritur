@@ -4,10 +4,12 @@
 import { AlertCircle } from "lucide-react";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import {
+  correcaoRecusada,
   estadoDoPersonagem,
   horaEmFortaleza,
   mensagemDeFalha,
   nivelDeAutonomia,
+  resumoCurto,
 } from "../../domain/arion.js";
 import { variaveisCss } from "../../domain/arionPaleta.js";
 import {
@@ -64,6 +66,7 @@ export default function ArionTela({
   const [voz, setVoz] = useState({ gravando: false, transcrevendo: false, nivel: 0 });
   const [erroVoz, setErroVoz] = useState(null);
   const [rascunho, setRascunho] = useState({ texto: "", n: 0 });
+  const [corrigindo, setCorrigindo] = useState(null); // { id, resumo }: proposta que o próximo pedido corrige
   const [historico, setHistorico] = useState(false);
   const [controles, setControles] = useState(false);
   const [, reavaliar] = useReducer((n) => n + 1, 0);
@@ -96,15 +99,32 @@ export default function ArionTela({
     fim.current?.scrollIntoView?.({ block: "end", behavior: reduzir ? "auto" : "smooth" });
   }, [mensagens.length, pensando, area?.comTeclado, reduzir]);
 
+  // a correção só vale enquanto a proposta alvo segue aguardando
+  const correcao =
+    corrigindo &&
+    cartoesDe(mensagens).some(
+      (c) => c.proposta_id === corrigindo.id && estadoDoCartao(c) === "aguardando",
+    )
+      ? corrigindo
+      : null;
+  const idDaCorrecao = correcao?.id ?? null;
+
   const mandar = useCallback(
     async (texto, opcoes) => {
       setErroVoz(null);
       leitura.calar();
-      const r = await enviar(texto, opcoes);
+      const corrigeId = opcoes?.repetir ? null : idDaCorrecao;
+      if (corrigeId) setCorrigindo(null);
+      const r = await enviar(texto, corrigeId ? { ...opcoes, corrigeId } : opcoes);
       if (r && leitura.ligada) leitura.falar(textoParaFalar(r.texto, r.acoes));
     },
-    [enviar, leitura],
+    [enviar, leitura, idDaCorrecao],
   );
+
+  // o servidor recusou a correção (proposta já decidida): relê os cartões para a tela dizer a verdade
+  useEffect(() => {
+    if (correcaoRecusada(a.erro)) sincronizarEstados();
+  }, [a.erro, sincronizarEstados]);
 
   // falou: "sim"/"não" decide a proposta aberta; o resto é um pedido
   const aoFalar = (fala) => {
@@ -116,6 +136,13 @@ export default function ArionTela({
   };
 
   const preencher = useCallback((texto) => setRascunho((r) => ({ texto, n: r.n + 1 })), []);
+  const corrigir = useCallback(
+    (acao) => {
+      setCorrigindo({ id: acao.proposta_id, resumo: resumoCurto(acao.descricao) });
+      preencher(CORRIGIR);
+    },
+    [preencher],
+  );
   const falha = erroVoz ?? (a.erro && !pensando ? mensagemDeFalha(a.erro) : null);
 
   const agora = Date.now();
@@ -179,7 +206,8 @@ export default function ArionTela({
             <Conversa
               mensagens={mensagens}
               onConfirmar={confirmar}
-              onCorrigir={() => preencher(CORRIGIR)}
+              onCorrigir={corrigir}
+              corrigindoId={idDaCorrecao}
               onCancelar={descartar}
             />
           )}
@@ -191,7 +219,7 @@ export default function ArionTela({
               <div role="alert" className="ar-falha" style={{ opacity: est === "entered" ? 1 : 0 }}>
                 <AlertCircle size={18} aria-hidden="true" />
                 <span className="ar-falha-texto">{falha}</span>
-                {!erroVoz && (
+                {!erroVoz && !correcaoRecusada(a.erro) && (
                   <button
                     type="button"
                     className="ar-botao-2 btn-press"
@@ -216,6 +244,8 @@ export default function ArionTela({
             <Entrada
               pensando={pensando}
               valorInicial={rascunho}
+              correcao={correcao}
+              onCancelarCorrecao={() => setCorrigindo(null)}
               onEnviar={mandar}
               onFala={aoFalar}
               onErro={setErroVoz}

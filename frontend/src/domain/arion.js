@@ -142,14 +142,84 @@ export function sugestoesDoMomento({ papel, hora = horaEmFortaleza(), pendencias
   return lista;
 }
 
+export const SEM_CONEXAO = "Sem conexão. Nada foi enviado.";
+export const SEM_CONEXAO_DECIDIR =
+  "Sem conexão. Se você já confirmou, confira o cartão antes de tentar de novo.";
+const PROPOSTA_JA_DECIDIDA = "Essa proposta já foi decidida; nada foi alterado.";
+// O servidor recusa a correção quando a proposta alvo não está mais aberta: repetir não adianta.
+const CODIGOS_DA_CORRECAO = new Set(["SUBSTITUICAO_INVALIDA", "PROPOSTA_JA_DECIDIDA"]);
+
+/** Falta de rede: o supabase-js chama de FunctionsFetchError ("Failed to send a request to the Edge Function"). */
+export function erroDeRede(err) {
+  if (err?.rede === true || err?.name === "FunctionsFetchError") return true;
+  return /failed to send a request|failed to fetch|networkerror|network request failed|load failed|sem conex/i.test(
+    String(err?.message ?? ""),
+  );
+}
+
+/** A correção apontou uma proposta que já não está aberta (o servidor devolve o código). */
+export const correcaoRecusada = (err) => CODIGOS_DA_CORRECAO.has(err?.codigo);
+
 /** Texto de erro da conversa ou da decisão (§10): nunca inventa sucesso. */
 export function mensagemDeFalha(err) {
   const msg = String(err?.message ?? "").trim();
   const status = err?.status ?? err?.cause?.context?.status;
+  if (correcaoRecusada(err)) return PROPOSTA_JA_DECIDIDA;
   if (status === 403) return "Não tenho permissão para executar essa operação.";
-  if (err?.retryable || /failed to fetch|network|timeout|rede|conex/i.test(msg))
-    return "Sem conexão. Nada foi enviado; tente de novo.";
+  if (erroDeRede(err) || err?.retryable || /network|timeout|rede|conex/i.test(msg))
+    return SEM_CONEXAO;
   return msg || "Não consegui concluir. Nada foi alterado.";
+}
+
+const campoDe = (descricao, rotulo) =>
+  new RegExp(`^${rotulo}:\\s*(.+)$`, "m").exec(String(descricao ?? ""))?.[1]?.trim() ?? "";
+
+/** Alvo da proposta: tipo + passageiro + reserva. Sem os dois campos não há como afirmar que é o mesmo alvo. */
+function alvoDaProposta(a) {
+  const passageiro = campoDe(a?.descricao, "Passageiro");
+  const reserva = campoDe(a?.descricao, "Reserva");
+  return a?.tipo && passageiro && reserva ? `${a.tipo}|${passageiro}|${reserva}` : null;
+}
+
+/**
+ * Defesa em profundidade: duas propostas aguardando do mesmo alvo nunca ficam com botões ao mesmo tempo.
+ * Só a mais nova segue aberta; as outras viram "substituida".
+ */
+export function substituirDuplicadas(mensagens) {
+  const ultima = new Map();
+  for (const a of cartoes(mensagens))
+    if (a.estado === "aguardando" && alvoDaProposta(a))
+      ultima.set(alvoDaProposta(a), a.proposta_id);
+  return mensagens.map((m) =>
+    m.acoes?.some(
+      (a) =>
+        a.estado === "aguardando" &&
+        ultima.has(alvoDaProposta(a)) &&
+        ultima.get(alvoDaProposta(a)) !== a.proposta_id,
+    )
+      ? {
+          ...m,
+          acoes: m.acoes.map((a) =>
+            a.estado === "aguardando" &&
+            ultima.has(alvoDaProposta(a)) &&
+            ultima.get(alvoDaProposta(a)) !== a.proposta_id
+              ? { ...a, estado: "substituida", resultado: null }
+              : a,
+          ),
+        }
+      : m,
+  );
+}
+
+/** Texto curto para o chip "Corrigindo: …": o passageiro, ou o começo da proposta. */
+export function resumoCurto(descricao) {
+  const passageiro = campoDe(descricao, "Passageiro");
+  const base =
+    passageiro ||
+    String(descricao ?? "")
+      .split("\n")[0]
+      .trim();
+  return base.length > 32 ? `${base.slice(0, 31)}…` : base;
 }
 
 const TIPOS_DE_ENSINO = new Set(["ensinar", "ensinar_lugar"]);
@@ -181,14 +251,16 @@ export function historicoUnificado({ mensagens = [], grupos = [], agora = Date.n
   for (const g of grupos ?? [])
     for (const p of g?.propostas ?? []) {
       const interrompida = p.operacao?.estado === "interrompida" || p.operacao?.estado === "falhou";
+      // proposta aguardando já vencida aparece como Expirada, igual ao cartão
+      const estado = estadoDoCartao({ estado: p.estado, expira_em: p.expira_em }, agora);
       porId.set(p.proposta_id, {
         id: p.proposta_id,
         tipo: p.tipo,
-        estado: p.estado,
+        estado,
         resumo: p.resumo ?? "",
         quando: p.decidida_em ?? p.criada_em ?? null,
         ...(interrompida ? { aviso: TEXTO_INTERROMPIDA } : {}),
-        ...(p.estado === "falhou" && p.motivo ? { aviso: p.motivo } : {}),
+        ...(estado === "falhou" && p.motivo ? { aviso: p.motivo } : {}),
       });
     }
 

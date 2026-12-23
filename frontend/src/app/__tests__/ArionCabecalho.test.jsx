@@ -6,16 +6,20 @@ import Cabecalho, { TEXTO_DO_ESTADO } from "../arion/Cabecalho.jsx";
 import Controles from "../arion/Controles.jsx";
 
 describe("Cabecalho", () => {
-  it("anuncia o estado em palavras numa região aria-live", () => {
-    render(
-      <Cabecalho
-        estado="aguardando"
-        autonomia={{ nivel: "confirmacao", texto: "Esperando sua confirmação" }}
-      />,
-    );
-    const estado = screen.getByTestId("arion-estado");
-    expect(estado).toHaveAttribute("aria-live", "polite");
-    expect(estado).toHaveTextContent(TEXTO_DO_ESTADO.aguardando);
+  it("mostra o estado em palavras e só anuncia aguardando, concluído ou atenção", () => {
+    const { rerender } = render(<Cabecalho estado="pensando" />);
+    expect(screen.getByTestId("arion-estado")).toHaveTextContent(TEXTO_DO_ESTADO.pensando);
+    expect(screen.getByTestId("arion-estado")).not.toHaveAttribute("aria-live");
+    const aviso = screen.getByTestId("arion-estado-aviso");
+    expect(aviso).toBeEmptyDOMElement();
+    for (const e of ["aguardando", "concluido", "atencao"]) {
+      rerender(<Cabecalho estado={e} />);
+      expect(aviso).toHaveTextContent(TEXTO_DO_ESTADO[e]);
+    }
+    for (const e of ["ocioso", "ouvindo", "respondendo", "executando"]) {
+      rerender(<Cabecalho estado={e} />);
+      expect(aviso).toBeEmptyDOMElement();
+    }
   });
 
   it("chip de autonomia tem texto, não só cor", () => {

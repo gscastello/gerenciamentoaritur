@@ -446,7 +446,9 @@
   flex-direction: column;
   align-items: center;
   gap: 10px;
-  padding: 20px 16px 8px;
+  /* folga embaixo: a última sugestão rola até ficar livre da entrada fixa */
+  padding: 20px 16px 32px;
+  scroll-margin-bottom: 32px;
   text-align: center;
 }
 .arion-tela .ar-saudacao {
@@ -618,6 +620,26 @@
   color: var(--arion-texto);
   font-size: 14px;
   transition: opacity var(--motion-fast, 120ms) var(--ease-in, ease-in);
+}
+.arion-tela .ar-chip-correcao {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 6px;
+  padding: 0 4px 0 12px;
+  border-radius: 14px;
+  background: var(--arion-superficie-alta);
+  box-shadow: inset 0 0 0 1px var(--arion-ambar);
+  color: var(--arion-texto);
+  font-size: 14px;
+}
+.arion-tela .ar-chip-correcao-texto {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.arion-tela .ar-nivel-nome {
+  display: block;
 }
 .arion-tela .ar-falha > svg {
   flex: none;

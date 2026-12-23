@@ -90,7 +90,7 @@ test("Assistente: propõe a reserva e só grava depois do Confirmar", async ({ p
   ]);
   // nada executável (objeto da ação) na sessão do navegador: só ids e texto
   const guardado = await page.evaluate(() =>
-    window.sessionStorage.getItem("assistente.conversa.v1"),
+    window.sessionStorage.getItem("assistente.conversa.v1:00000000-0000-4000-8000-000000000001"),
   );
   expect(guardado).not.toContain('"args"');
   expect(guardado).not.toContain('"acao"');

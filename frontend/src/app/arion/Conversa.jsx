@@ -45,13 +45,14 @@ function Bolha({ m, ...cartao }) {
 }
 
 /** A conversa: o texto é o centro; o cartão de operação aparece no ponto da fala em que nasceu. */
-export default function Conversa({ mensagens, onConfirmar, onCorrigir, onCancelar }) {
+export default function Conversa({ mensagens, corrigindoId, onConfirmar, onCorrigir, onCancelar }) {
   return (
     <div role="log" aria-label="Conversa com o Arion" className="flex flex-col gap-5">
       {mensagens.map((m) => (
         <Bolha
           key={m.id}
           m={m}
+          corrigindoId={corrigindoId}
           onConfirmar={onConfirmar}
           onCorrigir={onCorrigir}
           onCancelar={onCancelar}

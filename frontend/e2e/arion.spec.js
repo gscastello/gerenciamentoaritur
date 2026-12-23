@@ -12,6 +12,9 @@ import { mockSupabase } from "./support/supabaseMock.js";
 test.skip(({ isMobile }) => isMobile, "os tamanhos de tela são fixados no próprio teste");
 
 const ID = "11111111-1111-4111-8111-111111111111";
+const ID2 = "22222222-2222-4222-8222-222222222222";
+// a conversa da sessão é guardada por usuário: a chave leva o id do usuário falso do mock
+const CHAVE_DA_CONVERSA = "assistente.conversa.v1:00000000-0000-4000-8000-000000000001";
 const FUTURO = "2100-01-01T00:00:00.000Z";
 const DESCRICAO = [
   "Passageiro: Zequinha",
@@ -47,6 +50,9 @@ const CONCLUIDA = {
   message: "Reserva alterada na Agenda.",
   replay: false,
 };
+
+const MSG_SEM_CONEXAO_DECIDIR =
+  "Sem conexão. Se você já confirmou, confira o cartão antes de tentar de novo.";
 
 const liberar = (papeis) => [{ key: "arion_tela", value: { papeis } }];
 const json = (route, corpo, status = 200) =>
@@ -177,6 +183,8 @@ test("pedido → pensando → cartão aguardando (resumo estruturado) → Confir
   await expect(c).toHaveAttribute("data-acao", "executando");
   await expect(personagem(page)).toHaveAttribute("data-estado", "executando");
   await expect(c.getByRole("progressbar")).toBeVisible();
+  for (const nome of ["Confirmar", "Corrigir", "Cancelar"])
+    await expect(c.getByRole("button", { name: nome })).toBeDisabled();
   await foto(page, "03-executando-375");
   decidir.abrir();
 
@@ -203,7 +211,7 @@ test("2º toque = replay: um cartão só e nenhuma gravação em dobro", async (
   const c = cartao(page);
   await c.getByRole("button", { name: "Confirmar" }).click();
   await expect(c).toHaveAttribute("data-acao", "aguardando");
-  await expect(c).toContainText("Se já gravou, tocar de novo só mostra o resultado");
+  await expect(c.getByText(MSG_SEM_CONEXAO_DECIDIR, { exact: true })).toBeVisible();
   await c.getByRole("button", { name: "Tentar de novo" }).click();
   await expect(c).toHaveAttribute("data-acao", "concluida");
   await expect(c).toContainText("Já estava concluída");
@@ -214,7 +222,9 @@ test("2º toque = replay: um cartão só e nenhuma gravação em dobro", async (
   );
 });
 
-test("Corrigir preenche a Entrada e mantém o cartão", async ({ page }) => {
+test("Corrigir preenche a Entrada, marca o cartão e mostra o chip; cancelar o chip desfaz a marca", async ({
+  page,
+}) => {
   await mockSupabase(page, { role: "admin" });
   const recebido = await mockArion(page);
   await abrirArion(page);
@@ -224,7 +234,141 @@ test("Corrigir preenche a Entrada e mantém o cartão", async ({ page }) => {
   await expect(page.getByLabel("Pedido para o Arion")).toBeFocused();
   await expect(cartao(page)).toHaveAttribute("data-acao", "aguardando");
   await expect(cartao(page).getByRole("button", { name: "Confirmar" })).toBeVisible();
+  await expect(page.getByTestId("arion-cartao-corrigindo")).toHaveText("Corrigindo esta proposta");
+  const chip = page.getByTestId("arion-corrigindo");
+  await expect(chip).toContainText("Corrigindo: Zequinha");
   expect(recebido.decidir).toHaveLength(0);
+
+  await chip.getByRole("button", { name: "Cancelar a correção" }).click();
+  await expect(chip).toHaveCount(0);
+  await expect(page.getByTestId("arion-cartao-corrigindo")).toHaveCount(0);
+});
+
+test("Corrigir envia corrige_proposta_id e o cartão antigo vira Substituída (um só com botões)", async ({
+  page,
+}) => {
+  await mockSupabase(page, { role: "admin" });
+  let n = 0;
+  const recebido = await mockArion(page, {
+    conversar: (route) => {
+      n += 1;
+      return json(route, RESPOSTA({ acoes: [proposta(n === 1 ? {} : { proposta_id: ID2 })] }));
+    },
+  });
+  await abrirArion(page);
+  await pedir(page, "troque o ponto do Zequinha");
+  await cartao(page).getByRole("button", { name: "Corrigir" }).click();
+  await page.getByLabel("Pedido para o Arion").fill("Corrija a proposta: rua do Sol, 20");
+  await page.getByRole("button", { name: "Enviar" }).click();
+
+  await expect(cartao(page)).toHaveCount(2);
+  await expect(page.getByTestId("arion-corrigindo")).toHaveCount(0);
+  expect(recebido.conversar[0].corrige_proposta_id).toBeUndefined();
+  expect(recebido.conversar[1].corrige_proposta_id).toBe(ID);
+  await expect(cartao(page).first()).toHaveAttribute("data-acao", "substituida");
+  await expect(cartao(page).first().getByRole("button")).toHaveCount(0);
+  await expect(cartao(page).last()).toHaveAttribute("data-acao", "aguardando");
+  await expect(page.getByRole("button", { name: "Confirmar" })).toHaveCount(1);
+  // o pedido seguinte não carrega a correção
+  await pedir(page, "obrigado");
+  expect(recebido.conversar[2].corrige_proposta_id).toBeUndefined();
+});
+
+test("servidor recusa a correção: 'Essa proposta já foi decidida; nada foi alterado.' e o cartão vem do banco", async ({
+  page,
+}) => {
+  await mockSupabase(page, { role: "admin" });
+  let n = 0;
+  await mockArion(page, {
+    conversar: (route) => {
+      n += 1;
+      return n === 1
+        ? json(route, RESPOSTA())
+        : json(
+            route,
+            { success: false, codigo: "PROPOSTA_JA_DECIDIDA", message: "Proposta já decidida." },
+            409,
+          );
+    },
+    propostas: (route) =>
+      json(route, [{ id: ID, estado: "concluida", expira_em: FUTURO, motivo: null }]),
+  });
+  await abrirArion(page);
+  await pedir(page, "troque o ponto do Zequinha");
+  await cartao(page).getByRole("button", { name: "Corrigir" }).click();
+  await page.getByLabel("Pedido para o Arion").fill("Corrija a proposta: rua do Sol, 20");
+  await page.getByRole("button", { name: "Enviar" }).click();
+  const aviso = page.locator(".ar-falha");
+  await expect(aviso.locator(".ar-falha-texto")).toHaveText(
+    "Essa proposta já foi decidida; nada foi alterado.",
+  );
+  await expect(aviso.getByRole("button", { name: "Tentar de novo" })).toHaveCount(0);
+  await expect(cartao(page)).toHaveAttribute("data-acao", "concluida");
+  await expect(cartao(page).getByRole("button")).toHaveCount(0);
+});
+
+test("rede caída no conversar: 'Sem conexão. Nada foi enviado.' e a fala segue para reenviar", async ({
+  page,
+}) => {
+  await mockSupabase(page, { role: "admin" });
+  let n = 0;
+  const recebido = await mockArion(page, {
+    conversar: (route) => {
+      n += 1;
+      return n === 1 ? route.abort("failed") : json(route, RESPOSTA());
+    },
+  });
+  await abrirArion(page);
+  await pedir(page, "troque o ponto do Zequinha");
+  const aviso = page.locator(".ar-falha");
+  await expect(aviso.locator(".ar-falha-texto")).toHaveText("Sem conexão. Nada foi enviado.");
+  await expect(page.getByTestId("arion-estado")).toHaveText("Precisa da sua atenção");
+  await expect(page.getByTestId("arion-estado-aviso")).toHaveText("Precisa da sua atenção");
+  await aviso.getByRole("button", { name: "Tentar de novo" }).click();
+  await expect(cartao(page)).toHaveAttribute("data-acao", "aguardando");
+  expect(recebido.conversar).toHaveLength(2);
+});
+
+test("um único aviso automático: o estado só anuncia o que pede atenção e o cartão não usa alert dentro da conversa", async ({
+  page,
+}) => {
+  await mockSupabase(page, { role: "admin" });
+  await mockArion(page, { decidir: (route) => route.abort("failed") });
+  await abrirArion(page);
+  const aviso = page.getByTestId("arion-estado-aviso");
+  await expect(aviso).toBeEmpty();
+  await expect(page.getByTestId("arion-estado")).not.toHaveAttribute("aria-live", /.+/);
+  await pedir(page, "troque o ponto do Zequinha");
+  await expect(aviso).toHaveText("Aguardando sua confirmação");
+  await cartao(page).getByRole("button", { name: "Confirmar" }).click();
+  await expect(cartao(page).getByText(MSG_SEM_CONEXAO_DECIDIR, { exact: true })).toBeVisible();
+  await expect(page.getByRole("log").getByRole("alert")).toHaveCount(0);
+});
+
+test("320x640: a última sugestão das boas-vindas fica alcançável e visível acima da entrada", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await mockSupabase(page, { role: "admin" });
+  await mockArion(page);
+  await abrirArion(page);
+  const ultima = page.locator(".ar-sugestao").last();
+  await ultima.scrollIntoViewIfNeeded();
+  await page.mouse.wheel(0, 2000);
+  await expect
+    .poll(() =>
+      ultima.evaluate((el) => {
+        const b = el.getBoundingClientRect();
+        const entrada = document.querySelector(".ar-entrada").getBoundingClientRect();
+        const alvo = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+        return {
+          livre: b.bottom <= entrada.top - 16,
+          visivel: b.top >= 0 && b.bottom <= window.innerHeight,
+          toca: el === alvo || el.contains(alvo),
+        };
+      }),
+    )
+    .toEqual({ livre: true, visivel: true, toca: true });
 });
 
 test("Cancelar → 'Nada foi alterado.' e some o botão", async ({ page }) => {
@@ -252,9 +396,9 @@ test("cartão restaurado da sessão que o servidor diz 'concluida' fica sem bot�
 }) => {
   await mockSupabase(page, { role: "admin" });
   await page.addInitScript(
-    ([id, descricao]) => {
+    ([id, descricao, chave]) => {
       window.sessionStorage.setItem(
-        "assistente.conversa.v1",
+        chave,
         JSON.stringify([
           { id: "m1", papel: "usuario", texto: "troque o ponto" },
           {
@@ -275,7 +419,7 @@ test("cartão restaurado da sessão que o servidor diz 'concluida' fica sem bot�
         ]),
       );
     },
-    [ID, DESCRICAO],
+    [ID, DESCRICAO, CHAVE_DA_CONVERSA],
   );
   await mockArion(page, {
     propostas: (route) =>
@@ -363,11 +507,16 @@ test("histórico abre com as seções (e avisa quando as conversas não vieram)"
           {
             correlation_id: "c1",
             propostas: [
-              p("p1", "mudar", "aguardando", "Trocar o ponto do Zequinha"),
+              p("p1", "mudar", "aguardando", "Trocar o ponto do Zequinha", {
+                expira_em: FUTURO,
+              }),
               p("p2", "criar", "concluida", "Nova reserva da Maria"),
               p("p3", "ensinar", "concluida", "Ensino: bairro Anil fica em São Luís"),
               p("p4", "cancelar", "falhou", "Cancelar reserva do João", {
                 motivo: "Reserva já cancelada",
+              }),
+              p("p5", "mudar", "aguardando", "Proposta vencida do Beto", {
+                expira_em: "2000-01-01T00:00:00.000Z", // o relógio do navegador é fixado pelo mock
               }),
             ],
           },
@@ -402,6 +551,17 @@ test("histórico abre com as seções (e avisa quando as conversas não vieram)"
   ])
     await expect(folha.getByRole("heading", { name: nome })).toBeVisible();
   await expect(folha).toContainText("Reserva já cancelada");
+  // aguardando já vencida: Expirada em "Erros e interrupções", nunca em "Esperando confirmação"
+  const esperando = folha.locator("section", {
+    has: page.getByRole("heading", { name: "Esperando confirmação" }),
+  });
+  await expect(esperando).toContainText("Trocar o ponto do Zequinha");
+  await expect(esperando).not.toContainText("Proposta vencida do Beto");
+  const erros = folha.locator("section", {
+    has: page.getByRole("heading", { name: "Erros e interrupções" }),
+  });
+  await expect(erros).toContainText("Proposta vencida do Beto");
+  await expect(erros).toContainText("Expirou");
   await folha.getByRole("button", { name: /Como está a agenda de hoje/ }).click();
   await expect(folha).toContainText("Hoje há 3 reservas.");
   await foto(page, "05-historico-375");
@@ -449,6 +609,18 @@ test("controles abrem com os níveis e a saída para o Assistente antigo", async
   const folha = page.getByRole("dialog", { name: "Controles do Arion" });
   await expect(folha.getByRole("heading", { name: "Como o Arion trabalha" })).toBeVisible();
   await expect(folha.getByRole("button", { name: "Usar o Assistente antigo" })).toBeVisible();
+  // "(agora)" fica na mesma linha do nome do nível, não numa linha só dele
+  const nivel = folha.locator('li[data-atual="sim"]');
+  await expect(nivel).toContainText("(agora)");
+  const caixas = await nivel.evaluate((li) => {
+    const r = (sel) => li.querySelector(sel).getBoundingClientRect();
+    const [nome, agora, texto] = [r("strong"), r(".ar-nivel-agora"), r(".ar-nivel-texto")];
+    return {
+      mesmaLinha: agora.top < nome.bottom && nome.top < agora.bottom,
+      textoAbaixo: texto.top >= nome.bottom - 1,
+    };
+  });
+  expect(caixas).toEqual({ mesmaLinha: true, textoAbaixo: true });
   await foto(page, "06-controles-375");
 });
 
@@ -686,7 +858,7 @@ test("financeiro: sem sugestões nem acessos de gravação e sem propor_*", asyn
   await expect(page.getByText("O caixa do mês está positivo.")).toBeVisible();
   expect(JSON.stringify(recebido.corpos)).not.toMatch(/propor_/);
   expect(
-    await page.evaluate(() => window.sessionStorage.getItem("assistente.conversa.v1")),
+    await page.evaluate((chave) => window.sessionStorage.getItem(chave), CHAVE_DA_CONVERSA),
   ).not.toMatch(/propor_/);
 });
 

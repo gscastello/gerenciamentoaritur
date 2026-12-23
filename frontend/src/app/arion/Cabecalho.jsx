@@ -14,6 +14,8 @@ export const TEXTO_DO_ESTADO = {
   atencao: "Precisa da sua atenção",
 };
 
+const ANUNCIAR = new Set(["aguardando", "concluido", "atencao"]);
+
 export default function Cabecalho({
   estado = "ocioso",
   autonomia,
@@ -31,8 +33,12 @@ export default function Cabecalho({
         <h2 className="ar-nome" aria-label="Arion">
           ARION
         </h2>
-        <output className="ar-estado" aria-live="polite" data-testid="arion-estado">
+        <p className="ar-estado" data-testid="arion-estado">
           {TEXTO_DO_ESTADO[chave]}
+        </p>
+        {/* único aviso automático do estado: só quando pede algo da pessoa (a conversa anuncia as respostas) */}
+        <output className="sr-only" data-testid="arion-estado-aviso">
+          {ANUNCIAR.has(chave) ? TEXTO_DO_ESTADO[chave] : ""}
         </output>
       </div>
       <span aria-hidden="true" className="ar-quebra" />

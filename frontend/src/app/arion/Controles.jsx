@@ -49,8 +49,10 @@ export default function Controles({
           <ul className="ar-niveis">
             {NIVEIS.map(([nivel, nome, texto]) => (
               <li key={nivel} data-atual={autonomia?.nivel === nivel ? "sim" : "nao"}>
-                <strong>{nome}</strong>
-                {autonomia?.nivel === nivel && <span className="ar-nivel-agora"> (agora)</span>}
+                <span className="ar-nivel-nome">
+                  <strong>{nome}</strong>
+                  {autonomia?.nivel === nivel && <span className="ar-nivel-agora"> (agora)</span>}
+                </span>
                 <span className="ar-nivel-texto">{texto}</span>
               </li>
             ))}

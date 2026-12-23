@@ -69,8 +69,45 @@ describe("CartaoDeOperacao", () => {
 
   it("erro do servidor aparece no cartão e o botão vira Tentar de novo", () => {
     render(<CartaoDeOperacao acao={acao({ erro: "Não consegui gravar." })} {...cb()} />);
-    expect(screen.getByRole("alert")).toHaveTextContent("Não consegui gravar.");
+    expect(screen.getByText("Não consegui gravar.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull(); // o log da conversa já anuncia
     expect(screen.getByRole("button", { name: "Tentar de novo" })).toBeInTheDocument();
+  });
+
+  it("executando: botões desabilitados e Confirmar não decide", () => {
+    const f = cb();
+    render(<CartaoDeOperacao acao={acao({ estado: "executando" })} {...f} />);
+    for (const n of ["Confirmar", "Corrigir", "Cancelar"]) {
+      const b = screen.getByRole("button", { name: n });
+      expect(b).toBeDisabled();
+      fireEvent.click(b);
+    }
+    expect(f.onConfirmar).not.toHaveBeenCalled();
+    expect(f.onCorrigir).not.toHaveBeenCalled();
+    expect(f.onCancelar).not.toHaveBeenCalled();
+  });
+
+  it("na saída (concluída) os botões ficam desabilitados e animam até sumir", () => {
+    const f = cb();
+    const { rerender } = render(<CartaoDeOperacao acao={acao()} {...f} />);
+    rerender(<CartaoDeOperacao acao={acao({ estado: "concluida" })} {...f} />);
+    const b = screen.getByRole("button", { name: "Confirmar" });
+    expect(b).toBeDisabled();
+    fireEvent.click(b);
+    expect(f.onConfirmar).not.toHaveBeenCalled();
+  });
+
+  it("corrigindoId marca só o cartão alvo e só enquanto aguarda", () => {
+    const { rerender } = render(<CartaoDeOperacao acao={acao()} corrigindoId="p1" {...cb()} />);
+    expect(screen.getByTestId("arion-cartao-corrigindo")).toHaveTextContent(
+      "Corrigindo esta proposta",
+    );
+    rerender(<CartaoDeOperacao acao={acao()} corrigindoId="outro" {...cb()} />);
+    expect(screen.queryByTestId("arion-cartao-corrigindo")).toBeNull();
+    rerender(
+      <CartaoDeOperacao acao={acao({ estado: "substituida" })} corrigindoId="p1" {...cb()} />,
+    );
+    expect(screen.queryByTestId("arion-cartao-corrigindo")).toBeNull();
   });
 
   it("separa Atual e Novo e mostra o valor pedido e a origem de ensino", () => {

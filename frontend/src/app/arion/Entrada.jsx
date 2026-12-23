@@ -21,6 +21,8 @@ const moldura = {
 export default function Entrada({
   pensando,
   valorInicial,
+  correcao,
+  onCancelarCorrecao,
   onEnviar,
   onFala,
   onErro,
@@ -62,10 +64,9 @@ export default function Entrada({
 
   if (gravando || transcrevendo || voz.preparando) {
     return (
-      <div
+      <output
         className="flex items-center gap-2 rounded-[28px] p-2"
         style={{ ...moldura, boxShadow: "inset 0 0 0 1px var(--arion-ambar)" }}
-        role="status"
         aria-label={transcrevendo ? "Entendendo a fala" : "Ouvindo"}
       >
         <button
@@ -106,60 +107,75 @@ export default function Entrada({
         >
           <Check size={20} aria-hidden="true" />
         </button>
-      </div>
+      </output>
     );
   }
 
   const temTexto = !!texto.trim();
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        mandar();
-      }}
-      className="flex items-end gap-1.5 rounded-[28px] p-2 focus-within:shadow-[0_0_0_2px_var(--arion-ambar)]"
-      style={moldura}
-    >
-      <textarea
-        ref={area}
-        value={texto}
-        onChange={(e) => setTexto(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey) {
-            e.preventDefault();
-            mandar();
-          }
-        }}
-        rows={1}
-        placeholder="Peça, pergunte ou ensine"
-        aria-label="Pedido para o Arion"
-        enterKeyHint="send"
-        autoComplete="off"
-        className="assistente-campo flex-1 min-w-0 bg-transparent outline-none resize-none px-3 py-3"
-        style={{ color: "var(--arion-texto)", fontSize: 16, lineHeight: 1.4, maxHeight: 132 }}
-      />
-      {temTexto || !gravacaoDisponivel() ? (
-        <button
-          type="submit"
-          disabled={!temTexto || pensando}
-          aria-label="Enviar"
-          className={`${redondo} disabled:opacity-40`}
-          style={{ background: "var(--arion-ambar)", color: "var(--arion-texto-sobre-ambar)" }}
-        >
-          {pensando ? <Spinner /> : <ArrowUp size={21} strokeWidth={2.4} aria-hidden="true" />}
-        </button>
-      ) : (
-        <button
-          type="button"
-          disabled={pensando}
-          onClick={voz.iniciar}
-          aria-label="Falar o pedido"
-          className={`${redondo} disabled:opacity-40`}
-          style={{ background: "var(--arion-ambar)", color: "var(--arion-texto-sobre-ambar)" }}
-        >
-          {pensando ? <Spinner /> : <Mic size={21} aria-hidden="true" />}
-        </button>
+    <>
+      {correcao && (
+        <div className="ar-chip-correcao" data-testid="arion-corrigindo">
+          <span className="ar-chip-correcao-texto">Corrigindo: {correcao.resumo}</span>
+          <button
+            type="button"
+            className="ar-icone btn-press"
+            aria-label="Cancelar a correção"
+            onClick={onCancelarCorrecao}
+          >
+            <X size={16} aria-hidden="true" />
+          </button>
+        </div>
       )}
-    </form>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          mandar();
+        }}
+        className="flex items-end gap-1.5 rounded-[28px] p-2 focus-within:shadow-[0_0_0_2px_var(--arion-ambar)]"
+        style={moldura}
+      >
+        <textarea
+          ref={area}
+          value={texto}
+          onChange={(e) => setTexto(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              mandar();
+            }
+          }}
+          rows={1}
+          placeholder="Peça, pergunte ou ensine"
+          aria-label="Pedido para o Arion"
+          enterKeyHint="send"
+          autoComplete="off"
+          className="assistente-campo flex-1 min-w-0 bg-transparent outline-none resize-none px-3 py-3"
+          style={{ color: "var(--arion-texto)", fontSize: 16, lineHeight: 1.4, maxHeight: 132 }}
+        />
+        {temTexto || !gravacaoDisponivel() ? (
+          <button
+            type="submit"
+            disabled={!temTexto || pensando}
+            aria-label="Enviar"
+            className={`${redondo} disabled:opacity-40`}
+            style={{ background: "var(--arion-ambar)", color: "var(--arion-texto-sobre-ambar)" }}
+          >
+            {pensando ? <Spinner /> : <ArrowUp size={21} strokeWidth={2.4} aria-hidden="true" />}
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={pensando}
+            onClick={voz.iniciar}
+            aria-label="Falar o pedido"
+            className={`${redondo} disabled:opacity-40`}
+            style={{ background: "var(--arion-ambar)", color: "var(--arion-texto-sobre-ambar)" }}
+          >
+            {pensando ? <Spinner /> : <Mic size={21} aria-hidden="true" />}
+          </button>
+        )}
+      </form>
+    </>
   );
 }
