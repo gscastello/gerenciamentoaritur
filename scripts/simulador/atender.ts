@@ -17,6 +17,7 @@ import { chaveRpc, type Linha } from "./postgrest.ts";
 import { pseudonimizar } from "./pseudonimo.ts";
 import { cadernoComLicao, cadernoUsavel, lerLicao, licaoNoPedido } from "./replayPuro.ts";
 import { esperaResposta, type Gabarito, responderOutraViagem, responderPorRegra } from "./clienteSimulado.ts";
+import { casosParaRodar } from "./rodadaPura.ts";
 import { chaveDoPedido, idDasInstrucoes, type Modelo, textoDoPedido } from "./pedidoPuro.ts";
 
 const args = parseArgs(Deno.args, { string: ["espelho", "so", "max", "voltas", "rep"] });
@@ -134,9 +135,7 @@ usarBanco({
   },
 });
 
-let casos = (tabelas.bot_casos ?? []).filter((c) => c.ativo !== false && c.chatwoot_conversation_id && c.mensagem_id);
-if (args.so) casos = casos.filter((c) => args.so!.split(",").some((p) => String(c.id).startsWith(p)));
-if (args.max) casos = casos.slice(0, Number(args.max)); // sem --max roda todos os casos pedidos em --so
+const casos = casosParaRodar(tabelas.bot_casos ?? [], args.so, args.max); // sem --max roda todos os casos pedidos em --so
 const apelidos = (tabelas.bairro_aliases ?? []) as { apelido: string; bairro: string; confirmado?: boolean | null }[];
 const bairros = (tabelas.neighborhood_pricing ?? []) as { neighborhood: string }[];
 const reservas = new Map((tabelas.reservations ?? []).map((r) => [r.id, r]));

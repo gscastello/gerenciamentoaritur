@@ -2,15 +2,21 @@
 // com leituras guardadas e agentes Claude do plano (sem chave de API), na versão nova e na que está no ar, e diz se há
 // erro novo. Diferença entre as versões é repetida 5x em cada uma antes de ser chamada de variação.
 //   deno run -A scripts/simulador/avaliar.ts [--base origin/main] [--so id,id] [--max N] [--sem-base]
+//   deno run -A scripts/simulador/avaliar.ts --rodada R [--base origin/main] [--triagem haiku] [--so ..] [--max N] [--relatorio]
+//     rodada com estado em ~/.simulador/rodadas/R, lotes para subagentes e relatório com gate (docs/arion-evolucao/avaliacao-com-claude.md).
+//     saída 0 = APROVADA, 1 = REPROVADA, 2 = faltam respostas (linhas "LOTE <manifesto> respondente <modelo> <n>"), 3 = INDICATIVA (gate parcial: não aprova),
+//     4 = rodada em uso por outro processo.
 //   deno run -A scripts/simulador/avaliar.ts --licao ~/.simulador/licoes/<id>.json [--so id,id] [--max N]   (replay de lição, ver docs/arion-evolucao/replay-de-licao.md)
 // Pedidos sem resposta: imprime PENDENTE <arquivo> e sai com 2 (o Claude responde com subagentes e roda de novo; o que já
 // foi respondido fica guardado). Sai com 1 se houver erro novo, 0 se não houver. Ver README.
 import { parseArgs } from "jsr:@std/cli@1/parse-args";
 import { fromFileUrl, join } from "jsr:@std/path@1";
 import { codigoDeSaida, decidirReplay, lerLicao } from "./replayPuro.ts";
-import { diferentes, ehRuim, type Linha, placar, veredito } from "./avaliarPura.ts";
+import { diferentes, ehRuim, limites, type Linha, placar, veredito } from "./avaliarPura.ts";
+import { casosParaRodar, type Extras, montarRelatorio, relatorioMd, travaViva } from "./rodadaPura.ts";
+import { montar as montarLotes } from "./lotes.ts";
 
-const args = parseArgs(Deno.args, { string: ["base", "so", "max", "licao"], boolean: ["sem-base"] });
+const args = parseArgs(Deno.args, { string: ["base", "so", "max", "licao", "rodada", "triagem"], boolean: ["sem-base", "relatorio"] });
 const CASA = Deno.env.get("USERPROFILE") ?? Deno.env.get("HOME")!;
 const RAIZ = fromFileUrl(new URL("../..", import.meta.url));
 const cmd = async (c: string, a: string[], cwd: string, env: Record<string, string> = {}) => {
@@ -28,6 +34,10 @@ async function raizDaBase(ref: string): Promise<string> {
   } catch {
     const r = await cmd("git", ["worktree", "add", "--detach", dir, sha], RAIZ);
     if (!r.ok) throw new Error(r.out);
+  }
+  // mesma régua nas duas versões: o harness (scripts/simulador) é o desta pasta, só o código do bot é o da base
+  for await (const f of Deno.readDir(join(RAIZ, "scripts", "simulador"))) {
+    if (f.isFile && /\.(ts|json)$/.test(f.name) && !f.name.endsWith(".test.ts")) await Deno.copyFile(join(RAIZ, "scripts", "simulador", f.name), join(dir, "scripts", "simulador", f.name));
   }
   return dir;
 }
@@ -100,6 +110,75 @@ if (args.licao) {
   Deno.exit(codigoDeSaida(replay.veredito));
 }
 
+// RODADA (substitui a avaliação paga): estado, trava, lotes para subagentes respondentes, repetições por assinatura e relatório com gate.
+if (args.rodada) {
+  const dirR = join(CASA, ".simulador", "rodadas", args.rodada);
+  await Deno.mkdir(dirR, { recursive: true });
+  const lerJson = async <T>(f: string, padrao: T): Promise<T> => {
+    try {
+      return JSON.parse(await Deno.readTextFile(join(dirR, f)));
+    } catch {
+      return padrao;
+    }
+  };
+  const estado = await lerJson<Record<string, unknown>>("estado.json", {});
+  const gravarEstado = (o: Record<string, unknown>) => Deno.writeTextFile(join(dirR, "estado.json"), JSON.stringify(o, null, 1));
+  const sha = async (r: string) => (await cmd("git", ["rev-parse", "--short", r], RAIZ)).out.trim();
+  const caminhos = ["supabase/functions", "scripts/simulador"];
+  const mudancas = (await cmd("git", ["diff", "HEAD", "--", ...caminhos], RAIZ)).out + (await cmd("git", ["ls-files", "-o", "--exclude-standard", "--", ...caminhos], RAIZ)).out;
+  const alteracoes = mudancas.trim() ? [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(mudancas)))].map((b) => b.toString(16).padStart(2, "0")).join("") : "";
+  const baseRef = args.base ?? (estado.base_ref as string | undefined) ?? "origin/main";
+  const baseSha = await sha(baseRef), novaSha = await sha("HEAD");
+  const espelho = join(CASA, ".simulador", "espelho", "bot_casos.json");
+  const casosAtivos = casosParaRodar(JSON.parse(await Deno.readTextFile(espelho).catch(() => "[]")), args.so, args.max).length;
+  const extras = await lerJson<Extras>("extras.json", {});
+  const fechar = async (codigo: number): Promise<never> => {
+    await gravarEstado({ ...(await lerJson<Record<string, unknown>>("estado.json", estado)), em_uso: null });
+    Deno.exit(codigo);
+  };
+  const relatar = async (base: Linha[], nova: Linha[], repB: Linha[][], repN: Linha[][], pend: number) => {
+    const rel = await montarRelatorio({ rodada: args.rodada!, baseSha, novaSha, alteracoes, casosAtivos, base, nova, repBase: repB, repNova: repN, pendentes: pend, extras, em: new Date().toISOString(), lim: limites });
+    await Deno.writeTextFile(join(dirR, "relatorio.json"), JSON.stringify(rel, null, 1));
+    await Deno.writeTextFile(join(dirR, "relatorio.md"), relatorioMd(rel));
+    console.log(rel.linha_pr);
+    console.log(`relatório: ${join(dirR, "relatorio.md")}`);
+    return rel.gate.status === "aprovada" ? 0 : rel.gate.status === "reprovada" ? 1 : 3;
+  };
+  if (args.relatorio) {
+    const d = await lerJson<{ base: Linha[]; nova: Linha[]; repBase: Linha[][]; repNova: Linha[][] } | null>("dados.json", null);
+    if (!d) {
+      console.log("sem dados.json: rode a rodada antes");
+      Deno.exit(2);
+    }
+    Deno.exit(await relatar(d.base, d.nova, d.repBase, d.repNova, 0));
+  }
+  if (travaViva(estado.em_uso as never, new Date())) {
+    console.log(`rodada ${args.rodada} em uso desde ${(estado.em_uso as { em: string }).em}`);
+    Deno.exit(4);
+  }
+  await gravarEstado({ ...estado, rodada: args.rodada, base_ref: baseRef, base_sha: baseSha, nova_sha: novaSha, alteracoes, criado_em: estado.criado_em ?? new Date().toISOString(), fase: "rodando", em_uso: { em: new Date().toISOString(), pid: Deno.pid } });
+  const faltam = async (): Promise<never> => {
+    const so = new Set(pendentes.map((p) => p.replace(/\\/g, "/").split("/").pop()!.replace(".pedido.txt", "")));
+    const r = await montarLotes(args.rodada!, { triagem: args.triagem as "haiku" | "sonnet" | undefined, so });
+    console.log(`\nFALTAM RESPOSTAS: ${r.length} lote(s). Despache um subagente respondente por LOTE (brief em docs/arion-evolucao/avaliacao-com-claude.md §4.1), depois "lotes.ts gravar <manifesto>" e rode de novo.`);
+    for (const x of r) console.log(`LOTE ${x.caminho} respondente ${x.lote.modelo} ${x.lote.chaves.length}`);
+    return fechar(2);
+  };
+  const baseRaiz = await raizDaBase(baseRef);
+  const nova0 = await rodar(RAIZ, 0);
+  const base0 = await rodar(baseRaiz, 0);
+  if (pendentes.length) await faltam();
+  const dif = diferentes(nova0, base0);
+  const repN: Linha[][] = [], repB: Linha[][] = [];
+  for (let rep = 1; dif.length && rep <= limites.repeticoes; rep++) {
+    repN.push(await rodar(RAIZ, rep, dif));
+    repB.push(await rodar(baseRaiz, rep, dif));
+  }
+  if (pendentes.length) await faltam();
+  await Deno.writeTextFile(join(dirR, "dados.json"), JSON.stringify({ base: base0, nova: nova0, repBase: repB, repNova: repN }));
+  await fechar(await relatar(base0, nova0, repB, repN, 0));
+}
+
 const sem = args["sem-base"] === true;
 const baseRaiz = sem ? null : await raizDaBase(args.base ?? "origin/main");
 const novo = await rodar(RAIZ, 0);
@@ -117,7 +196,7 @@ const dif = diferentes(novo, base);
 console.log(`diferentes da versão no ar: ${dif.length}`);
 if (!dif.length) sair("sem diferença: nenhum erro novo.");
 const repN: Linha[][] = [], repB: Linha[][] = [];
-for (let rep = 1; rep <= 5; rep++) {
+for (let rep = 1; rep <= limites.repeticoes; rep++) {
   repN.push(await rodar(RAIZ, rep, dif));
   repB.push(await rodar(baseRaiz!, rep, dif));
 }

@@ -59,14 +59,14 @@ export async function gravarManifesto(caminho: string, pasta = PASTA_MODELO): Pr
   return { gravadas: r.validas.length, invalidas, jaTinham: r.jaTinham };
 }
 
-/** Grava o que já veio de manifestos anteriores da rodada e monta lotes só com o que falta. */
-export async function montar(rodada: string, o: { pasta?: string; triagem?: Modelo } = {}): Promise<{ caminho: string; lote: Lote }[]> {
+/** `so` = só estas chaves (os pendentes DESTA rodada; sem ele, tudo que está sem resposta no cache, inclusive sobras de rodadas antigas). Grava o que já veio de manifestos anteriores da rodada e monta lotes só com o que falta. */
+export async function montar(rodada: string, o: { pasta?: string; triagem?: Modelo; so?: Set<string> } = {}): Promise<{ caminho: string; lote: Lote }[]> {
   const pasta = o.pasta ?? PASTA_MODELO;
   const dir = join(pastaDaRodada(rodada), "lotes");
   try {
     for await (const f of Deno.readDir(dir)) if (/^r-[0-9a-f]{12}\.json$/.test(f.name)) await gravarManifesto(join(dir, f.name), pasta);
   } catch { /* primeira vez */ }
-  const lotes = await montarLotes(await pedidosPendentes(pasta), undefined, o.triagem);
+  const lotes = await montarLotes((await pedidosPendentes(pasta)).filter((p) => !o.so || o.so.has(p.chave)), undefined, o.triagem);
   const caminhos = await escreverManifestos(rodada, lotes, pasta);
   return lotes.map((lote, i) => ({ caminho: caminhos[i], lote }));
 }
