@@ -15,7 +15,7 @@ de novo. Pergunte só o que estiver faltando ou ambíguo, numa pergunta curta s�
 
 ## Entradas aceitas
 
-- Um telefone (`+55 98 8828-0447`) ou nome: leia a conversa dessa pessoa no banco.
+- Um telefone (`+55 98 90000-0010`) ou nome: leia a conversa dessa pessoa no banco.
 - Conversa colada: interprete o texto colado.
 - Lista de várias reservas (ex.: `1P Cohatrac 98999998888`, uma por linha, com cabeçalho
   de dia/ponto): lance uma a uma e devolva a tabela no fim.

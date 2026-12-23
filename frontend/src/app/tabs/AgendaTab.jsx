@@ -3,6 +3,7 @@ import {
   Building2,
   Bus,
   Check,
+  ClipboardList,
   Clock,
   Copy,
   Fuel,
@@ -107,6 +108,7 @@ import {
   useDeepLinkData,
   useDropoff,
 } from "../tabShared.jsx";
+import { useAbrirPedido } from "../pedido/contexto.jsx";
 import AvisarPassageiros from "./AvisarPassageiros.jsx";
 import BuscaEmCasaEditor from "./BuscaEmCasaEditor.jsx";
 import FichaDoPassageiro from "./FichaDoPassageiro.jsx";
@@ -928,6 +930,7 @@ function AcoesDaReserva({
   textoCopia,
 }) {
   const [copiado, setCopiado] = useState("");
+  const abrirPedido = useAbrirPedido();
   const tel = digitos(r.telefone);
   const tel2 = digitos(r.telefone2);
   const nome = r.nome || r.telefone || "Reserva";
@@ -984,6 +987,11 @@ function AcoesDaReserva({
         fechar();
         onEditar(r);
       })}
+      {abrirPedido &&
+        item(ClipboardList, "Ver pedido", () => {
+          fechar();
+          abrirPedido({ reservaId: r.id });
+        })}
       {onVerPassageiro &&
         r.customer_id &&
         item(UserRound, "Ver passageiro", () => {

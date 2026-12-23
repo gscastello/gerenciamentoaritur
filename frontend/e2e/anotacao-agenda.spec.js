@@ -187,10 +187,10 @@ test("Agenda: anotação rápida aceita ' - ' entre as partes", async ({ page })
     .click();
 
   const campo = await campoAnotar(page, "Buscar em Casa");
-  await campo.fill("1P - Cohama - 98 7024-2260 - João");
+  await campo.fill("1P - Cohama - 98 7000-0007 - João");
   await campo.press("Enter");
 
-  await expect.poll(() => corpo?.p_customer_phone).toBe("9870242260");
+  await expect.poll(() => corpo?.p_customer_phone).toBe("9870000007");
   expect(corpo.p_customer_name).toBe("João");
   expect(corpo.p_pickup_neighborhood).toBe("Cohama");
   expect(corpo.p_unit_price).toBe(80);

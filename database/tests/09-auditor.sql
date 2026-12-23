@@ -28,7 +28,7 @@ begin
   exception when insufficient_privilege then null; end;
 
   -- 2) conversa mexida há menos de 10 min espera; parada entra, sem nome nem telefone
-  insert into bot_observations (conversation_id, author, content) values (v_conv, 'cliente', 'meu numero 98900000091');
+  insert into bot_observations (conversation_id, chatwoot_conversation_id, author, content) values (v_conv, 990091, 'cliente', 'meu numero 98900000091');
   assert not exists (select 1 from fn_auditor_pendentes() where reservation_id = v_res), '2: conversa ativa espera';
   update bot_observations set created_at = now() - interval '20 minutes' where conversation_id = v_conv;
   assert exists (select 1 from fn_auditor_pendentes() where reservation_id = v_res), '2: conversa parada entra';
@@ -42,6 +42,16 @@ begin
   assert (select count(*) from bot_tarefas where tipo = 'auditor' and chave = 'auditor:' || v_res
           and estado = 'aguardando_humano' and length(descricao) = 300) = 1, '3: uma tarefa';
   assert (select to_jsonb(r)::text from reservations r where id = v_res) = v_antes, '3: sombra não muda a reserva';
+
+  -- 3b) erro em viagem futura: uma pendência no app, sem duplicar; dúvida e viagem passada não abrem
+  perform fn_auditor_registrar(v_tok, v_res, 'erro', 'repetido');
+  assert (select count(*) from v_pendencias_atendimento where meta->>'reservation_id' = v_res::text) = 1, '3b: uma pendência';
+  update support_tickets set status = 'resolvida' where meta->>'reservation_id' = v_res::text;
+  perform fn_auditor_registrar(v_tok, v_res, 'duvida', 'x');
+  update trips set trip_date = '2000-07-20' where trip_date = '2099-07-20' and direction = 'ida';
+  perform fn_auditor_registrar(v_tok, v_res, 'erro', 'passada');
+  assert not exists (select 1 from v_pendencias_atendimento where meta->>'reservation_id' = v_res::text), '3b: dúvida/passada sem pendência';
+  update trips set trip_date = '2099-07-20' where trip_date = '2000-07-20' and direction = 'ida';
 
   -- 4) revisor mexeu depois da auditoria: volta
   insert into revisoes_reservas (customer_id, assinatura, resultado, revisado_em)
