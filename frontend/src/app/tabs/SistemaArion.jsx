@@ -392,7 +392,7 @@ export default function SistemaArion({ modoAtendimento, onIrPara }) {
           <CartaoBairrosSemMapeamento />
 
           <p className="text-[11px] mt-4" style={{ color: C.inkFaint }}>
-            Ainda não medido: consumo de tokens, custo por operação e uso de ferramentas.
+            Não aparece neste painel: consumo de tokens e uso de ferramentas (custo com IA e custo por operação estão no cartão de desempenho).
             Integrações: só o horário da última mensagem recebida.
           </p>
         </FadeIn>

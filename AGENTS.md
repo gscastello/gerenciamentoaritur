@@ -113,7 +113,7 @@ O contrato acima é validado por `npm run arch`
 **Fora do frontend:** `supabase/functions/` são Edge Functions em Deno. `_shared/`
 tem dois tipos de módulo: **puros** (sem `Deno.env`/rede — `telefone`,
 `opcoes`, `botGuard`, `chatwootSignature`, `chatwootPayload`, `dataOperacao`, `agentePuro`, `grafia`, `conversaPura`,
-`lugaresDoPedido`, `assistentePuro`, `pedidoDoCliente`, `confirmacaoAoCliente`, `comprovantePuro`, `documentoPuro`, `lembretePuro`, `celularPuro`, `sentinelaPura`, `provaPura`, `mudancaDepoisDaMarca`, `outraReservaPura`, `lugarConhecidoPura`, `sentidoConferidoPura`, `operacaoPura`, `reservaIrmaPura`, `provaPorCampoPura`, `casoAcaoPura`, `equivalenciasDeLugar`, `conferenciaSombraPura`, `pedidoPuro`, `tarefaPura`, `filaPura`, `autoaperfeicoamentoPura`, `confirmacaoDaPropostaPura`, `propostaPura`, `comunicacaoPura`, `reenvioPuro`, `assistenteDecidir`, `conhecimentoPuro`),
+`lugaresDoPedido`, `assistentePuro`, `pedidoDoCliente`, `confirmacaoAoCliente`, `comprovantePuro`, `documentoPuro`, `lembretePuro`, `celularPuro`, `sentinelaPura`, `provaPura`, `mudancaDepoisDaMarca`, `outraReservaPura`, `lugarConhecidoPura`, `sentidoConferidoPura`, `operacaoPura`, `reservaIrmaPura`, `provaPorCampoPura`, `casoAcaoPura`, `equivalenciasDeLugar`, `conferenciaSombraPura`, `pedidoPuro`, `tarefaPura`, `filaPura`, `autoaperfeicoamentoPura`, `confirmacaoDaPropostaPura`, `propostaPura`, `comunicacaoPura`, `reenvioPuro`, `assistenteDecidir`, `conhecimentoPuro`, `contratoArion`, `roteador`, `autorizacaoPura`, `memoriaPura`, `analisePura`, `retentativaPura`, `precoDoPedido`, `custoPuro`, `painelDoArion`),
 que **precisam de teste** (`*.test.ts`) e rodam no CI (job *Funções (Deno)*); e
 módulos com I/O (`whatsappService`, `chatwootClient`, `conversationEngine`…).
 Regra de negócio testável vai pro módulo puro.
@@ -268,7 +268,7 @@ bot e automações é feita para ele atender e agir **sozinho**:
 - Antes de dar por pronto, responda: "isso funciona sem ninguém da equipe na conversa?". Se não, diga ao dono o que falta.
 - As travas abaixo continuam. Ligar o bot respondendo aos passageiros ou mandar mensagem nova ainda depende do dono.
 
-Detalhe em `docs/regras/bot.md` — **leia inteiro antes de mexer** em `supabase/functions/`, no leitor do Agendado, no
+Arion como interface única sobre dois motores: `docs/regras/arion.md`. Detalhe em `docs/regras/bot.md` — **leia inteiro antes de mexer** em `supabase/functions/`, no leitor do Agendado, no
 revisor, na sentinela, nos avisos, no assistente ou em regra de agendamento. Operação do Chatwoot em `WHATSAPP.md`. Regra
 de operação combinada com o dono entra em `docs/regras/bot.md` e em `CONHECIMENTO_DA_OPERACAO`.
 
