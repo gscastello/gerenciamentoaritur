@@ -1,7 +1,7 @@
 // Livro-razão das tarefas da máquina (database/162) — PURO, sem rede. Espelha o gatilho do banco.
 
 export const TIPOS_DE_TAREFA = [
-  "lembrete_rodada", "sentinela_rodada", "revisor_rodada", "reconciliar_operacao", "mensagem_parada", "rotina_sem_rodar", "comunicacao",
+  "lembrete_rodada", "sentinela_rodada", "revisor_rodada", "reconciliar_operacao", "mensagem_parada", "rotina_sem_rodar", "auditor", "comunicacao",
 ] as const;
 export type TipoDeTarefa = (typeof TIPOS_DE_TAREFA)[number];
 
