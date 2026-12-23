@@ -785,6 +785,60 @@ export function semFalaDeEncomenda(mensagens: MensagemDoCliente[]): MensagemDoCl
   return mensagens.filter((m) => !FALA_DE_ENCOMENDA.test(normalizarTexto(String(m.texto ?? "").toLowerCase())));
 }
 
+const MES: Record<string, number> = {
+  janeiro: 1, jan: 1, fevereiro: 2, fev: 2, marco: 3, abril: 4, abr: 4, maio: 5, junho: 6, jun: 6, julho: 7, jul: 7,
+  agosto: 8, ago: 8, setembro: 9, set: 9, outubro: 10, novembro: 11, nov: 11, dezembro: 12, dez: 12,
+};
+// entre dois dias de uma lista: "dia 23 e 27", "ida dia 23 e volta 27", "dias 23, 27" (a vírgula some na normalização)
+const LIGA_DIAS = new Set(["e", "ou", "ida", "volta", "retorno", "dia", "dias", "a", "o", "no", "na"]);
+// número seguido disto é quantidade ou hora, não dia: "dia 23 e 2 pessoas", "dia 23 e 5 horas"
+const NAO_E_DIA = /^(pessoas?|passag\w*|vagas?|lugar\w*|criancas?|adultos?|horas?|hrs?|hs|h|min\w*|reais|real|da|do|de)$/;
+
+/**
+ * "dia(s) N", "N de <mês>" e listas ("dia 23 e 27", "ida dia 23 e volta 27", "ida 23 volta 27 de dezembro";
+ * #841, ids 5daf7ee2/8b2d4183). "ida/volta N" sem "dia" só conta se a mensagem diz o mês. Mês dito no fim da
+ * lista vale para a lista; sem mês, dia menor que o de hoje é do mês que vem.
+ */
+function diasNumerados(p: string[], base: string): string[] {
+  const out: string[] = [];
+  const temMes = p.some((t) => t in MES);
+  const numero = (i: number) => /^\d{1,2}$/.test(p[i] ?? "") && +p[i] >= 1 && +p[i] <= 31;
+  const comMes = (i: number) => p[i + 1] === "de" && (p[i + 2] ?? "") in MES;
+  const ehDia = (i: number) => numero(i) && (comMes(i) || !NAO_E_DIA.test(p[i + 1] ?? ""));
+  for (let i = 0; i < p.length; i++) {
+    const ant = p[i - 1] ?? "";
+    // "dia N" vale sempre, como antes ("dia 5 de manhã"); os outros começos e a lista exigem que não seja quantidade/hora
+    const comeca = (numero(i) && (ant === "dia" || ant === "dias")) ||
+      (ehDia(i) && (comMes(i) || (temMes && /^(ida|volta|retorno)$/.test(ant))));
+    if (!comeca) continue;
+    const lista = [i];
+    let j = i + 1;
+    while (true) {
+      if (comMes(j - 1)) j += 2;
+      let k = j;
+      while (LIGA_DIAS.has(p[k] ?? "")) k++;
+      if (!ehDia(k)) break; // sem ligação também vale: a vírgula de "23, 27" some na normalização
+      lista.push(k);
+      j = k + 1;
+    }
+    const mesDito = [...lista].reverse().map((x) => (comMes(x) ? MES[p[x + 2]] : undefined)).find((m) => m != null);
+    for (const x of lista) {
+      const dia = +p[x];
+      let [ano, mm] = [Number(base.slice(0, 4)), Number(base.slice(5, 7))];
+      if (mesDito != null) {
+        if (mesDito < mm - 6) ano += 1; // dezembro → janeiro
+        mm = mesDito;
+      } else if (dia < Number(base.slice(8, 10))) {
+        mm += 1;
+        if (mm > 12) [ano, mm] = [ano + 1, 1];
+      }
+      out.push(`${ano}-${String(mm).padStart(2, "0")}-${String(dia).padStart(2, "0")}`);
+    }
+    i = lista[lista.length - 1];
+  }
+  return out;
+}
+
 /**
  * Datas que o cliente escreveu, contadas do DIA DE CADA MENSAGEM: hoje, amanhã
  * ("amnh", "amh"), depois de amanhã, dia da semana ("sexta", "sesta"), "dia 14", "14/11".
@@ -808,16 +862,7 @@ export function datasEscritas(mensagens: MensagemDoCliente[]): string[] {
     else if (/ (amanha|amnh|amh|amanhan) /.test(n) || / (pra|pro|para|p) (a )?manha /.test(n)) out.push(somar(base, 1));
     // "agora à tarde", "essa tarde", "hoje à tarde" = hoje
     if (/ (hoje|hj|agora a tarde|agora de tarde|agora tarde|essa tarde|esta tarde|nessa tarde|agora pela manha) /.test(n)) out.push(base);
-    for (const [, d] of n.matchAll(/ dia (\d{1,2}) /g)) {
-      const dia = Number(d);
-      if (dia < 1 || dia > 31) continue;
-      let [ano, mm] = [Number(base.slice(0, 4)), Number(base.slice(5, 7))];
-      if (dia < Number(base.slice(8, 10))) {
-        mm += 1;
-        if (mm > 12) [ano, mm] = [ano + 1, 1];
-      }
-      out.push(`${ano}-${String(mm).padStart(2, "0")}-${String(dia).padStart(2, "0")}`);
-    }
+    out.push(...diasNumerados(n.trim().split(" "), base));
     for (const palavra of n.trim().split(" ")) {
       const alvo = SEMANA[palavra];
       if (alvo == null) continue;
