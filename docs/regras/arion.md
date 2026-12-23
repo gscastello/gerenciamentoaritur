@@ -40,13 +40,13 @@ Projeto completo: `docs/arion-evolucao/corretor-automatico.md`; prompt da rotina
   citada e escrita pelo cliente. Evidência que não está na mensagem = `PROVA_NAO_CONFERE` (recusa).
 - **Nunca.** Preço/valor (vem da tabela, no servidor), nome, telefone, tipo, cancelamento (quem cancela é o revisor),
   encomenda, viagem que já saiu.
-- **Só registra.** Segunda correção na mesma reserva em 30 dias, pessoa mexeu no campo depois da prova, categoria desligada,
+- **Só registra.** Segunda correção na mesma reserva em 30 dias (`JA_CORRIGIDA`, do banco), pessoa mexeu no campo depois da prova, categoria desligada,
   correção parcial (um achado recusado junto com um aceito não aplica metade).
-- **Espera.** Equipe escreveu na conversa há menos de 30 min (ou sem a informação: assume equipe ativa).
+- **Espera.** Equipe escreveu na conversa há menos de 30 min (`EQUIPE_ATENDENDO`/`CONVERSA_ATIVA`: decididos pelo banco em `fn_corretor_pode_agir`; a Edge Function registra `esperar`).
 - **Para a execução.** `LIMITE_DIA` e `DESLIGADO` (campo `parar` na resposta).
 - **Modo sombra** (`settings.corretor.modo`, padrão): a decisão inteira roda e nada fica na reserva; categoria sem `aplicar`
   também fica em sombra. Liberar categoria é do dono, depois da validação do projeto (§8).
 - **Aviso ao cliente** (AGENTS §8): mudou dia, sentido, ponto, quantidade ou trocou endereço = aviso do revisor depois do commit;
   só completar endereço = sem mensagem. Falha no aviso não desfaz a correção.
-- **Idempotência.** `chaveDaDecisao` (reserva + versão + decisão): repetir o pedido devolve o resultado anterior.
+- **Idempotência.** Chave da decisão no banco (reserva + versão + achados): repetir devolve `REPLAY`. Pergunta ao cliente ainda não é enviada (falta RPC que grave `ja_perguntado`).
 - **Log** (JSON nomeado, sem dado pessoal): `corretor_decidiu`, `corretor_aplicou`, `corretor_recusou`, `corretor_perguntou`, `bot_erro`.

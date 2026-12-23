@@ -83,7 +83,7 @@ export function validarPedidoDoCorretor(bruto: unknown): { ok: true; pedido: Ped
     const mensagem_id = s(a.mensagem_id, 60);
     const valor_correto = s(a.valor_correto, 200) || null;
     if (!evidencia || !mensagem_id) return falha("PROVA_NAO_CONFERE", "achado sem evidencia ou mensagem_id");
-    if (!valor_correto && ["data", "sentido", "ponto", "quantidade", "embarque"].includes(campo)) return falha("PEDIDO_INVALIDO", `valor_correto vazio em ${campo}`);
+    if (!valor_correto) return falha("PEDIDO_INVALIDO", `valor_correto vazio em ${campo}`);
     const certeza = a.certeza === "alta" || a.certeza === "media" ? a.certeza : "baixa";
     const quem = ["bot", "cliente", "equipe"].includes(String(a.quem_errou)) ? (a.quem_errou as Achado["quem_errou"]) : "desconhecido";
     achados.push({
@@ -100,23 +100,6 @@ export const categoriaDoAchado = (campo: CampoDoCorretor): CategoriaDoCorretor =
 /** A evidência está DENTRO da mensagem citada (não só em qualquer lugar da conversa). */
 export const evidenciaNaMensagem = (evidencia: string, texto: string): boolean => evidenciaNaConversa(evidencia, texto);
 
-/** Chave de idempotência: mesma reserva + versão + mesma decisão = mesma chave (hash cyrb53, sem rede). */
-export function chaveDaDecisao(p: PedidoDoCorretor): string {
-  const canon = JSON.stringify([
-    p.acao, p.codigo,
-    [...p.achados].sort((a, b) => a.campo.localeCompare(b.campo)).map((a) => [a.campo, normalizarTexto(a.valor_correto ?? ""), a.mensagem_id]),
-  ]);
-  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
-  for (let i = 0; i < canon.length; i++) {
-    const c = canon.charCodeAt(i);
-    h1 = Math.imul(h1 ^ c, 2654435761);
-    h2 = Math.imul(h2 ^ c, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  return `corretor:${p.reservation_id}:${p.versao}:${(4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)}`;
-}
-
 /** AGENTS §8: mudou dia, sentido, ponto, quantidade ou TROCOU o endereço = avisa; só completar endereço = não. */
 export function avisoNecessario(r: ReservaRevisada, c: Correcao): "necessario" | "nao_precisa" {
   if (c.data && c.data !== r.data) return "necessario";
@@ -131,11 +114,13 @@ export function avisoNecessario(r: ReservaRevisada, c: Correcao): "necessario" |
 export type MensagemDoCorretor = { id: string; em: string; quem: "cliente" | "equipe" | "bot"; texto: string };
 export type ConfigDoCorretor = {
   ligado: boolean;
-  modo: "sombra" | "aplicar";
-  /** por categoria; ausente = sombra */
+  /** por categoria; ausente = sombra. A sombra em si é decidida pelo banco (fn_corretor_corrigir). */
   categorias: Partial<Record<CategoriaDoCorretor, "aplicar" | "sombra" | "desligada">>;
-  limiteDia: number;
 };
+/**
+ * Equipe ativa na conversa, limite do dia, 1 correção por reserva em 30 dias, vaga, duplicidade, viagem e trava
+ * de conversa são do BANCO (fn_corretor_corrigir / fn_corretor_pode_agir): não se repetem aqui. Ver interpretarRespostaDoBanco.
+ */
 export type ContextoDoCorretor = {
   reserva: ReservaRevisada;
   mensagens: MensagemDoCorretor[];
@@ -146,36 +131,31 @@ export type ContextoDoCorretor = {
   locaisDeOutros?: string[];
   mudancasDaEquipe?: Partial<Record<CampoDaRevisao, string>>;
   config: ConfigDoCorretor;
-  aplicadasHoje: number;
-  /** já houve correção "aplicada" do Corretor nesta reserva nos últimos 30 dias */
-  aplicadaNaReservaEm30d: boolean;
-  /** equipe escreveu na conversa há menos de 30 min (fn_corretor_pode_agir) */
-  equipeAtiva: boolean;
   jaPerguntado: string[];
 };
 
-export type EstadoDaDecisao = "aplicar" | "sombra" | "perguntar" | "registrar" | "esperar" | "recusar";
+export type EstadoDaDecisao = "corrigir" | "perguntar" | "registrar" | "recusar";
 export type DecisaoDoCorretor = {
   estado: EstadoDaDecisao;
   codigo: string;
+  /** motivo da lista fechada de fn_corretor_registrar (só quando estado = registrar) */
+  motivo?: string;
   correcao?: Correcao;
   categorias?: CategoriaDoCorretor[];
   aviso?: "necessario" | "nao_precisa";
-  /** a rotina deve parar a execução (LIMITE_DIA, DESLIGADO) */
-  parar?: boolean;
 };
 
 const dias = (de: string, ate: string) => Math.round((Date.parse(ate) - Date.parse(de)) / 86400000);
 const d = (estado: EstadoDaDecisao, codigo: string, extra: Partial<DecisaoDoCorretor> = {}): DecisaoDoCorretor => ({ estado, codigo, ...extra });
+const registrar = (codigo: string, motivo: string) => d("registrar", codigo, { motivo });
 
-/** Travas que valem para corrigir e para perguntar, na ordem. null = segue. */
+/** Travas que valem para corrigir e para perguntar. null = segue. */
 function travasComuns(ctx: ContextoDoCorretor): DecisaoDoCorretor | null {
   const r = ctx.reserva;
-  if (!ctx.config.ligado) return d("recusar", "DESLIGADO", { parar: true });
-  if (r.tipo === "encomenda") return d("registrar", "ENCOMENDA");
+  if (!ctx.config.ligado) return d("recusar", "DESLIGADO");
+  if (r.tipo === "encomenda") return registrar("ENCOMENDA", "fora_do_catalogo");
   if (!["confirmada", "pendente", "espera"].includes(r.status)) return d("recusar", "RESERVA_INATIVA");
   if (r.data < ctx.hoje || (r.data === ctx.hoje && viagemDeHojeJaSaiu(r.direcao, ctx.horaAgora))) return d("recusar", "VIAGEM_SAIU");
-  if (ctx.equipeAtiva) return d("esperar", "EQUIPE_ATIVA");
   return null;
 }
 
@@ -187,25 +167,26 @@ export function decidirDoCorretor(pedido: PedidoDoCorretor, ctx: ContextoDoCorre
 
   if (pedido.acao === "perguntar") {
     const codigo = pedido.codigo ?? "";
-    if (!(codigo in PERGUNTAS_AO_CLIENTE)) return d("registrar", "FORA_DO_CATALOGO");
+    if (!(codigo in PERGUNTAS_AO_CLIENTE)) return registrar("FORA_DO_CATALOGO", "fora_do_catalogo");
     if (ctx.jaPerguntado.includes(codigo)) return d("recusar", "JA_PERGUNTADO");
-    if (dias(ctx.hoje, r.data) > JANELA_DA_PERGUNTA_DIAS) return d("registrar", "FORA_DA_JANELA");
-    if (naoPerguntarPorAudioNaoLido(ctx.mensagens.filter((m) => m.quem === "cliente").map((m) => m.texto))) return d("registrar", "AUDIO_NAO_LIDO");
-    return d(ctx.config.modo === "sombra" ? "sombra" : "perguntar", codigo);
+    if (dias(ctx.hoje, r.data) > JANELA_DA_PERGUNTA_DIAS) return registrar("FORA_DA_JANELA", "fora_do_catalogo");
+    if (naoPerguntarPorAudioNaoLido(ctx.mensagens.filter((m) => m.quem === "cliente").map((m) => m.texto))) return registrar("AUDIO_NAO_LIDO", "fora_do_catalogo");
+    return d("perguntar", codigo);
   }
-
-  if (ctx.aplicadaNaReservaEm30d) return d("registrar", "SEGUNDA_CORRECAO");
-  if (ctx.aplicadasHoje >= ctx.config.limiteDia) return d("recusar", "LIMITE_DIA", { parar: true });
 
   // prova literal: na MENSAGEM citada, escrita pelo CLIENTE. Campo sem prova (alucinação) = recusa.
   const citadas: MensagemDoCorretor[] = [];
   for (const a of pedido.achados) {
     const m = ctx.mensagens.find((x) => String(x.id) === a.mensagem_id);
     if (!m || m.quem !== "cliente" || !evidenciaNaMensagem(a.evidencia, m.texto)) return d("recusar", "PROVA_NAO_CONFERE");
+    // o banco exige o valor DENTRO da fala em bairro, embarque e desembarque (segunda conferência, 218)
+    if (["bairro", "embarque", "desembarque"].includes(a.campo) && !` ${normalizarTexto(a.evidencia)} `.includes(normalizarTexto(a.valor_correto ?? ""))) {
+      return d("recusar", "PROVA_NAO_CONFERE");
+    }
     citadas.push(m);
   }
   const categorias = [...new Set(pedido.achados.map((a) => categoriaDoAchado(a.campo)))];
-  if (categorias.some((c) => ctx.config.categorias[c] === "desligada")) return d("registrar", "CATEGORIA_DESLIGADA");
+  if (categorias.some((c) => ctx.config.categorias[c] === "desligada")) return registrar("CATEGORIA_DESLIGADA", "fora_do_catalogo");
 
   const falas: FalaDaRevisao[] = citadas.map((m) => ({ em: m.em, texto: m.texto, quem: "cliente" }));
   const achados: Achado[] = pedido.achados.map((a) => ({ ...a, reserva_id: r.id }));
@@ -223,55 +204,89 @@ export function decidirDoCorretor(pedido: PedidoDoCorretor, ctx: ContextoDoCorre
   const correcao = res.correcoes[0];
   if (!correcao) {
     const equipe = pedido.achados.some((a) => ctx.mudancasDaEquipe?.[a.campo]);
-    return d("registrar", equipe ? "EQUIPE_MEXEU_DEPOIS" : "NAO_CORRIGE_SOZINHO");
+    return equipe ? registrar("EQUIPE_MEXEU_DEPOIS", "equipe_mexeu_depois") : registrar("NAO_CORRIGE_SOZINHO", "divergencia_sem_prova");
   }
   // um achado que o revisor não aceitou junto com os aceitos: não aplica metade (prefere não agir)
-  if (res.pendencias.length || res.descartados.length) return d("registrar", "CORRECAO_PARCIAL");
-
-  const emSombra = ctx.config.modo === "sombra" || categorias.some((c) => (ctx.config.categorias[c] ?? "sombra") === "sombra");
-  return d(emSombra ? "sombra" : "aplicar", emSombra ? "SOMBRA" : "APLICADA", { correcao, categorias, aviso: avisoNecessario(r, correcao) });
+  if (res.pendencias.length || res.descartados.length) return registrar("CORRECAO_PARCIAL", "divergencia_sem_prova");
+  return d("corrigir", "CORRIGIR", { correcao, categorias, aviso: avisoNecessario(r, correcao) });
 }
 
-// ---- adaptação do item da fila (fn_corretor_fila) para o contexto ----
+/** O pedido no formato de fn_corretor_corrigir(p_pedido). preco_tabela SEMPRE presente (null = tabela sem preço). */
+export function pedidoParaOBanco(p: PedidoDoCorretor, precoTabela: number | null): Record<string, unknown> {
+  return {
+    reservation_id: p.reservation_id,
+    versao: p.versao,
+    correlation_id: p.correlation_id,
+    causa: p.causa,
+    modulo: p.modulo,
+    preco_tabela: precoTabela,
+    achados: p.achados.map((a) => ({ campo: a.campo, valor_correto: a.valor_correto, evidencia: a.evidencia, mensagem_id: a.mensagem_id })),
+  };
+}
+
+/**
+ * O que fazer com a resposta de fn_corretor_corrigir: nada, esperar (equipe atendendo), registrar (com motivo da lista
+ * fechada de fn_corretor_registrar) ou parar a execução da rotina (DESLIGADO, LIMITE_DIA). Nunca insiste no mesmo item.
+ */
+export function interpretarRespostaDoBanco(res: Record<string, unknown> | null): { acao: "nada" | "esperar" | "registrar" | "parar"; motivo?: string; codigo: string } {
+  const codigo = String(res?.codigo ?? "SEM_RESPOSTA");
+  if (res?.success === true) return { acao: "nada", codigo };
+  if (codigo === "DESLIGADO" || codigo === "LIMITE_DIA") return { acao: "parar", codigo };
+  const sugerida = res?.acao_sugerida;
+  if (sugerida === "esperar") return { acao: "esperar", codigo };
+  if (sugerida !== "registrar") return { acao: "nada", codigo };
+  const motivo = (
+    { SEM_VAGA: "precisa_dono_vaga", VENDAS_FECHADAS: "precisa_dono_vaga", EQUIPE_MEXEU_DEPOIS: "equipe_mexeu_depois" } as Record<string, string>
+  )[codigo] ??
+    (["ENCOMENDA", "RESERVA_INATIVA", "VIAGEM_JA_SAIU", "VIAGEM_CANCELADA", "CATEGORIA_DESLIGADA"].includes(codigo)
+      ? "fora_do_catalogo"
+      : "divergencia_sem_prova");
+  return { acao: "registrar", motivo, codigo };
+}
+
+// ---- adaptação do item de fn_corretor_fila (217) para o contexto ----
 
 type Linha = Record<string, unknown>;
 const txt = (v: unknown): string | null => (v == null || v === "" ? null : String(v));
+/** "AAAA-MM-DD HH:MM" (America/Fortaleza, UTC-3) vira ISO com fuso; já em ISO fica como está. */
+const isoDoBanco = (v: unknown): string => {
+  const s = String(v ?? "");
+  return /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(s) ? `${s.replace(" ", "T")}:00-03:00` : s;
+};
+export const mesmoInstante = (a: unknown, b: unknown): boolean => {
+  const x = Date.parse(String(a ?? "")), y = Date.parse(String(b ?? ""));
+  return !Number.isNaN(x) && x === y;
+};
 
-/** Converte um item de fn_corretor_fila + settings no contexto da decisão. Campos ausentes assumem o lado seguro. */
+/** Item {reservation_id, versao, reserva, outras_reservas, sinais, pontos_validos, ja_perguntado, mensagens} + settings.corretor. */
 export function contextoDaFila(item: Linha, cfg: Linha | null, agora: { hoje: string; horaAgora: string | null }): ContextoDoCorretor {
   const r = (item.reserva ?? {}) as Linha;
   const reserva: ReservaRevisada = {
-    id: String(r.id ?? ""), data: String(r.data ?? ""), direcao: r.direcao === "volta" ? "volta" : "ida", trip_id: String(r.trip_id ?? ""),
+    id: String(item.reservation_id ?? ""), data: String(r.data ?? ""), direcao: r.sentido === "volta" ? "volta" : "ida", trip_id: "",
     ponto: txt(r.ponto), bairro: txt(r.bairro), embarque: txt(r.embarque), desembarque: txt(r.desembarque),
-    quantidade: Number(r.quantidade ?? 1), valor: r.valor == null ? null : Number(r.valor),
+    quantidade: Number(r.quantidade ?? 1), valor: null,
     tipo: r.tipo === "encomenda" ? "encomenda" : "passagem", status: String(r.status ?? ""),
-    criada_pelo_bot: r.criada_pelo_bot === true, criada_em: String(r.criada_em ?? ""),
+    criada_pelo_bot: r.origem !== "agendado_equipe", criada_em: isoDoBanco(r.criada_em),
   };
   const pv = (item.pontos_validos ?? {}) as Linha;
-  const lista = (v: unknown) => (Array.isArray(v) ? v.map((x) => String(x).toLowerCase()) : []);
+  const lista = (v: unknown) => (Array.isArray(v) ? v.map((x) => String((x as Linha)?.code ?? x).toLowerCase()) : []);
   const ms = Array.isArray(item.mensagens) ? (item.mensagens as Linha[]) : [];
-  const cats = ((cfg?.categorias ?? {}) as Record<string, string>);
+  const cats = (cfg?.categorias ?? {}) as Record<string, string>;
   return {
     reserva,
-    mensagens: ms.map((m) => ({ id: String(m.id), em: String(m.quando ?? m.em ?? ""), quem: m.autor === "cliente" ? "cliente" : m.autor === "equipe" ? "equipe" : "bot", texto: String(m.texto ?? "") })),
+    mensagens: ms.map((m) => ({ id: String(m.id), em: isoDoBanco(m.quando ?? m.em), quem: m.autor === "cliente" ? "cliente" : m.autor === "equipe" ? "equipe" : "bot", texto: String(m.texto ?? "") })),
     hoje: agora.hoje,
     horaAgora: agora.horaAgora,
     pontos: { ida: lista(pv.ida), volta: lista(pv.volta) },
-    mudancasDaEquipe: (item.mudancas_da_equipe ?? undefined) as ContextoDoCorretor["mudancasDaEquipe"],
     config: {
-      ligado: cfg?.ligado !== false && cfg != null,
-      modo: cfg?.modo === "aplicar" ? "aplicar" : "sombra",
+      ligado: cfg?.ligado !== false, // o banco também assume ligado quando não há settings.corretor (fn_corretor_cfg)
       categorias: Object.fromEntries(Object.entries(cats).filter(([, v]) => ["aplicar", "sombra", "desligada"].includes(v))),
-      limiteDia: Number(cfg?.limite_dia ?? 10),
     },
-    aplicadasHoje: Number(item.aplicadas_hoje ?? 0),
-    aplicadaNaReservaEm30d: item.aplicada_30d === true,
-    equipeAtiva: item.equipe_ativa !== false, // sem a informação = assume equipe ativa
     jaPerguntado: Array.isArray(item.ja_perguntado) ? (item.ja_perguntado as unknown[]).map(String) : [],
   };
 }
 
-/** Item "mascarado" para o log: nunca texto de conversa nem dado pessoal. */
+/** Linha de log: nunca texto de conversa nem dado pessoal. */
 export const logDaDecisao = (p: PedidoDoCorretor, dec: DecisaoDoCorretor) => ({
   evento: dec.estado === "recusar" ? "corretor_recusou" : "corretor_decidiu",
   reserva: p.reservation_id.slice(0, 8), acao: p.acao, estado: dec.estado, codigo: dec.codigo, causa: p.causa, correlation_id: p.correlation_id,

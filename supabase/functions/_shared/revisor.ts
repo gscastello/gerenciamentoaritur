@@ -98,7 +98,7 @@ async function tetoDoMes(): Promise<number> {
  * as que existiam e não estavam canceladas naquele instante.
  * shortcut: dia, ponto e quantidade são os de hoje; reconstruir pela auditoria se um caso depender disso.
  */
-async function reservasDoCliente(customerId: string, hoje: string, botId: string | null, ate?: string) {
+export async function reservasDoCliente(customerId: string, hoje: string, botId: string | null, ate?: string) {
   const q = supabaseAdmin
     .from("reservations")
     .select(

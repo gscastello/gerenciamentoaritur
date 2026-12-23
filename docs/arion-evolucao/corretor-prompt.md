@@ -63,7 +63,7 @@ COMO ENVIAR
 - corrigir ou perguntar → POST /functions/v1/corretor com
   {"reservation_id": "...", "versao": "<versao do item>", "acao": "corrigir|perguntar",
    "achados": [...], "codigo": "...", "causa": "...", "modulo": "...", "correlation_id": "<o mesmo uuid para a execução>"}
-  A resposta diz "aplicada", "sombra", "perguntada" ou "recusada" com um codigo. Se a resposta for "registrar_na_rotina", a trava do código pede só registro: chame fn_corretor_registrar (motivo do codigo devolvido). Recusada não é erro seu: não tente de novo
+  A resposta diz "aplicada", "sombra", "perguntada" ou "recusada" com um codigo. Quando a trava do código ou do banco pede só registro, a própria função já registra: não chame fn_corretor_registrar de novo para o mesmo item. Recusada não é erro seu: não tente de novo
   o mesmo item nesta execução.
 - registrar ou esperar → fn_corretor_registrar com
   {"p_token", "p_reservation_id", "p_versao", "p_acao": "registrar|esperar", "p_motivo", "p_causa", "p_modulo",
