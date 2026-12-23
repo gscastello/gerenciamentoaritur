@@ -36,7 +36,7 @@ import {
   ultimaPerguntaDaEmpresa,
   USO_ZERADO,
 } from "./agentePuro.ts";
-import { deveCeder, janelaDaEspera, primeiraPendenteMs, tetoDaEspera } from "./debouncePuro.ts";
+import { deveCeder, donoDaTrava, janelaDaEspera, passoDaTrava, primeiraPendenteMs, tetoDaEspera, TRAVA_TTL_SEG } from "./debouncePuro.ts";
 import { confereComResultado, confirmacaoDoGravado, contextoDoPedido, divergenciasDeCampo, motivoDoBarramento } from "./comunicacaoPura.ts";
 import { clienteAntesDe, type ContextoDoAgente, executarFerramenta, FERRAMENTAS } from "./agenteFerramentas.ts";
 import { custoUsd } from "./custoPuro.ts";
@@ -68,7 +68,8 @@ const MODELO_RAPIDO = Deno.env.get("BOT_AGENTE_MODELO_RAPIDO") ?? "claude-haiku-
 const MAX_VOLTAS = 8;
 const MAX_CORRECOES = 2;
 const ESPERA_PARA_JUNTAR_MS = janelaDaEspera(Deno.env.get("BOT_ESPERA_MS"));
-// teto da espera acumulada = BOT_ESPERA_TETO_FATOR × janela; vazio = sem teto (como antes). Ligar exige trava por conversa (ver relatório #841).
+// teto da espera acumulada = BOT_ESPERA_TETO_FATOR × janela; vazio = sem teto (como antes). Com teto, usa a trava por conversa
+// (database/234: aplicar ANTES de ligar; sem ela o turno cede como antes do teto).
 const TETO_DA_ESPERA_MS = tetoDaEspera(ESPERA_PARA_JUNTAR_MS, Deno.env.get("BOT_ESPERA_TETO_FATOR"));
 
 function evento(nome: string, dados: Record<string, unknown>) {
@@ -504,6 +505,30 @@ async function botoesLigados(telefone: string): Promise<boolean> {
   }
 }
 
+/** Pega a trava da conversa, esperando quem a tem terminar. "esperou": pegou depois de esperar (reler a conversa). */
+async function esperarATrava(conversa: number, mensagemId: number): Promise<"pegou" | "esperou" | "sem_trava" | "desistir"> {
+  const inicio = Date.now();
+  for (let vez = 0; ; vez++) {
+    const { data, error } = await supabaseAdmin.rpc("fn_conversa_trava_pegar", { p_conversa: String(conversa), p_dono: donoDaTrava(mensagemId), p_ttl_seg: TRAVA_TTL_SEG });
+    const passo = passoDaTrava({ pegou: error ? null : data?.pegou === true, esperadoMs: Date.now() - inicio });
+    if (passo === "responder") return vez ? "esperou" : "pegou";
+    if (passo === "sem_trava") {
+      evento("bot_aviso", { aviso: "trava_indisponivel", conversa, erro: String(error?.message ?? "").slice(0, 200) });
+      return "sem_trava";
+    }
+    if (passo === "desistir") {
+      evento("bot_erro", { etapa: "trava_da_conversa", conversa, mensagem: mensagemId, motivo: "trava ocupada além do prazo" });
+      return "desistir";
+    }
+    await dormir(2000);
+  }
+}
+
+async function soltarATrava(conversa: number, mensagemId: number) {
+  const { error } = await supabaseAdmin.rpc("fn_conversa_trava_soltar", { p_conversa: String(conversa), p_dono: donoDaTrava(mensagemId) });
+  if (error) evento("bot_aviso", { aviso: "trava_nao_soltou", conversa, erro: String(error.message).slice(0, 200) });
+}
+
 export async function responderComAgente(
   entrada: { conversationId: string; telefone: string; waMessageId: string },
   opcoes: { teste?: { pergunta: string | null } } = {},
@@ -516,12 +541,21 @@ export async function responderComAgente(
 
   // 1) junta mensagens seguidas: quem escreveu por último é quem responde (o teste não espera)
   if (!teste) await dormir(ESPERA_PARA_JUNTAR_MS);
-  const carregada = await carregarConversa(bot.chatwootConversationId, teste ? Number.MAX_SAFE_INTEGER : mensagemId);
-  const historico = carregada.historico;
-  if (deveCeder({ chegouMaisNova: carregada.cedeu, agoraMs: Date.now(), primeiraPendenteMs: primeiraPendenteMs(historico), tetoMs: TETO_DA_ESPERA_MS })) {
+  let carregada = await carregarConversa(bot.chatwootConversationId, teste ? Number.MAX_SAFE_INTEGER : mensagemId);
+  if (deveCeder({ chegouMaisNova: carregada.cedeu, agoraMs: Date.now(), primeiraPendenteMs: primeiraPendenteMs(carregada.historico), tetoMs: TETO_DA_ESPERA_MS })) {
     evento("bot_agente_cedeu", { conversa: bot.chatwootConversationId, motivo: "chegou mensagem mais nova" });
     return;
   }
+  // teto ligado: um turno por conversa (trava do banco, 234). Teto desligado (padrão) não passa por aqui.
+  const trava = !teste && Number.isFinite(TETO_DA_ESPERA_MS) ? await esperarATrava(bot.chatwootConversationId, mensagemId) : null;
+  if (trava === "desistir") return;
+  if (trava === "sem_trava" && carregada.cedeu) {
+    evento("bot_agente_cedeu", { conversa: bot.chatwootConversationId, motivo: "chegou mensagem mais nova (sem trava)" });
+    return;
+  }
+  if (trava === "esperou") carregada = await carregarConversa(bot.chatwootConversationId, mensagemId);
+  await using _solta = trava === "esperou" || trava === "pegou" ? { [Symbol.asyncDispose]: () => soltarATrava(bot.chatwootConversationId, mensagemId) } : null;
+  const historico = carregada.historico;
   const agora = new Date();
   // teste do dono (#testar): a pergunta entra como a próxima mensagem do cliente (issue #278)
   if (teste?.pergunta) historico.push({ quem: "cliente", texto: teste.pergunta, em: agora.toISOString() });

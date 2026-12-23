@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert";
-import { deveCeder, janelaDaEspera, primeiraPendenteMs, tetoDaEspera } from "./debouncePuro.ts";
+import { deveCeder, donoDaTrava, janelaDaEspera, passoDaTrava, primeiraPendenteMs, tetoDaEspera, TRAVA_ESPERA_MAX_MS, TRAVA_TTL_SEG } from "./debouncePuro.ts";
 
 Deno.test("janela: padrão 5000 igual ao de hoje; valor válido vale; lixo volta ao padrão", () => {
   assertEquals(janelaDaEspera(undefined), 5000);
@@ -34,4 +34,15 @@ Deno.test("ceder: sem mensagem nova nunca cede; com nova cede até o teto; sem t
   assertEquals(deveCeder({ ...base, chegouMaisNova: true, agoraMs: 16000 }), false);
   assertEquals(deveCeder({ ...base, chegouMaisNova: true, agoraMs: 999999, tetoMs: Infinity }), true);
   assertEquals(deveCeder({ chegouMaisNova: true, agoraMs: 5, primeiraPendenteMs: null, tetoMs: 10 }), true);
+});
+
+Deno.test("#841 trava por conversa: pegou responde; ocupada espera até o prazo; RPC falhou segue sem trava", () => {
+  assertEquals(passoDaTrava({ pegou: true, esperadoMs: 0 }), "responder");
+  assertEquals(passoDaTrava({ pegou: false, esperadoMs: 0 }), "esperar");
+  assertEquals(passoDaTrava({ pegou: false, esperadoMs: TRAVA_ESPERA_MAX_MS - 1 }), "esperar");
+  assertEquals(passoDaTrava({ pegou: false, esperadoMs: TRAVA_ESPERA_MAX_MS }), "desistir");
+  assertEquals(passoDaTrava({ pegou: null, esperadoMs: 0 }), "sem_trava");
+  assertEquals(donoDaTrava(42), "msg:42");
+  // quem espera passa do prazo da trava: a de um processador que morreu já expirou
+  assertEquals(TRAVA_ESPERA_MAX_MS > TRAVA_TTL_SEG * 1000, true);
 });

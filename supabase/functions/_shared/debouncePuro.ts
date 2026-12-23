@@ -33,3 +33,19 @@ export function deveCeder(o: { chegouMaisNova: boolean; agoraMs: number; primeir
   if (o.primeiraPendenteMs == null || !Number.isFinite(o.tetoMs)) return true;
   return o.agoraMs - o.primeiraPendenteMs < o.tetoMs;
 }
+
+// Trava por conversa (database/234, docs/arion-evolucao/teto-agrupamento.md): só com o teto ligado. Quem passou do teto
+// responde com a trava; a mensagem que chegou no meio espera a trava soltar e relê a conversa (se o bot já respondeu
+// depois dela, fica calada pela regra de sempre: a última fala não é do cliente).
+/** Prazo da trava: processador que morre solta sozinho. */
+export const TRAVA_TTL_SEG = 120;
+/** Quem espera desiste depois do prazo da trava e uma folga (a trava de quem morreu já expirou antes disso). */
+export const TRAVA_ESPERA_MAX_MS = (TRAVA_TTL_SEG + 10) * 1000;
+export const donoDaTrava = (mensagemId: number) => `msg:${mensagemId}`;
+
+/** pegou null = RPC falhou (migração não aplicada, rede): segue sem trava, cedendo como antes do teto. */
+export function passoDaTrava(o: { pegou: boolean | null; esperadoMs: number }): "responder" | "esperar" | "sem_trava" | "desistir" {
+  if (o.pegou === null) return "sem_trava";
+  if (o.pegou) return "responder";
+  return o.esperadoMs < TRAVA_ESPERA_MAX_MS ? "esperar" : "desistir";
+}
