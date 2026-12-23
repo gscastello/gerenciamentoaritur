@@ -15,8 +15,9 @@ async function abrirAssistente(page) {
   await aba.first().click();
 }
 
+// relógio de verdade (hora: null): a validade da proposta usa Date.now() da máquina, e o relógio fixo das 06:00 a deixava "Expirada" antes das 06:00.
 test("Assistente: propõe a reserva e só grava depois do Confirmar", async ({ page }) => {
-  await mockSupabase(page, { role: "admin" });
+  await mockSupabase(page, { role: "admin", hora: null });
   const pedidos = [];
   const decisoes = [];
   await page.route("**/functions/v1/assistente", async (route) => {
@@ -152,7 +153,7 @@ test("Assistente: cartão vencido não é executável e erro do servidor não vi
 test("Assistente: erro do servidor aparece e Cancelar recusa a proposta no servidor", async ({
   page,
 }) => {
-  await mockSupabase(page, { role: "atendente" });
+  await mockSupabase(page, { role: "atendente", hora: null });
   let chamadas = 0;
   await page.route("**/functions/v1/assistente", async (route) => {
     chamadas += 1;
