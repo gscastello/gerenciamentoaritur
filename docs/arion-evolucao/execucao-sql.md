@@ -180,3 +180,12 @@ Motor Arion e Assistente separados (`bot_operacoes.motor`, o `operacao_id` da au
 Janela fora de 1 a 90 dias recusa (`JANELA_INVALIDA`); a conversa já limita antes. Não coberto: o banco não guarda o motivo de cada transferência (o item sai "sem motivo registrado"); `lower()` das
 perguntas depende do locale do banco (em produção UTF-8; o teste local usa `--locale=C` e por isso as perguntas do teste são ASCII).
 
+## Métricas por motor (migração 210 e teste 29, #841 Fase 5, passo 5.2)
+
+Rodada local completa em 22/12/2026: 201 arquivos de migração, 0 quebrados; todos os testes OK (inclui o novo 29; o 07 passa sem ajuste, as duas RPCs novas são só de `service_role`), menos 04b e 07b (conhecidas).
+`rpc_arion_metricas(p_dias, p_actor)`: mesmas regras da 209 (só `service_role`, admin verificado, janela 1 a 90, sem telefone). Devolve `{success, dias, desde, ate, arion, assistente, nao_medido, nota}`.
+Arion = `whatsapp_messages`, `bot_operacoes` motor arion, `audit_logs`, `bot_tarefas`, `ia_custos` + `revisoes_reservas.custo`; Assistente = `assistente_conversas`, `bot_operacoes` motor assistente, `assistente_propostas`,
+`assistente_uso`, `audit_logs` ligados a uma operação do Assistente. Os custos nunca se somam. Custo por operação = soma do custo das chamadas com `operacao_id` ÷ operações distintas (Assistente: `correlation_id`).
+**Não medido (com motivo, também em `nao_medido`):** Arion: latência por ferramenta (o banco guarda por chamada de IA; a latência por chamada é mostrada). Assistente: transferência para humano, tempo de processamento,
+latência, uso de ferramentas e recuperação de falhas. Limitação: as mensagens do Assistente vivem 30 dias (`assistente_conversas`); janela maior que isso subconta.
+
