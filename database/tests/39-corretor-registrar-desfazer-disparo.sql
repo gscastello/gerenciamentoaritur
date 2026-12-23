@@ -56,8 +56,8 @@ begin
      and exists (select 1 from audit_logs where operacao_id = v_op and entity_id = v_a), '1: operação e auditoria do desfazer';
   assert exists (select 1 from bot_tarefas where tipo = 'comunicacao' and chave = 'corretor-aviso:' || v_da || ':desfeita' and estado = 'aguardando_humano'), '1: aviso do desfazer só como tarefa';
   assert (select value #>> '{categorias,quantidade}' from settings where key = 'corretor') = 'sombra', '1: a categoria voltou para sombra';
-  -- com poucas reservas, 1 erro já passa de 1 por 1.000 (orçamento da 221, provado no teste 46): o modo cai para sombra; religa à mão para provar a regra dos 2 erros abaixo
-  assert (select value ->> 'modo' from settings where key = 'corretor') = 'sombra', '1: 1 erro em poucas reservas estoura o orçamento';
+  -- 1 erro com poucas reservas não derruba o modo (piso de 1.000 do orçamento, 231; provado no teste 47); o 2º erro (passo 3) derruba
+  assert (select value ->> 'modo' from settings where key = 'corretor') = 'aplicar', '1: 1 erro em poucas reservas mantém o modo';
   update settings set value = jsonb_set(value, '{modo}', '"aplicar"') where key = 'corretor';
   v_r := rpc_corretor_desfazer(v_da, v_admin);
   assert (v_r ->> 'replay')::boolean, '1: desfazer de novo = replay';
