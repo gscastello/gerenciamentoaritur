@@ -16,41 +16,28 @@ caem em `pendente` (antes: `errado`).
 
 ## Documentados (não corrigidos aqui)
 
-### 5daf7ee2, 8b2d4183: duas datas no mesmo pedido, só uma lançada
+### 5daf7ee2, 8b2d4183: duas datas no mesmo pedido, só uma lançada — corrigido no código
 
-- **O que já existe:** `datasSemPedido` (#335) abre a pendência `pedido_faltando` quando o cliente escreveu um dia que a
-  leitura não trouxe. No Arion, "dia escrito sem reserva volta no resultado" (#649).
-- **Furo medido** (`datasEscritas`, `pedidoDoCliente.ts`, mensagem de sexta 18/12):
+- `datasEscritas` (`pedidoDoCliente.ts`, função nova `diasNumerados`) agora acha "dia 23 e 27", "ida dia 23 e volta 27",
+  "dias 23, 27 e 30", "23 de dezembro", "ida 23 volta 27 de dezembro" (ida/volta + número sem "dia" só com o mês
+  escrito). Número seguido de pessoas/passagens/horas/"da"/"de" (sem mês) não é dia. Teste: `pedidoDoClienteDatas.test.ts`.
+- Com as duas datas achadas, `datasSemPedido` avisa do dia que a leitura deixou de fora (só conferência, IA interpreta).
+- **Antes de publicar:** `datasEscritas` também alimenta o Agendado (`rascunhoReserva.ts`), `conferenciaFinal` e a
+  conferência do atendente: datas a mais podem virar "conferir" em casos hoje certos. Rodar `avaliar.ts --base <no ar>`
+  (respostas guardadas, grátis) e exigir zero erro novo.
+- Se o caso mostrar que a IA juntou duas datas escritas de forma reconhecível, o erro é da leitura (instrução + rodada completa).
 
-  | Texto | Datas achadas |
-  |---|---|
-  | "quero ida dia 23 e volta dia 27" | 23 e 27 |
-  | "ida 23/12 e volta 27/12" | 23 e 27 |
-  | "ida dia 23 e volta 27" | **só 23** |
-  | "dia 23 e 27" | **só 23** |
-  | "ida 23 volta 27 de dezembro" | **nenhuma** |
+### 69a9409c: "sábado" dito na sexta, lançado sem confirmar qual sábado — pronto, desligado
 
-  Quando a IA devolve um pedido só e a segunda data foi escrita assim, a rede de segurança também não vê: lança uma e
-  fica calado, que é o erro relatado.
-- **Mudança proposta (código puro, não mexe em instrução):** em `datasEscritas`, depois de "dia N", aceitar a lista
-  "e N" / ", N" / "e dia N" e o formato "N de <mês>". Não alterado aqui porque `pedidoDoCliente*.ts` está com outro
-  agente. `datasEscritas` também alimenta `conferenciaFinal` e a conferência do atendente: datas a mais podem virar
-  "conferir" em casos hoje certos. Mesmo sendo só código, rodar `avaliar.ts --base <no ar>` (respostas guardadas,
-  grátis) e exigir zero erro novo antes de publicar.
-- **Se o caso mostrar que as duas datas estavam escritas de forma reconhecível**, o erro é da leitura (a IA juntou as
-  duas num pedido). Aí a correção é na instrução do leitor e exige a rodada completa.
-
-### 69a9409c: "sábado" dito na sexta, lançado sem confirmar qual sábado
-
-- **Causa no código:** `datasEscritas` resolve dia da semana para o próximo (sexta + "sábado" = amanhã); "sexta" dito
-  numa sexta já vai para a semana seguinte. O #828 (dia corrigido em até 10 min) não cobre este caso.
-- **Não corrigido:** decidir que "sábado" dito na véspera é ambíguo, e perguntar, é regra de operação que o dono
-  precisa aprovar. Perguntar sempre que o dia da semana cai na véspera pode aumentar muito as perguntas; isso não foi
-  medido nos casos (o espelho não tem o texto das conversas).
-- **Pergunta ao dono:** "Cliente escreve 'sábado' numa sexta. O bot entende amanhã. Deve perguntar 'este sábado (dia X)
-  ou o outro?' sempre, ou só quando a conversa tem outro sinal (por exemplo, 'semana que vem')?"
-- **Caso para a avaliação:** cliente na sexta, sem outra data: "quero uma passagem pro sábado, saindo de Pirapemas".
-  Esperado conforme a resposta do dono: Volta do sábado seguinte (amanhã) ou `pendente_ok` com a pergunta do dia.
+- `datasEscritas` resolve dia da semana para o próximo (sexta + "sábado" = amanhã). Nenhuma regra em `docs/regras` diz
+  que isso é ambíguo; decidir é do dono.
+- **Feito (desligado):** `diaDaSemanaNaVespera` (`conferenciaDoAtendente.ts`) — só aritmética de calendário sobre o dia
+  que a IA leu: o dia é o seguinte ao da mensagem que cita o dia da semana e nenhuma mensagem prova o dia sem o nome
+  ("amanhã", "dia 19", "19/12"). Com `BOT_PERGUNTA_DIA_DA_VESPERA=1`, a conferência do atendente devolve
+  `QUAL_DIA_DA_SEMANA` e o atendente pergunta; com a resposta, `conferido_com_cliente=true`. Só o atendente (Arion);
+  o Agendado não muda. Teste em `conferenciaDoAtendente.test.ts`.
+- **Pergunta ao dono (para ligar):** "Cliente escreve 'sábado' numa sexta. Deve perguntar 'este sábado (dia X) ou o
+  outro?' sempre?" Antes de ligar, medir quantas perguntas a mais isso gera nos casos.
 
 ### fc57d776: "me buscar por último" gravado como desembarque
 
@@ -75,6 +62,26 @@ caem em `pendente` (antes: `errado`).
   fechar como `corrigida` com o PR. Se não passar: se a troca veio do revisor sem prova escrita depois da reserva, é
   código (`decidirRevisao` exige prova depois da reserva para dia e sentido, não para embarque com certeza alta); se
   veio da leitura, é instrução e exige a rodada completa.
+
+### Teto do agrupamento (§3.8) — pronto, desligado
+
+- Com `BOT_ESPERA_TETO_FATOR` ligado, quem passou do teto responde com a trava da conversa (`fn_conversa_trava_pegar`,
+  `database/234`, prazo 120 s); a mensagem que chegou no meio espera a trava soltar (até 130 s), relê a conversa e fica
+  calada se o bot já respondeu depois dela. RPC indisponível = cede como antes do teto (nunca responde duas vezes por
+  falta da trava). Teto desligado (padrão) não chama a trava. Teste: `debouncePuro.test.ts`.
+- **Para ligar:** aplicar a 234 antes; conferir o limite de tempo da Edge Function (quem espera pode ficar até ~2 min
+  em segundo plano).
+
+### Retomar operação do atendente sem proposta — não feito
+
+- `bot_operacoes` do atendente guarda só o `pedido` esperado (dia, sentido, ponto, quantidade), não os argumentos
+  completos (nome, endereço, valor, telefone do passageiro). Refazer exigiria remontar a reserva de dado parcial.
+- Pela regra do dono (nada grava sem o "sim" do cliente; retomada só como proposta nova com "Confirmar" na tela) não há
+  caminho seguro para reexecutar sozinho. O que existe e basta: `varrerInterrompidas` fecha a operação como
+  `concluida`/`interrompida` sem reexecutar, o Arion lista as interrompidas, e a equipe refaz pela Agenda ou pelo
+  Assistente (que, este sim, tem `propor_retomar_operacao`).
+- Para ir além: gravar os argumentos completos na operação do atendente (migração + `operacoes.ts`) e abrir uma proposta do
+  Assistente a partir dela. Fica para quando o dono pedir.
 
 ## Como virar caso e avaliar (para quem tem o banco)
 

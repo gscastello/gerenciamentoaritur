@@ -52,7 +52,7 @@ Ordem e proibições (nunca reaplicar 196/203 depois da 207): `publicacao.md`.
 
 ## 5. Pendências
 
-- Agrupamento (§3.8): janela configurável (`BOT_ESPERA_MS`, padrão 5000) que reinicia a cada mensagem; o teto (`BOT_ESPERA_TETO_FATOR`) está desligado até existir trava por conversa no banco (migração futura).
+- Agrupamento (§3.8): janela configurável (`BOT_ESPERA_MS`, padrão 5000) que reinicia a cada mensagem; o teto (`BOT_ESPERA_TETO_FATOR`, desligado) usa a trava por conversa (`database/234`, aplicar antes de ligar).
 - Retomar operação (`propor_retomar_operacao`): só para propostas do Assistente; operações do atendente sem proposta não são retomáveis; handler sem teste automatizado com banco.
 - Exceção de preço agora tem tela (Sistema › Arion, só admin); o admin pode aprovar a própria exceção (decisão 'vale').
 - Voz lê o banco com service role, sem RLS por trás (barreira é a tabela de papéis).
