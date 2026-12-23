@@ -21,9 +21,9 @@ Branch `feature/841-arion-centro-de-comando`, 93 commits desde `12884fd` (o Ario
 - **Supervisão (seção 8):** análises (209), métricas por motor (210), sugestões e painel de desempenho no Sistema.
 - **Documentação:** `docs/regras/arion.md`, `AGENTS.md` §2 e §8, `publicacao.md`, diagnóstico e auditoria de aceite.
 
-## 2. Migrações (só arquivos, 193 → 215)
+## 2. Migrações (só arquivos, 193 → 216)
 
-193 propostas · 194 exceção de preço · 195 auditoria · 196 executor · 197 sem preço zero · 198 comunicação · 199 reenvio · 200 quantidade sem preço · 201 correlação · 202 conversas · 203 corrigir proposta · 204 risco do conhecimento · 205 replay · 206 memória · 207 memória pela conversa · 208 privacidade das propostas · 209 análises · 210 métricas · 211 edição atômica da Agenda · 212 `rpc_bot_acerto` · 213 expirar propostas · 214 serializar propostas do mesmo alvo · 215 motor e ator do ensino.
+193 propostas · 194 exceção de preço · 195 auditoria · 196 executor · 197 sem preço zero · 198 comunicação · 199 reenvio · 200 quantidade sem preço · 201 correlação · 202 conversas · 203 corrigir proposta · 204 risco do conhecimento · 205 replay · 206 memória · 207 memória pela conversa · 208 privacidade das propostas · 209 análises · 210 métricas · 211 edição atômica da Agenda · 212 `rpc_bot_acerto` · 213 expirar propostas · 214 serializar propostas do mesmo alvo · 215 motor e ator do ensino · 216 retenção de 30 dias do texto das propostas.
 Ordem e proibições (nunca reaplicar 196/203 depois da 207): `publicacao.md`.
 
 ## 3. Testes e resultados (verificação final, worktree limpo)
@@ -32,7 +32,7 @@ Ordem e proibições (nunca reaplicar 196/203 depois da 207): `publicacao.md`.
 |---|---|
 | `deno test -A` `_shared` + `_e2e` | 1.055 passaram, 0 falharam |
 | `deno check` dos `index.ts` | 13 de 13 |
-| SQL local (mesmo comando do job `banco`) | 206 migrações, 0 quebradas; 35 testes ok + 04b esperado; concorrência real ok |
+| SQL local (mesmo comando do job `banco`) | 206 migrações, 0 quebradas; 36 testes ok + 04b esperado; concorrência real ok |
 | Biome / knip / arch | 0 erros (86 avisos que já existiam) / limpo / 0 violações |
 | Vitest | 731 passaram (70 arquivos) |
 | Build | ok |
@@ -46,7 +46,7 @@ Ordem e proibições (nunca reaplicar 196/203 depois da 207): `publicacao.md`.
    Observação do runner SQL: as migrações 96, 155 e 168 (anteriores a este trabalho) são toleradas no banco local; a 168 aborta com 'Esperava 31 funções, reescreveu 25'. Não foi investigado se ocorre também em produção.
 3. Concorrência, RLS e `pg_cron` provados só no Postgres local. O job `banco` do CI nunca rodou no GitHub (Linux).
 4. Janela de publicação: o app antigo manda `modo:"executar"` e a função nova recusa (400). Seguir a ordem de `publicacao.md`.
-5. Privacidade: `assistente_conversas` guarda nomes por 30 dias (decisão do dono); propostas guardam nome e telefone sem regra de retenção própria.
+5. Privacidade: `assistente_conversas` guarda nomes por 30 dias (decisão do dono); as propostas decididas passam a seguir a mesma retenção (216, não aplicada em produção).
 6. ~293 lições antigas ativas não passaram pelo portão novo.
 7. Entrada acima do teclado no iPhone e layout em celular real não foram testados em aparelho.
 
@@ -57,8 +57,11 @@ Ordem e proibições (nunca reaplicar 196/203 depois da 207): `publicacao.md`.
 - Exceção de preço agora tem tela (Sistema › Arion, só admin); o admin pode aprovar a própria exceção (decisão 'vale').
 - Voz lê o banco com service role, sem RLS por trás (barreira é a tabela de papéis).
 - Piloto controlado e retirada da interface anterior do Assistente: **não feitos**; o Assistente antigo continua acessível como fallback.
-- Logotipo "ARION" em maiúsculas no cabeçalho: aguarda o dono (regra `visual.md`).
-- Quem grava o replay de lição em produção: agente (`fn_licao_registrar_replay`) ou o dono.
+## 5.1 Pendências decididas pelo dono (delegou, 23/12)
+
+- **Retenção das propostas: resolvida na migração 216** (arquivo; aplicar na ordem de `publicacao.md`). Toda proposta decidida há mais de 30 dias perde nome, telefone, endereço e texto livre de `args` e `resumo`; ficam tipo, usuário, estado, datas, ids, resultado, chaves estruturais e o hash do que saiu. Nunca toca `aguardando`. Cron diário 03:50.
+- **Logotipo "ARION" em maiúsculas: fica.** É a marca (wordmark); exceção registrada em `visual.md` e `arion.md`.
+- **Replay de lição em produção: o agente não grava.** O dono cola o código do relatório do replay na tela de lições; passo a passo em `replay-de-licao.md`.
 
 ## 6. Próxima etapa
 

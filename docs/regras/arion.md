@@ -26,3 +26,4 @@ Plano e histórico: `docs/arion-evolucao/`. Publicação: `docs/arion-evolucao/p
 - **Análises** (209/210, `analisePura`): só leem; cada número leva `{valor, amostra, fonte}`; sem amostra, "sem dados"; o que o
   banco não mede diz "não medido: motivo", nunca 0 inventado. Sugestões só preparam frase para o dono confirmar.
 - **Tela**: liga e desliga por `settings.arion_tela` (ver `publicacao.md`); o Assistente anterior nunca depende da chave.
+- **Marca e retenção (dono, 23/12).** O logotipo ARION em maiúsculas no cabeçalho é wordmark, exceção à regra de "sem maiúsculas" (`visual.md`). Proposta decidida há mais de 30 dias perde o texto sensível (216: nome, telefone, endereço e texto livre; ficam tipo, estado, datas, ids, resultado e hash; `aguardando` nunca). O replay de lição não é gravado pelo agente em produção: o dono cola o código do relatório na tela de lições (`docs/arion-evolucao/replay-de-licao.md`).

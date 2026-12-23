@@ -9,11 +9,11 @@ migrações e Edge Functions sem perguntar a cada uma (AGENTS §11); secrets con
    (meta 99,9%, AGENTS §8). Sem a rodada, essa mudança não vai; as demais podem ir. Rodar à noite e devagar (pesa no banco);
    usar leituras guardadas, sem teste pago.
 3. `deno check` do SHA que será enviado (o deploy importa o commit).
-4. Conferir `ls database/` (o último é o 215).
+4. Conferir `ls database/` (o último é o 216).
 
 ## Ordem obrigatória
-1. **Migrações 193 -> 215, em ordem numérica** (a 215 troca o motor gravado no ensino e o ator de `rpc_ensinar_ao_bot`). **Nunca
-   reaplicar a 196 nem a 203 depois da 207** (nem a 204, a 205 ou a 207 depois da 215): a 207 é a última definição de
+1. **Migrações 193 -> 216, em ordem numérica** (a 215 troca o motor gravado no ensino e o ator de `rpc_ensinar_ao_bot`; a 216, depois da 215, agenda a retenção de 30 dias do texto das propostas e redefine `fn_proposta_confere_transicao` sobre a versão da 208: **nunca reaplicar a 208 depois da 216**). **Nunca
+   reaplicar a 196 nem a 203 depois da 207** (nem a 204, a 205 ou a 207 depois da 215, nem a 208 depois da 216): a 207 é a última definição de
    `rpc_assistente_decidir` e `rpc_assistente_propor` (a 214 redefine só a segunda), e reaplicar a 196/203 devolve as versões sem
    memória, sem a trava de propostas e sem a 215. Se 196/203 já estão em produção, **pule** os dois arquivos e aplique só o que falta. Antes de cada uma, conferir no banco o que ela troca; depois, verificar o efeito (função/coluna existe,
    `list_migrations`). Parar na primeira que falhar.

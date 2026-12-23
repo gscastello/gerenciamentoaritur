@@ -42,3 +42,13 @@ A migração 205 (`fn_licao_registrar_replay`) exige `codigo` (64 hex minúsculo
   critério "chegou ao pedido" em vez do hash das instruções (a lição vai no bloco por turno, não no fixo).
 - Base e nova usam as mesmas chaves de resposta quando o pedido é igual: só os turnos que a lição muda precisam de resposta nova.
 - Teste sem rede: `deno test --allow-env --allow-read scripts/simulador` (`replayPuro.test.ts`).
+
+## Gravar o replay em produção (decisão do dono, 23/12)
+
+O agente **não** grava em produção (`fn_licao_registrar_replay` fica para o dono). Passo a passo:
+
+1. Rode o replay (passos acima) até sair `0` (aprovado). Abra `~/.simulador/relatorios/licao-<id>.json`.
+2. Copie o campo `codigo` (64 caracteres hexadecimais) e confira `veredito`, `casos` e `rep`.
+3. No app, abra a tela de lições (Sistema), escolha a lição pelo título e cole o código no campo do replay; confirme o veredito mostrado.
+4. Só `aprovado` libera a lição crítica; o replay fica preso ao texto da lição (md5). Se editar o texto, repita o replay.
+5. Qualquer outro veredito (`erro_novo`, `incompleto`, `sem_efeito_no_simulador`): não cole; a lição continua bloqueada.
