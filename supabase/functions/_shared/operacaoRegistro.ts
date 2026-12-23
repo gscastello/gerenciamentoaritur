@@ -26,7 +26,7 @@ export function erroDeOperacao(err: unknown) {
  * O erro da gravação sobe igual; o registro nunca atrapalha.
  */
 export async function executarComRegistro<T>(
-  op: { chave: string; conversationId: string; acao: Registro["acao"]; reservationId?: string | null; mensagemId?: number | null; pedido: PedidoEsperado },
+  op: { chave: string; conversationId: string; acao: Registro["acao"]; reservationId?: string | null; mensagemId?: number | null; pedido: PedidoEsperado; /** dados completos do pedido (database/236): só vão ao banco, nunca ao log */ dados?: Record<string, unknown> },
   executar: () => Promise<T>,
   idDaReserva: (r: T) => string | null | undefined,
   deps: Deps,
@@ -34,7 +34,7 @@ export async function executarComRegistro<T>(
   // o registro nunca atrapalha a gravação, nem se a dependência lançar
   const registrar = (r: Registro) => deps.registrar(r).catch(erroDeOperacao);
   const base = { chave: op.chave, conversationId: op.conversationId, acao: op.acao, mensagemId: op.mensagemId };
-  await registrar({ ...base, reservationId: op.reservationId, estado: "em_execucao", dados: { pedido: op.pedido } });
+  await registrar({ ...base, reservationId: op.reservationId, estado: "em_execucao", dados: { pedido: op.pedido, ...(op.dados ? { dados: op.dados } : {}) } });
   let r: T;
   try {
     r = await executar();

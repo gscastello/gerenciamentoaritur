@@ -54,3 +54,19 @@
   (`pgrst.db_pre_request`) e a transação vira só leitura, RPC inclusive; `trg_somente_leitura` é a segunda camada (tabela
   nova: criar o gatilho). **Edge Function nova que age por quem está logado confere `somente_leitura` e recusa.**
   Desativar em Equipe bloqueia no banco (`fn_current_role` exige `active`).
+
+## Dados do pedido na operação do atendente (#841, migração 236 — ainda não aplicada)
+
+- `bot_operacoes.dados` (jsonb, nulo nas linhas antigas) guarda, na criação feita pelo atendente (Arion), nome, telefone
+  normalizado, endereços (bairro, rua, embarque, desembarque), quantidade, pagamento e o valor que o servidor calculou na
+  hora (informativo). Só entra a lista de chaves da `fn_operacao_dados_limpos`; gravação só por `rpc_operacao_registrar`
+  (service_role). Leitura direta só do admin (RLS da 159); o atendente lê pela `rpc_operacao_dados_para_retomada`.
+- Serve a **uma coisa**: o Assistente abrir proposta nova (`propor_retomar_operacao` com `operacao_id`) de uma criação que
+  falhou, ficou pela metade ou foi interrompida. Nunca executa: vale só no "Confirmar"; data e pontos são revalidados, o
+  preço é recalculado pela tabela (o valor guardado nunca é usado) e a duplicidade é barrada pela chave da reserva, pela
+  sessão `retomada:<id>` e pelo banco. Operação sem `dados` segue como pendência para a equipe.
+- **Mascaramento:** `dados` não vai para log JSON nomeado, observabilidade nem evento (só ids curtos, 8 letras).
+- **Retenção:** nada é apagado de `bot_operacoes`. A parte pessoal (`dados`) é zerada após **90 dias** por
+  `fn_operacoes_apagar_dados_pessoais(90)` (pg_cron 03:55, padrão das 208/216; marca `dados_apagados_em`). Chave, ação,
+  estado, pedido esperado, resultado e verificação ficam como registro estrutural. Prazo sugerido ao dono (90 dias, 3x o das
+  propostas, para dar tempo de retomar); ele pode mudar o número no agendamento.

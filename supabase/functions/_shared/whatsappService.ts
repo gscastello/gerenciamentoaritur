@@ -23,6 +23,7 @@ import { semLogradouros } from "./grafia.ts";
 import { chatwootClient } from "./chatwootClient.ts";
 import { comRegistro } from "./operacoes.ts";
 import { chaveDaOperacao } from "./operacaoPura.ts";
+import { dadosDaCriacao } from "./dadosDaOperacaoPura.ts";
 import { acharOuCriar, type Resultado } from "./conversaPura.ts";
 import { reivindicar, type Reivindicacao } from "./idempotenciaPura.ts";
 import { codigoDaRecusa, recusaDaRpc } from "./resultadoPuro.ts";
@@ -322,6 +323,7 @@ export const whatsappService = {
           chave: payload.waMessageId,
           conversationId,
           acao: "criar",
+          dados: dadosDaCriacao(args),
           pedido: {
             trip_date: String(payload.tripDate),
             direction: String(payload.direction),

@@ -72,16 +72,16 @@ caem em `pendente` (antes: `errado`).
 - **Para ligar:** aplicar a 234 antes; conferir o limite de tempo da Edge Function (quem espera pode ficar até ~2 min
   em segundo plano).
 
-### Retomar operação do atendente sem proposta — não feito
+### Retomar operação do atendente — feito (migração 236 NÃO aplicada)
 
-- `bot_operacoes` do atendente guarda só o `pedido` esperado (dia, sentido, ponto, quantidade), não os argumentos
-  completos (nome, endereço, valor, telefone do passageiro). Refazer exigiria remontar a reserva de dado parcial.
-- Pela regra do dono (nada grava sem o "sim" do cliente; retomada só como proposta nova com "Confirmar" na tela) não há
-  caminho seguro para reexecutar sozinho. O que existe e basta: `varrerInterrompidas` fecha a operação como
-  `concluida`/`interrompida` sem reexecutar, o Arion lista as interrompidas, e a equipe refaz pela Agenda ou pelo
-  Assistente (que, este sim, tem `propor_retomar_operacao`).
-- Para ir além: gravar os argumentos completos na operação do atendente (migração + `operacoes.ts`) e abrir uma proposta do
-  Assistente a partir dela. Fica para quando o dono pedir.
+- Decisão do dono (23/12): `bot_operacoes.dados` guarda o pedido completo da criação do atendente (nome, telefone, endereços,
+  quantidade, pagamento, valor oficial informativo). Detalhe, mascaramento e retenção de 90 dias em `docs/regras/dados.md`.
+- `propor_retomar_operacao` aceita `operacao_id`: com dados, abre proposta persistida do Assistente (só vale no "Confirmar";
+  data e pontos revalidados, preço recalculado pela tabela, duplicidade por chave da reserva, sessão e banco). Sem dados
+  (operações antigas, cancelar/alterar) continua pendência para a equipe. Só a criação se retoma.
+- **Para ligar:** aplicar a 236 antes de publicar `chatwoot-bot` e `assistente` (sem a coluna, o registro da operação segue
+  igual, mas a retomada responde "não guardou os dados"). Teste SQL: `database/tests/52`. Testes Deno: `dadosDaOperacaoPura.test.ts`,
+  `operacaoRegistro.test.ts`.
 
 ## Como virar caso e avaliar (para quem tem o banco)
 

@@ -834,8 +834,14 @@ export const FERRAMENTAS_DO_ASSISTENTE = [
   {
     name: "propor_retomar_operacao",
     description:
-      "Propõe refazer uma proposta que FALHOU, ficou pela metade ou foi interrompida (ver 'pendencias'/análise de operações pendentes). Não executa nada: abre uma proposta nova, igual à antiga, que só vale no Confirmar. Memória não se retoma.",
-    input_schema: { type: "object", properties: { proposta_id: { type: "string", description: "id da proposta que falhou" } }, required: ["proposta_id"] },
+      "Propõe refazer uma proposta que FALHOU, ficou pela metade ou foi interrompida (ver 'pendencias'/análise de operações pendentes), ou uma criação de reserva do atendente do WhatsApp que falhou (operacao_id). Não executa nada: abre uma proposta nova que só vale no Confirmar, com preço recalculado pela tabela. Memória não se retoma.",
+    input_schema: {
+      type: "object",
+      properties: {
+        proposta_id: { type: "string", description: "id da proposta que falhou" },
+        operacao_id: { type: "string", description: "id da operação do atendente que falhou (use no lugar de proposta_id)" },
+      },
+    },
   },
   {
     name: "propor_licao",

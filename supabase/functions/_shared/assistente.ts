@@ -9,6 +9,7 @@
 // o que o navegador mandou. Regras puras em assistentePuro.ts / propostaPura.ts.
 
 import { avaliarRetomada, resumoDaRetomada, sessaoDaRetomada } from "./retomadaPura.ts";
+import { avaliarRetomadaDeOperacao, entradaDeCriacao, type LeituraDaOperacao, resumoDaRetomadaDeOperacao } from "./dadosDaOperacaoPura.ts";
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { acharPonto, lugaresNasCidades, valorDoPedido } from "./precoDoPedido.ts";
 import {
@@ -731,6 +732,7 @@ async function executarFerramenta(nome: string, a: Linha, ctx: Contexto): Promis
       };
     }
     case "propor_retomar_operacao": {
+      if (a.operacao_id) return await retomarOperacaoDoAtendente(ctx, String(a.operacao_id));
       const id = String(a.proposta_id ?? "");
       if (!/^[0-9a-f-]{36}$/i.test(id)) return { ok: false, erro: "Falta o id da proposta que falhou." };
       const { data: antiga } = await ctx.db.from("assistente_propostas")
@@ -768,6 +770,44 @@ async function executarFerramenta(nome: string, a: Linha, ctx: Contexto): Promis
     default:
       return { ok: false, erro: `ferramenta sem implementação: ${nome}` };
   }
+}
+
+/**
+ * Retomar a criação do atendente (Arion) que falhou: abre proposta NOVA do Assistente com os dados guardados na operação (236).
+ * Nunca executa: vale só no "Confirmar". Preço e data revalidados agora (propostaDaAcao); duplicidade pela chave da reserva
+ * e pela sessão "retomada:<id>". Sem dados guardados = continua pendência para a equipe.
+ */
+async function retomarOperacaoDoAtendente(ctx: Contexto, operacaoId: string): Promise<Linha> {
+  if (!/^[0-9a-f-]{36}$/i.test(operacaoId)) return { ok: false, erro: "Falta o id da operação." };
+  const { data: leitura } = await supabaseAdmin.rpc("rpc_operacao_dados_para_retomada", { p_user_id: ctx.userId, p_operacao_id: operacaoId });
+  const l = (leitura ?? null) as LeituraDaOperacao | null;
+  let reservaAtiva = false;
+  if (l?.ok) {
+    const { data: rs } = await supabaseAdmin.from("reservations").select("id, status").is("deleted_at", null)
+      .or(`whatsapp_source_message_id.eq.${l.chave}${l.reservation_id ? `,id.eq.${l.reservation_id}` : ""}`);
+    reservaAtiva = (rs ?? []).some((r: Linha) => r.status !== "cancelada");
+  }
+  const { data: ja } = await ctx.db.from("assistente_propostas").select("id").eq("sessao", sessaoDaRetomada(operacaoId)).in("estado", ["aguardando", "concluida"]).limit(1);
+  const av = avaliarRetomadaDeOperacao({ leitura: l, reservaAtiva, jaRetomada: !!ja?.length });
+  if (!av.ok) return { ok: false, erro: av.erro };
+  const v = validarCriacao(entradaDeCriacao(av.dados), { hoje: ctx.hoje, pontos: ctx.pontos });
+  if (!v.ok) return { ok: false, erro: `Os dados guardados não valem mais (${v.erro}) Fica como pendência para a equipe.` };
+  const p = await propostaDaAcao({ ...v.acao, valor_unitario: null, aviso: null, id: crypto.randomUUID() }, ctx);
+  if ("erro" in p) return { ok: false, erro: p.erro };
+  const acao: Acao = {
+    tipo: "retomar_operacao",
+    origem_id: operacaoId,
+    tipo_original: "criar",
+    resumo: resumoDaRetomadaDeOperacao(operacaoId, av.aviso, p.resumo),
+    args: p.args,
+    reserva_id: null,
+    alvo_id: null,
+    preco_oficial: p.precoOficial,
+    valor_solicitado: null,
+    id: crypto.randomUUID(),
+  };
+  ctx.acoes.push(acao);
+  return { ok: true, proposta: descreverAcao(acao, ctx.nomesDosPontos), ...(av.aviso ? { aviso: av.aviso } : {}) };
 }
 
 // ---------------------------------------------------------------------------

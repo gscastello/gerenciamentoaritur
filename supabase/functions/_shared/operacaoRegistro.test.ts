@@ -87,3 +87,25 @@ Deno.test("decisões puras de tempo e desfecho", () => {
   assertEquals(estadoPelaVerificacao(null, { ok: false }), "parcialmente_concluida");
   assertEquals(camposDivergentes(["data: esperado a, lido b", "status: esperado c, lido vazio"]), ["data", "status"]);
 });
+
+Deno.test("#841: dados do pedido vão só no primeiro registro e nunca para o log, nem se o registro falhar", async () => {
+  const dados = { nome: "Teste Sintetico", telefone: "98900005201", embarque: "Rua Teste 1" };
+  const f = fakes(ok, true);
+  const logs: string[] = [];
+  const antes = console.error;
+  console.error = (...a: unknown[]) => void logs.push(a.map(String).join(" "));
+  try {
+    await executarComRegistro({ ...op, dados }, () => Promise.resolve({ reservation_id: "r1" }), (d) => d.reservation_id, f.deps);
+  } finally {
+    console.error = antes;
+  }
+  assertEquals(f.reg[0].dados, { pedido: op.pedido, dados });
+  assert(f.reg.slice(1).every((r) => !JSON.stringify(r.dados ?? {}).includes("Sintetico")));
+  assert(logs.length > 0 && logs.every((l) => !l.includes("Sintetico") && !l.includes("98900005201") && !l.includes("Rua Teste")));
+});
+
+Deno.test("#841: sem dados, o registro é igual ao de antes", async () => {
+  const f = fakes(ok);
+  await executarComRegistro(op, () => Promise.resolve({ reservation_id: "r1" }), (d) => d.reservation_id, f.deps);
+  assertEquals(f.reg[0].dados, { pedido: op.pedido });
+});
