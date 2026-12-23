@@ -31,6 +31,9 @@ import {
   MODELOS,
   type MensagemDoChat,
   palavrasDaBusca,
+  papelPodeAcao,
+  precoFinal,
+  somarEmPaginas,
   reservasParecidas,
   type Uso,
   validarCriacao,
@@ -140,31 +143,34 @@ async function buscarReserva(ctx: Contexto, id: string): Promise<Linha | null> {
 /** Preço de uma reserva nova pela tabela (mesma regra do bot). null = sem valor. */
 async function precoDaCriacao(ctx: Contexto, a: Omit<AcaoCriar, "valor_unitario" | "aviso">) {
   if (a.tipo_reserva === "encomenda") return { valor: null, aviso: null };
-  if (a.valor_dito != null) return { valor: a.valor_dito, aviso: "Valor informado por você no chat." };
+  // a tabela manda; o valor dito só entra se a tabela não tiver preço (precoFinal)
+  const dito = precoFinal(null, a.valor_dito);
+  const doChat = dito != null ? { valor: dito, aviso: "Valor informado por você no chat (sem preço na tabela)." } : null;
   if (a.sentido === "ida" && /a confirmar/i.test(a.embarque ?? "")) {
-    return { valor: null, aviso: "Sem endereço: entra sem valor até o cliente confirmar onde embarca." };
+    return doChat ?? { valor: null, aviso: "Sem endereço: entra sem valor até o cliente confirmar onde embarca." };
   }
   const ponto = acharPonto(ctx.pontosCompletos[a.sentido], a.ponto);
-  if (!ponto) return { valor: null, aviso: "Ponto não reconhecido para calcular o valor." };
+  if (!ponto) return doChat ?? { valor: null, aviso: "Ponto não reconhecido para calcular o valor." };
   const v = await valorDoPedido(ponto, { bairro: a.bairro, endereco: a.embarque, desembarque: a.desembarque ?? "" });
-  if (v.ok) return { valor: v.preco, aviso: v.trecho ? `Valor do trecho ${v.trecho}.` : null };
-  return { valor: null, aviso: `Sem valor na tabela: ${String(v.erro?.erro ?? "confira o preço").slice(0, 160)}` };
+  if (v.ok && precoFinal(v.preco, null) != null) return { valor: v.preco, aviso: v.trecho ? `Valor do trecho ${v.trecho}.` : null };
+  return doChat ?? { valor: null, aviso: `Sem valor na tabela: ${String(v.ok ? "preço vazio" : v.erro?.erro ?? "confira o preço").slice(0, 160)}` };
 }
 
 /** Novo valor de uma mudança que mexe no embarque/desembarque (null = mantém o atual). */
 async function precoDaMudanca(ctx: Contexto, atual: Linha, m: Omit<AcaoMudar, "tipo" | "reserva_id" | "resumo_atual" | "valor_unitario">) {
   if (atual.tipo === "encomenda") return null;
-  if (m.valor_dito != null) return m.valor_dito;
-  if (!(m.novo_ponto || m.bairro || m.embarque || m.desembarque || m.novo_sentido)) return null;
+  const dito = precoFinal(null, m.valor_dito);
+  // a tabela manda; o valor dito só entra se a tabela não tiver preço (ou se a mudança não mexe no trajeto e o cartão não tem tabela a reaplicar)
+  if (!(m.novo_ponto || m.bairro || m.embarque || m.desembarque || m.novo_sentido)) return dito != null && !(Number(atual.valorUnit) > 0) ? dito : null;
   const sentido = (m.novo_sentido ?? atual.direcao) as "ida" | "volta";
   const ponto = acharPonto(ctx.pontosCompletos[sentido], m.novo_ponto ?? atual.pontoId);
-  if (!ponto) return null;
+  if (!ponto) return dito;
   const v = await valorDoPedido(ponto, {
     bairro: m.bairro ?? atual.bairro,
     endereco: m.embarque ?? atual.localExato,
     desembarque: m.desembarque ?? atual.desembarque ?? "",
   });
-  return v.ok ? v.preco : null;
+  return precoFinal(v.ok ? v.preco : null, dito);
 }
 
 // ---------------------------------------------------------------------------
@@ -657,6 +663,8 @@ export async function conversar(historico: MensagemDoChat[], ctx: Contexto, opco
 
 export async function executarAcao(bruta: Linha, ctx: Contexto): Promise<{ ok: boolean; mensagem: string }> {
   const tipo = bruta?.tipo;
+  // a Siri lê como servidor e as RPCs pulam a checagem quando não há auth.uid(): o papel é conferido aqui
+  if (!papelPodeAcao(tipo, ctx.papel)) return { ok: false, mensagem: "Seu papel não pode fazer essa ação (só admin ou atendente)." };
   if (tipo === "criar") return await criarReserva(bruta, ctx, `assistente-${String(bruta.id ?? crypto.randomUUID()).slice(0, 40)}`);
 
   if (tipo === "lancar_rascunho" || tipo === "descartar_rascunho") {
@@ -806,16 +814,6 @@ async function mudarReserva(bruta: Linha, atual: Linha, ctx: Contexto): Promise<
     const v = validarMudanca(bruta, { hoje: ctx.hoje });
     if (!v.ok) return { ok: false, mensagem: v.erro };
     const m = v.mudancas;
-    if (m.nova_data || m.novo_sentido || m.novo_ponto) {
-      const { data, error } = await ctx.db.rpc("rpc_move_reservation", {
-        p_reservation_id: atual.id,
-        p_new_trip_date: m.nova_data ?? atual.data,
-        p_new_direction: m.novo_sentido ?? atual.direcao,
-        p_new_route_point_code: m.novo_ponto ?? atual.pontoId,
-        p_actor: ctx.userId,
-      });
-      if (error || data?.success === false) return { ok: false, mensagem: String(error?.message ?? data?.message ?? "Não mudou o dia/ponto.") };
-    }
     const detalhes: Record<string, unknown> = {};
     if (m.embarque) detalhes.pickup_detail = m.embarque;
     if (m.bairro) detalhes.pickup_neighborhood = m.bairro;
@@ -830,20 +828,24 @@ async function mudarReserva(bruta: Linha, atual: Linha, ctx: Contexto): Promise<
       m.pago == null
         ? null
         : { paid: m.pago, method: m.pagamento ?? undefined, amount: Number(atual.valorTotal ?? 0) || Number(atual.valorUnit ?? 0) * Number(atual.quantidade ?? 1) };
-    if (Object.keys(detalhes).length || m.quantidade || Object.keys(contato).length || pago) {
-      const { error } = await ctx.db.rpc("rpc_edit_reservation", {
+    // mover e editar num só passo (rpc_edit_reservation é transacional): se algo falha, nada fica pela metade
+    const mover = m.nova_data || m.novo_sentido || m.novo_ponto
+      ? { trip_date: m.nova_data ?? atual.data, direction: m.novo_sentido ?? atual.direcao, route_point_code: m.novo_ponto ?? atual.pontoId }
+      : null;
+    if (mover || Object.keys(detalhes).length || m.quantidade || Object.keys(contato).length || pago) {
+      const { data, error } = await ctx.db.rpc("rpc_edit_reservation", {
         p_reservation_id: atual.id,
         p_details: Object.keys(detalhes).length ? detalhes : null,
         p_quantity: m.quantidade,
         p_contact: Object.keys(contato).length ? contato : null,
-        p_move: null,
+        p_move: mover,
         p_paid: pago,
         p_proof: null,
         p_extra_data: null,
         p_status: null,
         p_actor: ctx.userId,
       });
-      if (error) return { ok: false, mensagem: error.message };
+      if (error || data?.success === false) return { ok: false, mensagem: String(error?.message ?? data?.message ?? "Não atualizou a reserva.") };
     }
     evento("assistente_acao", { tipo: "mudar", ok: true });
     return { ok: true, mensagem: "Reserva atualizada." };
@@ -856,11 +858,15 @@ async function mudarReserva(bruta: Linha, atual: Linha, ctx: Contexto): Promise<
 
 export async function gastoDoMes(): Promise<{ gasto: number; teto: number }> {
   const inicio = `${diaCivil(new Date()).slice(0, 8)}01`;
-  const [{ data: linhas }, { data: cfg }] = await Promise.all([
-    supabaseAdmin.from("assistente_uso").select("custo_usd").gte("created_at", `${inicio}T03:00:00Z`),
+  const [somado, { data: cfg }] = await Promise.all([
+    // paginado, com ordem estável: o Supabase corta em 1.000 linhas sem erro e o teto nunca pode subestimar
+    somarEmPaginas(
+      (de, ate) => supabaseAdmin.from("assistente_uso").select("custo_usd").gte("created_at", `${inicio}T03:00:00Z`).order("created_at").order("id").range(de, ate),
+      "custo_usd",
+    ),
     supabaseAdmin.from("settings").select("value").eq("key", "assistant_budget").maybeSingle(),
   ]);
-  const gasto = (linhas ?? []).reduce((s: number, l: Linha) => s + Number(l.custo_usd ?? 0), 0);
+  const gasto = somado;
   const teto = Number(cfg?.value?.usd_mensal ?? 20);
   return { gasto: Math.round(gasto * 100) / 100, teto };
 }

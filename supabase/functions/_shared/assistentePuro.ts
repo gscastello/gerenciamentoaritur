@@ -825,11 +825,48 @@ export function ehRecusa(texto: string): boolean {
   return t.split(" ").length <= 5 && /^(nao|n|negativo|cancela|cancelar|deixa|deixa pra la|esquece|para|pare|errado)(\s|$)/.test(t);
 }
 
-/** "Sim", "confirma", "pode gravar", "isso mesmo"… (resposta curta à pergunta "Confirma?"). */
+/**
+ * "Sim", "confirma", "pode gravar", "isso mesmo"… Só vale se a fala INTEIRA é feita de palavras de
+ * confirmação: qualquer outra palavra ("sim, mas na sexta") pode trazer dado novo (dia, lugar,
+ * quantidade) e então vira nova proposta, nunca confirmação.
+ */
+const PALAVRAS_DE_CONFIRMACAO = new Set([
+  "sim", "s", "confirma", "confirmo", "confirmar", "confirmado", "pode", "gravar", "isso", "mesmo", "ai",
+  "ok", "okay", "beleza", "certo", "correto", "manda", "grava", "fechado", "positivo", "por", "favor", "obrigado", "obrigada",
+]);
 export function ehConfirmacao(texto: string): boolean {
   const t = limpa(texto);
   if (!t || t.split(" ").length > 5 || ehRecusa(texto)) return false;
-  return /^(sim|s|confirma|confirmo|confirmar|confirmado|pode|pode sim|pode gravar|pode confirmar|isso|isso mesmo|isso ai|ok|okay|beleza|certo|correto|manda|grava|fechado|positivo)(\s|$)/.test(t);
+  return t.split(" ").every((p) => PALAVRAS_DE_CONFIRMACAO.has(p));
+}
+
+/** Ações que mexem em cadastro/pendência: o mesmo papel que o banco exige no app (admin ou atendente). */
+const ACOES_DE_ADMIN_OU_ATENDENTE = new Set(["costume", "instruir_cliente", "resolver_pendencia"]);
+export function papelPodeAcao(tipo: unknown, papel: string): boolean {
+  return !ACOES_DE_ADMIN_OU_ATENDENTE.has(String(tipo)) || papel === "admin" || papel === "atendente";
+}
+
+/** Preço final: a tabela manda; o valor dito só entra quando a tabela não tem preço, e nunca é 0/vazio. */
+export function precoFinal(tabela: number | null | undefined, dito: number | null | undefined): number | null {
+  if (tabela != null && Number(tabela) > 0) return Number(tabela);
+  return dito != null && Number(dito) > 0 ? Number(dito) : null;
+}
+
+/** Soma `campo` de todas as páginas (o Supabase corta em 1.000 linhas sem erro); ordem estável fica com quem monta a busca. */
+export async function somarEmPaginas(
+  buscar: (de: number, ate: number) => PromiseLike<{ data: Record<string, unknown>[] | null; error: { message: string } | null }>,
+  campo: string,
+  pagina = 1000,
+): Promise<number> {
+  let soma = 0;
+  for (let de = 0; de < 1_000_000; de += pagina) {
+    const { data, error } = await buscar(de, de + pagina - 1);
+    if (error) throw new Error(error.message);
+    const lote = data ?? [];
+    for (const l of lote) soma += Number(l[campo] ?? 0);
+    if (lote.length < pagina) break;
+  }
+  return soma;
 }
 
 /** Texto bom para a Siri ler: sem markdown, listas, emojis nem quebras. */
