@@ -1587,7 +1587,7 @@ async function entrarNaListaDeEspera(args: Linha, ctx: ContextoDoAgente) {
       customerPhone: ctx.telefone,
       routePointCode: null,
       quantity: quantidade,
-      unitPrice: 0,
+      unitPrice: null, // sem preço: nunca R$ 0 (197 grava nulo e marca a_confirmar "valor")
       status: "espera",
       // mesma trava do criar; quem já tem reserva na viagem ainda pode esperar por mais lugares
       extraData: { origem: "agente", ...marcaDeTeste(), permitir_duplicada: "true" },
