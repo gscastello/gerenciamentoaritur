@@ -567,3 +567,13 @@ Deno.test("revisor: passagem e encomenda na mesma viagem não são repetidas", (
   const encomenda = { ...base, id: "r2", tipo: "encomenda" as const, criada_em: "2026-11-12T11:00:18Z" };
   assertEquals(duplicadasDaRevisao([base, encomenda]), { cancelar: [], pendentes: [] });
 });
+
+Deno.test("#841 revisor: encomenda futura com lugares trocados vira pendência, nunca correção calada", () => {
+  const trocada: ReservaRevisada = { ...base, id: "re", tipo: "encomenda", direcao: "volta", ponto: null, embarque: "Retorno das Vans", desembarque: "Rua do Sol, Pirapemas" };
+  const r = decidirRevisao([], { ...ctx, reservas: [trocada] });
+  assertEquals(r.correcoes, []);
+  assertEquals(r.pendencias.map((a) => [a.reserva_id, a.campo]), [["re", "sentido"]]);
+  // a certa não vira pendência
+  const certa: ReservaRevisada = { ...trocada, id: "rf", embarque: "Rua do Sol, Pirapemas", desembarque: "Retorno das Vans" };
+  assertEquals(decidirRevisao([], { ...ctx, reservas: [certa] }).pendencias, []);
+});

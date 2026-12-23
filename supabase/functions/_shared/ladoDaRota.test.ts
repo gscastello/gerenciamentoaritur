@@ -54,8 +54,7 @@ Deno.test("#426 embarque/desembarque que não combinam com o sentido", () => {
   // "rodoviária" escrita não decide (Cantanhede tem); bairro de São Luís + cidade no texto: os dois lados
   assertEquals(lugaresContraOSentido({ direction: "volta", route_point_code: "cantanhede", pickup_detail: "Rua do Matadouro 20 — Rodoviária" }, ctx), null);
   assertEquals(lugaresContraOSentido({ direction: "ida", route_point_code: "busca", pickup_neighborhood: "Cohatrac", pickup_detail: "Rua do Pêssego, 29 — Cantanhede" }, ctx), null);
-  // encomenda não entra; lado que a base de lugares resolveu vence o texto
-  assertEquals(lugaresContraOSentido({ type: "encomenda", direction: "volta", route_point_code: "pirapemas", pickup_detail: "Retorno" }, ctx), null);
+  // lado que a base de lugares resolveu vence o texto
   assert(lugaresContraOSentido({ direction: "ida", route_point_code: "busca", pickup_detail: "Avenida Exemplo, 1025" }, { ...ctx, ladoDoEmbarque: "interior" }));
 });
 
@@ -85,4 +84,16 @@ Deno.test("#530: Pirapemas até Cantanhede é extra; em pé só no ônibus e nos
 Deno.test("#530: no máximo 5 passageiros em pé", async () => {
   const { cabeEmPe } = await import("./ladoDaRota.ts");
   assertEquals([cabeEmPe(0, 5), cabeEmPe(4, 1), cabeEmPe(4, 2), cabeEmPe(5, 1), cabeEmPe(Number.POSITIVE_INFINITY, 1)], [true, true, false, false, false]);
+});
+
+Deno.test("#841 encomenda com embarque e desembarque trocados não passa calada (correções 6ffc6e98, a14c86c2)", () => {
+  // Volta: a encomenda está no interior e vai para São Luís; gravada ao contrário = contra o sentido
+  assert(lugaresContraOSentido({ type: "encomenda", direction: "volta", route_point_code: null, pickup_detail: "Cohatrac, Rua 10", dropoff_location: "Rua do Sol, Pirapemas" }, ctx));
+  assert(lugaresContraOSentido({ type: "encomenda", direction: "volta", route_point_code: "pirapemas", pickup_detail: "Retorno" }, ctx));
+  // Ida ao contrário também
+  assert(lugaresContraOSentido({ type: "encomenda", direction: "ida", route_point_code: null, pickup_detail: "Praça da Cruz, Cantanhede", dropoff_location: "Aeroporto" }, ctx));
+  // a certa passa; quem recebe (nome e telefone) no desembarque não decide nada
+  assertEquals(lugaresContraOSentido({ type: "encomenda", direction: "volta", route_point_code: null, pickup_detail: "Rua do Sol, Pirapemas", dropoff_location: "Cohatrac — recebe Fulano 98 90000-0000" }, ctx), null);
+  assertEquals(lugaresContraOSentido({ type: "encomenda", direction: "ida", route_point_code: null, pickup_detail: "Retorno das Vans", dropoff_location: "Cantanhede" }, ctx), null);
+  assertEquals(lugaresContraOSentido({ type: "encomenda", direction: "volta", route_point_code: null, pickup_detail: null, dropoff_location: "recebe Fulano" }, ctx), null);
 });
