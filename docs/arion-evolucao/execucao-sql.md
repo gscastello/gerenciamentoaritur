@@ -117,6 +117,16 @@ esperar `rpc_licao_decidir` em `authenticated`; 10 passou a dar teste e replay �
 portão (lição crítica só `ativa` com aprovação do dono + teste offline aprovado + replay aprovado do mesmo texto, preso por `md5(content)`). Não coberto:
 `rpc_caderno_do_atendente` e a trava `bot_licoes_trava` não mudaram (as ~293 ativas antigas continuam valendo); concorrência real; replay vindo do simulador.
 
+## Memória administrativa (migração 206 e teste 25, #841 passo 4.7)
+
+Rodada local completa em 22/12/2026: 197 migrações, 0 quebradas; todos os testes OK (inclui o novo 25), menos 04b e 07b (conhecidas); o 07 não precisou mudar.
+Tabela `arion_memoria` (as nove categorias do conhecimento; estados `ativa|revisao|arquivada|removida`; escopo `pessoal|global`; risco de `fn_conhecimento_risco`).
+RPCs só `service_role` com ator por `fn_ator_efetivo`: `rpc_memoria_salvar`, `rpc_memoria_estado`, `rpc_memoria_listar`; a tabela só tem SELECT por RLS (própria pessoal; global só admin),
+nenhum privilégio de escrita nem para `service_role`. Servidor recusa 8+ dígitos, tempo relativo sem `expira_em` (até 90 dias) e texto de 10 a 800 letras; crítica só admin e
+nasce em `revisao` (só admin ativa); 200 por pessoa e 500 globais. Remover = `removida` com o TEXTO apagado e `audit_logs` só com metadados (nunca o texto).
+Decisões: sem job de purga (o texto já some na remoção; vencida só some das consultas); `rpc_assistente_decidir` e `fn_assistente_pode` NÃO mudaram (passo 4.8, migração 207);
+o plano citava 8 categorias de memória e estado `expirada`: seguiu-se a ordem recebida (nove categorias do conhecimento, estado `revisao`). Não coberto: concorrência real, UI.
+
 ## O que o ambiente local NÃO cobre
 
 - **RLS/Auth reais do Supabase**: `auth.users`, `auth.uid()`, `auth.jwt()`, `auth.role()` são stubs mínimos; roles `anon`,
