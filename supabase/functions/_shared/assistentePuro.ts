@@ -11,6 +11,7 @@ import { normalizarTexto, palavraParecida } from "./grafia.ts";
 import { REGRA_DO_LUGAR } from "./ladoDaRota.ts";
 import { avaliarMemoria, CATEGORIAS_MEMORIA, LIMITES, MENSAGEM_MEMORIA } from "./memoriaPura.ts";
 
+import { TEMAS_DE_ANALISE } from "./analisePura.ts";
 import { custoUsd, MODELOS, type Uso } from "./custoPuro.ts";
 
 export { custoUsd, MODELOS, type Uso };
@@ -859,6 +860,25 @@ export const FERRAMENTAS_DO_ASSISTENTE = [
       },
       required: ["cliente_id", "texto"],
     },
+  },
+  {
+    name: "analisar",
+    description:
+      "Análise do atendente Arion (WhatsApp) por tema, só leitura e só admin: desempenho, transferencias (para humano), sem_resposta, erros_repetidos, reservas_pendentes, alteracoes, cancelamentos, operacoes_falhas, sem_confirmacao, inconsistencias, operacoes_pendentes. Escolha o tema pelo que o sócio perguntou. Os números chegam com a amostra; 'sem dados' e 'não medido' são respostas honestas: repita assim, nunca troque por zero.",
+    input_schema: {
+      type: "object",
+      properties: {
+        tema: { type: "string", enum: [...TEMAS_DE_ANALISE] },
+        dias: { type: "integer", description: "janela em dias (1 a 90, padrão 7)" },
+      },
+      required: ["tema"],
+    },
+  },
+  {
+    name: "metricas",
+    description:
+      "Métricas do Arion (WhatsApp) e do Assistente (equipe), separadas por motor: mensagens, operações, tokens, custo, sucesso. Só leitura, só admin. 'sem dados' e 'não medido' valem como resposta: nunca troque por zero.",
+    input_schema: { type: "object", properties: { dias: { type: "integer", description: "janela em dias (1 a 90, padrão 7)" } } },
   },
   {
     name: "consultar_licoes",

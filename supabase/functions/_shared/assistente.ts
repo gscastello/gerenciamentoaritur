@@ -46,6 +46,7 @@ import {
   validarMemoria,
   type PreviaDaLicao,
 } from "./assistentePuro.ts";
+import { comTextoDasMedidas, TEMAS_DE_ANALISE } from "./analisePura.ts";
 import { blocoDaMemoria, LIMITES_DO_CONTEXTO } from "./memoriaPura.ts";
 import { categoriaDaLicao, riscoDaLicao, riscoDoConhecimento, tiposDaCategoria } from "./conhecimentoPuro.ts";
 import { autorizar, ferramentasPermitidas } from "./autorizacaoPura.ts";
@@ -605,6 +606,17 @@ async function executarFerramenta(nome: string, a: Linha, ctx: Contexto): Promis
       const acao = { ...v.acao, ...(risco ? { risco } : {}), cliente_nome: cliente.name || "o passageiro", id: crypto.randomUUID() } as Acao;
       ctx.acoes.push(acao);
       return { ok: true, proposta: descreverAcao(acao, ctx.nomesDosPontos), ...(risco === "critico" ? { aviso: "Instrução de risco crítico: só o admin registra." } : {}) };
+    }
+    case "analisar":
+    case "metricas": {
+      const dias = Math.min(Math.max(Math.trunc(Number(a.dias)) || 7, 1), 90);
+      const tema = String(a.tema ?? "");
+      if (nome === "analisar" && !(TEMAS_DE_ANALISE as readonly string[]).includes(tema)) return { ok: false, erro: `tema inválido; use: ${TEMAS_DE_ANALISE.join(", ")}` };
+      // o ator verificado vai em p_actor; a RPC confere admin de novo. O texto das medidas ("sem dados") chega pronto ao modelo.
+      const { data, error } = await supabaseAdmin.rpc(nome === "analisar" ? "rpc_arion_analise" : "rpc_arion_metricas", nome === "analisar" ? { p_tema: tema, p_dias: dias, p_actor: ctx.userId } : { p_dias: dias, p_actor: ctx.userId });
+      if (error || !data || data.success === false) return { ok: false, erro: String(data?.message ?? error?.message ?? "análise indisponível").slice(0, 200) };
+      evento("assistente_analise", { correlation_id: ctx.correlationId, tema: nome === "analisar" ? tema : "metricas", medidas: Object.keys(data.contagens ?? data.arion ?? {}).length });
+      return { ok: true, ...(comTextoDasMedidas(data) as Linha) };
     }
     case "consultar_licoes": {
       // só leitura do que o atendente aprendeu; o papel já passou por autorizar (admin e atendente)

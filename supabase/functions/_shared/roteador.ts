@@ -28,6 +28,9 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
   consultar_memoria: consulta("consultar_memoria"),
   // lições do atendente (Fase 4): só leitura; o ensino em si é propor_licao (proposta + confirmação)
   consultar_licoes: consulta("consultar_licoes", "arion"),
+  // análises e métricas do Arion pela conversa (Fase 5): só leitura, só admin, números com amostra
+  analisar: consulta("analisar", "arion"),
+  metricas: consulta("metricas", "arion"),
   // fila de correções do Claude: grava em bot_correcoes, nunca em reserva (por isso preparação, não execução)
   registrar_correcao: { motor: "assistente", natureza: "preparacao", operacao: "registrar_correcao" },
   propor_reserva: propor("criar"),
