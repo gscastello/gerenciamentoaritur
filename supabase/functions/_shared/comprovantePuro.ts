@@ -18,6 +18,8 @@ export type LeituraDoComprovante = {
   chave_recebedor: string | null;
   instituicao: string | null;
   txid: string | null;
+  /** todo o texto legível da imagem, literal (issue #558): ficha da viagem, print de conversa… */
+  texto_da_imagem: string | null;
 };
 
 export type ReservaParaBaixa = {
@@ -36,7 +38,7 @@ export type DecisaoDoComprovante =
 
 export const FERRAMENTA_DO_COMPROVANTE = {
   name: "registrar_comprovante",
-  description: "Registra o que está escrito no comprovante de Pix/transferência da imagem.",
+  description: "Registra o texto da imagem e, se for comprovante de Pix/transferência, o que está escrito nele.",
   input_schema: {
     type: "object",
     properties: {
@@ -48,8 +50,9 @@ export const FERRAMENTA_DO_COMPROVANTE = {
       chave_recebedor: { type: "string", description: "Chave Pix ou documento do destino, como aparece (pode estar mascarado)." },
       instituicao: { type: "string", description: "Banco/instituição do destino." },
       txid: { type: "string", description: "ID da transação / autenticação (E2E), se aparecer." },
+      texto_da_imagem: { type: "string", description: "Todo o texto legível na imagem, transcrito literalmente (até ~1500 caracteres). Vazio se não há texto." },
     },
-    required: ["eh_comprovante"],
+    required: ["eh_comprovante", "texto_da_imagem"],
   },
 } as const;
 
@@ -57,6 +60,7 @@ export function instrucoesDoComprovante(hoje: string): string {
   return `Você lê imagens que clientes mandam no WhatsApp de uma empresa de vans e registra, chamando registrar_comprovante, se é um comprovante de Pix/transferência e o que está escrito nele.
 - Só o que está ESCRITO. Não invente: campo que não aparece fica vazio.
 - Foto de pessoa, documento, bagagem, print de conversa, Pix agendado ou não concluído: eh_comprovante=false.
+- texto_da_imagem: em QUALQUER imagem (comprovante ou não), copie literalmente todo o texto legível, na ordem de leitura, até ~1500 caracteres. Sem texto, deixe vazio.
 - Números brasileiros: "1.234,56" é 1234.56. Data em AAAA-MM-DD; hoje é ${hoje}.`;
 }
 
@@ -95,6 +99,7 @@ export function normalizarComprovante(b: Record<string, unknown> | null | undefi
     chave_recebedor: texto(x.chave_recebedor, 80),
     instituicao: texto(x.instituicao, 80),
     txid: texto(x.txid, 64)?.replace(/\s/g, "") || null,
+    texto_da_imagem: texto(x.texto_da_imagem, 1500),
   };
 }
 
