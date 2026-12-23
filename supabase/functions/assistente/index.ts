@@ -17,6 +17,9 @@
 // A conversa (fala + resposta do Arion, com nomes de passageiros: decisão do dono, sistema interno) é gravada a cada pedido
 // de conversar e apagada após 30 dias; falha de gravação só gera o evento bot_aviso assistente_conversa_nao_gravada.
 //
+// Modos "excecoes" e "decidir_excecao" (Sistema > Arion, §3.2, só admin): { } -> { success, pendentes, decididas } e
+//   { excecao_id, aprovar } -> { success, codigo, estado, replay, message } pela rpc_decidir_excecao_preco (194); o ator é o admin logado.
+//
 // Deploy: verify_jwt = true. Secrets: ANTHROPIC_API_KEY (+ os de sempre da Supabase).
 // Teto de gasto: settings.assistant_budget = { usd_mensal } (padrão US$ 20).
 
@@ -24,6 +27,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { conversar, conversasDoUsuario, decidirProposta, gastoDoMes, gravarConversa, historicoDoUsuario, montarContexto, registrarUso, respostaDaDecisao } from "../_shared/assistente.ts";
 import { lerCorrigeProposta, lerPedidoDeDecisao, lerPedidoDeHistorico } from "../_shared/assistenteDecidir.ts";
 import { historicoValido } from "../_shared/assistentePuro.ts";
+import { decidirExcecao, lerPedidoDeExcecao, montarListaDeExcecoes } from "../_shared/excecaoDePreco.ts";
 import { lerDias, montarPainel } from "../_shared/painelDoArion.ts";
 import { supabaseAdmin } from "../_shared/supabaseAdmin.ts";
 import { transcreverFala, transcricaoPropriaLigada } from "../_shared/transcricao.ts";
@@ -130,6 +134,31 @@ Deno.serve(async (req: Request) => {
     const painel = await montarPainel((rpc, args) => supabaseAdmin.rpc(rpc, args), userId, lerDias(body?.dias));
     evento("assistente_painel", { correlation_id: correlationId, dias: painel.dias, sugestoes: painel.sugestoes.length });
     return json({ ...painel, correlation_id: correlationId });
+  }
+
+  // exceção de preço (§3.2): admin vê as pendentes (valor oficial, pedido, justificativa, quem pediu) e aprova ou recusa
+  if (body?.modo === "excecoes" || body?.modo === "decidir_excecao") {
+    if (papel !== "admin") return json({ success: false, message: "Só o administrador decide exceção de preço." }, 403);
+    if (body.modo === "decidir_excecao") {
+      const pedido = lerPedidoDeExcecao(body);
+      if (!pedido.ok) return json({ success: false, message: pedido.mensagem }, pedido.status);
+      const r = await decidirExcecao((rpc, args) => supabaseAdmin.rpc(rpc, args), userId, pedido);
+      evento("assistente_excecao_decidida", { correlation_id: correlationId, excecao_id: pedido.id, aprovar: pedido.aprovar, ok: r.success, codigo: r.codigo });
+      return json({ ...r, correlation_id: correlationId });
+    }
+    const { data: linhas, error } = await supabaseAdmin
+      .from("excecoes_de_preco")
+      .select("id, estado, valor_oficial, valor_solicitado, justificativa, created_by, decidida_por, created_at, decidida_em")
+      .order("created_at", { ascending: false })
+      .limit(100);
+    if (error) {
+      evento("bot_erro", { etapa: "assistente_excecoes", correlation_id: correlationId, erro: error.message.slice(0, 300) });
+      return json({ success: false, message: "Não consegui ler as exceções de preço agora." }, 500);
+    }
+    const ids = [...new Set((linhas ?? []).flatMap((l) => [l.created_by, l.decidida_por]).filter(Boolean))];
+    const { data: usuarios } = ids.length ? await supabaseAdmin.from("users").select("id, name").in("id", ids) : { data: [] };
+    const nomes = Object.fromEntries((usuarios ?? []).map((u) => [u.id, u.name]));
+    return json({ success: true, ...montarListaDeExcecoes(linhas ?? [], nomes), correlation_id: correlationId });
   }
 
   try {

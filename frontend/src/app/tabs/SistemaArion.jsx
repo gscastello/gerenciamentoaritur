@@ -19,6 +19,7 @@ import { useAbrirAssistente } from "../assistente/contexto.jsx";
 import { C, Card, ErrorBanner, Pill } from "../tabShared.jsx";
 import CartaoBairrosSemMapeamento from "./CartaoBairrosSemMapeamento.jsx";
 import CartaoDesempenhoArion from "./CartaoDesempenhoArion.jsx";
+import CartaoExcecaoDePreco from "./CartaoExcecaoDePreco.jsx";
 
 // Fase 6 do Arion 2.0: visão geral só de leitura. Cada cartão mostra o que o banco mede; o que
 // ainda não é medido aparece dito, nunca como zero.
@@ -389,11 +390,14 @@ export default function SistemaArion({ modoAtendimento, onIrPara }) {
 
           <CartaoDesempenhoArion />
 
+          <CartaoExcecaoDePreco />
+
           <CartaoBairrosSemMapeamento />
 
           <p className="text-[11px] mt-4" style={{ color: C.inkFaint }}>
-            Não aparece neste painel: consumo de tokens e uso de ferramentas (custo com IA e custo por operação estão no cartão de desempenho).
-            Integrações: só o horário da última mensagem recebida.
+            Não aparece neste painel: consumo de tokens e uso de ferramentas (custo com IA e custo
+            por operação estão no cartão de desempenho). Integrações: só o horário da última
+            mensagem recebida.
           </p>
         </FadeIn>
       )}

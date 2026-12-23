@@ -165,8 +165,8 @@ test("sugestão e recuperação abrem o Arion com o pedido preenchido e não gra
   await expect(page.getByLabel("Pedido para o assistente")).toHaveValue(
     /operação op-77 \(Arion\).*Não execute nada sozinho/,
   );
-  // só o painel foi lido: nada foi enviado nem decidido
-  expect(pedidos.filter((m) => m !== "painel")).toEqual([]);
+  // só o painel e as exceções foram lidos: nada foi enviado nem decidido
+  expect(pedidos.filter((m) => m !== "painel" && m !== "excecoes")).toEqual([]);
 });
 
 test("sem amostra suficiente: nenhuma sugestão; fonte fora do ar só avisa naquele bloco", async ({

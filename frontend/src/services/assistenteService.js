@@ -88,6 +88,21 @@ export const assistenteService = {
     };
   },
 
+  /** Exceções de preço (modo `excecoes`, só admin): pendentes e as últimas decididas. */
+  async excecoes() {
+    const data = await chamar({ modo: "excecoes" });
+    return { pendentes: data.pendentes ?? [], decididas: data.decididas ?? [] };
+  },
+
+  /** Aprova ou recusa uma exceção de preço (modo `decidir_excecao`, só admin; o ator é o admin logado). */
+  async decidirExcecao(excecaoId, aprovar) {
+    const data = await chamar(
+      { modo: "decidir_excecao", excecao_id: excecaoId, aprovar },
+      { aceitaFalha: true },
+    );
+    return { ok: data.success === true, codigo: data.codigo ?? null, mensagem: data.message ?? "" };
+  },
+
   /** Estado real (no banco) dos cartões abertos; só os ids pedidos, só da própria pessoa. */
   async estadosDasPropostas(ids) {
     if (!ids?.length) return [];
