@@ -89,6 +89,8 @@ export function conferirPedidoDoAtendente(
     telefoneDoCliente?: string;
     /** alteração: o que muda (issue #809). Só isso é conferido; o resto vem da reserva. Ausente = reserva nova. */
     alteracao?: { dia: boolean; sentido: boolean; ponto: boolean; embarque: boolean; quantidade: boolean; quantidadeAntes: number };
+    /** #841 (69a9409c): pergunta "qual sábado?" quando o dia da semana foi dito na véspera. Desligado até o dono decidir. */
+    perguntaDiaDaVespera?: boolean;
   },
 ): Conferido {
   const alt = ctx.alteracao;
@@ -124,6 +126,13 @@ export function conferirPedidoDoAtendente(
   }
   if (mudou("dia") && !datas.length) {
     return { ok: false, codigo: "DIA_SEM_PROVA", erro: "O cliente não escreveu o dia da viagem. Pergunte o dia (com o dia da semana) antes de gravar." };
+  }
+  if (ctx.perguntaDiaDaVespera && mudou("dia") && diaDaSemanaNaVespera(p.data, legiveis)) {
+    return {
+      ok: false,
+      codigo: "QUAL_DIA_DA_SEMANA",
+      erro: `O cliente só disse o dia da semana, na véspera: ${diaMes(p.data)} é amanhã. Pergunte se é amanhã (${diaMes(p.data)}) ou o da semana que vem; com a resposta, chame de novo com conferido_com_cliente=true.`,
+    };
   }
   const corrigido = mudou("dia") ? diaCorrigido(conversa, p.data, ctx.hoje) : null;
   if (corrigido) {
@@ -245,6 +254,24 @@ export function diaCorrigido(conversa: FalaDoPedido[], data: string, hoje: strin
   // confirmado por ele depois ("Então é sexta?" → "isso")
   if (datasConfirmadas(conversa.slice(conversa.indexOf(ultima)), false).includes(data)) return null;
   return dias(ultima);
+}
+
+const DIA_DA_SEMANA = / (domingo|segunda|terca|quarta|quinta|sexta|sesta|sabado|sabdo|sabadu)( feira)?(?= )/g;
+
+/**
+ * #841 (69a9409c): "sábado" escrito numa sexta vira amanhã, mas pode ser o da semana que vem. Só aritmética de
+ * calendário sobre o dia lido: verdadeiro quando `data` é o dia seguinte ao de uma mensagem do cliente que cita o dia da
+ * semana, e nenhuma mensagem prova `data` sem o nome do dia ("amanhã", "dia 19", "19/12").
+ */
+export function diaDaSemanaNaVespera(data: string, doCliente: { texto: string; em: string }[]): boolean {
+  let naVespera = false;
+  for (const m of doCliente) {
+    if (!datasEscritas([m]).includes(data)) continue;
+    const semNome = ` ${normalizarTexto(m.texto)} `.replace(DIA_DA_SEMANA, "");
+    if (datasEscritas([{ texto: semNome, em: m.em }]).includes(data)) return false;
+    if (datasEscritas([{ texto: "amanha", em: m.em }])[0] === data) naVespera = true;
+  }
+  return naVespera;
 }
 
 /** "Pátio Nortr" não é "Pátio Norte" calado: quando o bairro só PARECE um da tabela, pergunta "é X?" (issue #809). */

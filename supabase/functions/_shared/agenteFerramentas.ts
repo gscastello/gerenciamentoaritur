@@ -884,6 +884,8 @@ async function conferirComAConversa(
     telefoneDoCliente: ctx.telefone,
     conferido: args.conferido_com_cliente === true,
     alteracao,
+    // #841: "qual sábado?" na véspera; ligar só com a decisão do dono (BOT_PERGUNTA_DIA_DA_VESPERA=1)
+    perguntaDiaDaVespera: Deno.env.get("BOT_PERGUNTA_DIA_DA_VESPERA") === "1",
   });
   const r = ctx.semProvaPorCampo ? atual : conferirComProva(atual, campos, args.provas, args.contexto, ctx.conversa);
   return r.ok ? null : { ok: false, codigo: r.codigo, erro: r.erro };
