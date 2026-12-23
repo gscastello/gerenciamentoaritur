@@ -44,7 +44,9 @@ import {
   validarCostume,
   validarInstrucaoDoCliente,
   validarMemoria,
+  type PreviaDaLicao,
 } from "./assistentePuro.ts";
+import { categoriaDaLicao, riscoDaLicao, riscoDoConhecimento, tiposDaCategoria } from "./conhecimentoPuro.ts";
 import { autorizar, ferramentasPermitidas } from "./autorizacaoPura.ts";
 import { rotasUsadas, rotear } from "./roteador.ts";
 import { estadoPadrao, type RespostaDoMotor } from "./contratoArion.ts";
@@ -191,6 +193,28 @@ async function precoDaMudanca(ctx: Contexto, atual: Linha, m: Omit<AcaoMudar, "t
     desembarque: m.desembarque ?? atual.desembarque ?? "",
   });
   return v.ok ? v.preco : null;
+}
+
+/** Prévia do ensino pelo banco (rpc_licao_previa, com o ator); o risco só sobe: se o banco falha, vale o espelho puro. Nunca derruba o pedido. */
+async function previaDaLicao(ctx: Contexto, a: { licao_tipo: string; titulo: string; conteudo: string }): Promise<PreviaDaLicao> {
+  const local: PreviaDaLicao = { categoria: categoriaDaLicao(a.licao_tipo), risco: riscoDaLicao(a.licao_tipo, a.titulo, a.conteudo), parecidas: [], mesmo_titulo: null };
+  let previa = local;
+  let origem = "local";
+  try {
+    const { data } = await supabaseAdmin.rpc("rpc_licao_previa", { p_actor: ctx.userId, p_tipo: a.licao_tipo, p_titulo: a.titulo, p_conteudo: a.conteudo });
+    if (data?.success) {
+      origem = "banco";
+      const m = data.mesmo_titulo as Linha | null;
+      previa = {
+        categoria: String(data.categoria ?? local.categoria),
+        risco: data.risco === "critico" || local.risco === "critico" ? "critico" : "baixo",
+        parecidas: ((data.conflitos ?? []) as Linha[]).map((l) => ({ id: String(l.id), title: String(l.title) })),
+        mesmo_titulo: m ? { id: String(m.id), status: String(m.status), conflito: m.conflito === true } : null,
+      };
+    }
+  } catch { /* fica o espelho puro */ }
+  evento("assistente_licao_previa", { correlation_id: ctx.correlationId, risco: previa.risco, conflitos: previa.parecidas.length + (previa.mesmo_titulo?.conflito ? 1 : 0), origem });
+  return previa;
 }
 
 // ---------------------------------------------------------------------------
@@ -576,9 +600,58 @@ async function executarFerramenta(nome: string, a: Linha, ctx: Contexto): Promis
       if (!v.ok) return { ok: false, erro: v.erro };
       const { data: cliente } = await ctx.db.from("customers").select("id, name").eq("id", v.acao.cliente_id).is("deleted_at", null).maybeSingle();
       if (!cliente) return { ok: false, erro: "Cliente não encontrado: use buscar_cliente." };
-      const acao = { ...v.acao, cliente_nome: cliente.name || "o passageiro", id: crypto.randomUUID() } as Acao;
+      const risco = v.acao.tipo === "instruir_cliente" ? riscoDoConhecimento("instrucao_cliente", v.acao.texto) : null;
+      const acao = { ...v.acao, ...(risco ? { risco } : {}), cliente_nome: cliente.name || "o passageiro", id: crypto.randomUUID() } as Acao;
       ctx.acoes.push(acao);
-      return { ok: true, proposta: descreverAcao(acao, ctx.nomesDosPontos) };
+      return { ok: true, proposta: descreverAcao(acao, ctx.nomesDosPontos), ...(risco === "critico" ? { aviso: "Instrução de risco crítico: só o admin registra." } : {}) };
+    }
+    case "consultar_licoes": {
+      // só leitura do que o atendente aprendeu; o papel já passou por autorizar (admin e atendente)
+      const id = String(a.licao_id ?? "");
+      if (id && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return { ok: false, erro: "licao_id inválido: use o id de uma consulta anterior." };
+      let q = supabaseAdmin
+        .from("bot_learnings")
+        .select("id, kind, title, content, status, origem, risco, proposed_content, testado_em, teste, last_seen_at")
+        .order("last_seen_at", { ascending: false })
+        .limit(id ? 1 : 60);
+      if (id) q = q.eq("id", id);
+      else {
+        if (a.categoria) {
+          const tipos = tiposDaCategoria(String(a.categoria));
+          if (!tipos.length) return { ok: true, licoes: [], nota: "Essa categoria não vive em lição (lugares, endereços e apelidos têm tela própria)." };
+          q = q.in("kind", tipos);
+        }
+        if (a.so_com_conflito === true) q = q.not("proposed_content", "is", null);
+        const t = String(a.busca ?? "").replace(/[%_,()]/g, " ").trim().slice(0, 80);
+        if (t) q = q.or(`title.ilike.%${t}%,content.ilike.%${t}%`);
+      }
+      const { data: ls, error } = await q;
+      if (error) return { ok: false, erro: error.message.slice(0, 200) };
+      const quer = a.risco === "baixo" || a.risco === "critico" ? a.risco : null;
+      const itens = ((ls ?? []) as Linha[])
+        .map((l) => {
+          const oculta = l.status === "recusada"; // o texto de lição recusada não volta
+          const replay = l.teste?.replay;
+          return {
+            id: l.id,
+            tipo: l.kind,
+            categoria: categoriaDaLicao(String(l.kind)),
+            titulo: l.title,
+            texto: oculta ? null : String(l.content ?? "").slice(0, 400),
+            status: l.status,
+            origem: l.origem,
+            risco: l.risco ?? riscoDaLicao(String(l.kind), String(l.title ?? ""), String(l.content ?? "")),
+            conflito: !!l.proposed_content,
+            sugestao: !oculta && l.proposed_content ? String(l.proposed_content).slice(0, 400) : null,
+            replay: typeof replay === "string" ? replay : (replay?.veredito ?? "nao_feito"),
+            testada_em: l.testado_em,
+          };
+        })
+        .filter((l) => !quer || l.risco === quer)
+        .slice(0, 20);
+      if (!id) return { ok: true, licoes: itens };
+      const { data: hist } = await supabaseAdmin.from("bot_transicoes").select("de, para, motivo, em").eq("entidade", "licao").eq("entidade_id", id).order("em", { ascending: true }).limit(30);
+      return { ok: true, licoes: itens, historico: (hist ?? []).map((h: Linha) => ({ de: h.de, para: h.para, motivo: h.motivo ? String(h.motivo).slice(0, 160) : null, em: h.em })) };
     }
     case "consultar_memoria": {
       // só leitura, escopada ao ator: RPC só de service_role com o usuário já verificado em p_actor
@@ -625,9 +698,22 @@ async function executarFerramenta(nome: string, a: Linha, ctx: Contexto): Promis
     case "propor_lugar": {
       const v = nome === "propor_licao" ? validarLicao(a) : validarLugar(a);
       if (!v.ok) return { ok: false, erro: v.erro };
-      const acao: Acao = { ...v.acao, id: crypto.randomUUID() };
+      const previa = v.acao.tipo === "ensinar" ? await previaDaLicao(ctx, v.acao) : null;
+      const acao: Acao = { ...v.acao, ...(previa ? { previa } : {}), id: crypto.randomUUID() };
       ctx.acoes.push(acao);
-      return { ok: true, proposta: descreverAcao(acao, ctx.nomesDosPontos) };
+      return {
+        ok: true,
+        proposta: descreverAcao(acao, ctx.nomesDosPontos),
+        ...(previa
+          ? {
+            categoria: previa.categoria,
+            risco: previa.risco,
+            parecidas: previa.parecidas.map((l) => l.title),
+            conflito_de_titulo: previa.mesmo_titulo?.conflito ?? false,
+            ...(previa.risco === "critico" ? { aviso: "Lição de risco crítico: só vale depois da aprovação do dono, do teste e do replay. Diga isso ao sócio." } : {}),
+          }
+          : {}),
+      };
     }
     case "propor_cancelamento": {
       const atual = await buscarReserva(ctx, String(a.reserva_id ?? ""));

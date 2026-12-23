@@ -167,10 +167,11 @@ export function cabecalhoDaProposta(a: Acao, nomes: Record<string, string> = {},
       out.push(["Passageiro", a.cliente_nome], ["Sentido", sentidoTxt(a.sentido)]);
       break;
     case "instruir_cliente":
-      out.push(["Passageiro", a.cliente_nome]);
+      out.push(["Passageiro", a.cliente_nome], a.risco ? ["Risco", a.risco === "critico" ? "crítico" : "baixo"] : ["Risco", null]);
       break;
     case "ensinar":
       out.push(["Lição", NOME_DO_TIPO[a.licao_tipo]]);
+      if (a.previa) out.push(["Categoria", NOME_DA_CATEGORIA[a.previa.categoria] ?? a.previa.categoria], ["Risco", a.previa.risco === "critico" ? "crítico" : "baixo"]);
       break;
     case "ensinar_lugar":
       out.push(["Lugar", a.nome]);
@@ -225,9 +226,13 @@ export function camposDaProposta(a: Acao, nomes: Record<string, string> = {}, o?
       break;
     case "instruir_cliente":
       novo("Instrução", null, a.texto);
+      if (a.risco === "critico") novo("Antes de valer", null, "instrução de risco crítico: só o admin registra");
       break;
     case "ensinar":
       novo("Ensino", null, `${a.titulo} - ${a.conteudo}`);
+      if (a.previa?.mesmo_titulo?.conflito) novo("Conflito", null, "já existe lição com este título: o seu texto entra como sugestão e não troca a que vale");
+      if (a.previa?.parecidas.length) novo("Parecida com", null, a.previa.parecidas.map((l) => l.title).join("; "));
+      if (a.previa?.risco === "critico") novo("Antes de valer", null, "só vale depois da sua aprovação, do teste e do replay");
       break;
     case "ensinar_lugar":
       novo("Fica em", null, a.cidade === "sao_luis" ? `bairro ${a.bairro} (São Luís)` : NOME_DA_CIDADE_DO_LUGAR[a.cidade]);

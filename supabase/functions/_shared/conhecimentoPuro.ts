@@ -65,6 +65,11 @@ export function categoriaDaLicao(kind: string): Categoria {
   return CATEGORIA_DO_TIPO[kind] ?? "regra_operacional";
 }
 
+/** Tipos de lição (bot_learnings.kind) de uma categoria; vazio quando a categoria não vive em lição (lugar, endereço, apelido...). */
+export function tiposDaCategoria(categoria: string): string[] {
+  return Object.entries(CATEGORIA_DO_TIPO).filter(([, c]) => c === categoria).map(([k]) => k);
+}
+
 /** Crítico se a categoria é crítica ou o texto fala de preço, cobrança, capacidade, horário, cancelamento, permissão ou dinheiro/hora/dia. */
 export function riscoDoConhecimento(categoria: Categoria, texto: string): Risco {
   if (CATEGORIAS_CRITICAS.includes(categoria)) return "critico";

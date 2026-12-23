@@ -26,6 +26,8 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
   endereco_de_costume: consulta("endereco_de_costume"),
   // memória da administração (207): consultar lê direto; guardar, corrigir e esquecer só por proposta confirmada
   consultar_memoria: consulta("consultar_memoria"),
+  // lições do atendente (Fase 4): só leitura; o ensino em si é propor_licao (proposta + confirmação)
+  consultar_licoes: consulta("consultar_licoes", "arion"),
   // fila de correções do Claude: grava em bot_correcoes, nunca em reserva (por isso preparação, não execução)
   registrar_correcao: { motor: "assistente", natureza: "preparacao", operacao: "registrar_correcao" },
   propor_reserva: propor("criar"),

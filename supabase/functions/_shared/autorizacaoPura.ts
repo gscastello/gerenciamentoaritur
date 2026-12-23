@@ -41,6 +41,7 @@ export const PAPEIS_DA_FERRAMENTA: Readonly<Record<string, Papeis>> = {
   conferir_agendados: ["admin"],
   endereco_de_costume: EQUIPE,
   consultar_memoria: ADMIN_E_ATENDENTE, // financeiro e motorista não têm memória administrativa
+  consultar_licoes: ADMIN_E_ATENDENTE, // financeiro e motorista não veem o que o bot aprendeu
   registrar_correcao: EQUIPE,
   rpc_arion_painel: ["admin"],
   rpc_arion_qualidade: ["admin"],

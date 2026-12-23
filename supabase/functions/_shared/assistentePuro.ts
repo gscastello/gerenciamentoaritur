@@ -142,7 +142,15 @@ export type AcaoRascunho =
   | { tipo: "descartar_rascunho"; rascunho_id: string; resumo_atual: string };
 export type AcaoPendencia = { tipo: "resolver_pendencia"; pendencia_id: string; resumo_atual: string };
 /** Ensinar o bot (issue #318): uma lição ou um lugar, gravados só no "Confirmar". */
-export type AcaoEnsinar = { tipo: "ensinar"; licao_tipo: TipoDeLicao; titulo: string; conteudo: string };
+/** Prévia do ensino (rpc_licao_previa, 204): categoria e risco conferidos pelo código, lições parecidas e conflito de título. Só informa o cartão. */
+export type PreviaDaLicao = {
+  categoria: string;
+  risco: "baixo" | "critico";
+  parecidas: { id: string; title: string }[];
+  /** já existe lição com este título (ativa ou em proposta); conflito = o texto novo difere e entra só como sugestão */
+  mesmo_titulo: { id: string; status: string; conflito: boolean } | null;
+};
+export type AcaoEnsinar = { tipo: "ensinar"; licao_tipo: TipoDeLicao; titulo: string; conteudo: string; previa?: PreviaDaLicao | null };
 export type AcaoEnsinarLugar = { tipo: "ensinar_lugar"; cidade: CidadeDoLugar; nome: string; bairro: string | null };
 /** Hábito de um passageiro (issue #328): endereço de costume (ponto vazio = embarque varia) e instrução da equipe. */
 export type AcaoCostume = {
@@ -155,7 +163,7 @@ export type AcaoCostume = {
   embarque: string | null;
   desembarque: string | null;
 };
-export type AcaoInstruirCliente = { tipo: "instruir_cliente"; cliente_id: string; cliente_nome: string; texto: string };
+export type AcaoInstruirCliente = { tipo: "instruir_cliente"; cliente_id: string; cliente_nome: string; texto: string; risco?: "baixo" | "critico" };
 /** Memória da administração (passo 4.8): guardar, corrigir e remover só valem depois do "Confirmar". `versao` = atualizado_em lido ao propor. */
 export type AcaoMemoriaSalvar = { tipo: "memoria_salvar"; conteudo: string; categoria: string; escopo: "pessoal" | "global"; relevancia: number; expira_em: string | null };
 export type AcaoMemoriaCorrigir = Omit<AcaoMemoriaSalvar, "tipo"> & { tipo: "memoria_corrigir"; memoria_id: string; anterior: string; versao: string };
@@ -850,6 +858,21 @@ export const FERRAMENTAS_DO_ASSISTENTE = [
         texto: { type: "string", description: "a instrução numa frase (até 500 letras, sem telefone)" },
       },
       required: ["cliente_id", "texto"],
+    },
+  },
+  {
+    name: "consultar_licoes",
+    description:
+      "Consulta as lições do bot do WhatsApp (o que ele aprendeu): por palavra, categoria, risco ou só as que têm sugestão em conflito. Com licao_id devolve também o histórico daquela lição. Só lê; texto de lição recusada não aparece.",
+    input_schema: {
+      type: "object",
+      properties: {
+        busca: { type: "string", description: "palavra ou trecho do título ou do texto" },
+        categoria: { type: "string", enum: ["fato", "regra_operacional", "linguagem", "preferencia_atendimento"] },
+        risco: { type: "string", enum: ["baixo", "critico"] },
+        so_com_conflito: { type: "boolean", description: "só as lições com sugestão de atualização pendente" },
+        licao_id: { type: "string", description: "id de uma lição, para ver o histórico dela" },
+      },
     },
   },
   {
