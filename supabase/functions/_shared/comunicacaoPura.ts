@@ -1,5 +1,6 @@
-// Confere o texto final ao cliente contra o que foi realmente gravado (requisito 3.7). PURO: só observação (#841).
-// Não barra nem muda texto; quem barra afirmação sem gravação é problemasDaResposta (agentePuro).
+// Confere o texto final ao cliente contra o que foi realmente gravado (requisito 3.7). PURO.
+// divergenciasDeCampo (data, sentido, quantidade, valor) BARRA a resposta no agente; confirmacaoDoGravado monta o
+// texto padrão do que foi gravado quando a retentativa ainda diverge. Afirmação sem gravação: problemasDaResposta.
 
 export type Gravado = {
   acao: "criar" | "alterar" | "cancelar";
@@ -17,6 +18,11 @@ const RE_CANCELOU = /\b(?:cancelei|desmarquei)\b|\b(?:reserva|passagem|passagens
 
 const sem = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "");
 const NUM_EXTENSO: Record<string, number> = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6 };
+const frase = (t: string, i: number) => {
+  const ini = Math.max(t.lastIndexOf(".", i), t.lastIndexOf("!", i), t.lastIndexOf("?", i), t.lastIndexOf("\n", i)) + 1;
+  const fim = t.slice(i).search(/[!?\n]|\.(?!\d)/);
+  return t.slice(ini, fim < 0 ? t.length : i + fim);
+};
 const dinheiro = (n: number) => n.toFixed(2).replace(".", ",");
 
 /** Devolve códigos curtos de divergência (sem dado pessoal). `ok` = nenhuma. */
@@ -30,7 +36,8 @@ export function confereComResultado(texto: string, gravados: Gravado[]): { ok: b
 
   const datas = gravados.map((g) => g.trip_date).filter((d): d is string => !!d);
   if (datas.length) {
-    const dosTextos = [...t.matchAll(/\b(\d{1,2})\/(\d{1,2})\b/g)].map((m) => `${m[1].padStart(2, "0")}/${m[2].padStart(2, "0")}`);
+    // data citada como alternativa ("a próxima é 27/12") não é a gravada
+    const dosTextos = [...t.matchAll(/\b(\d{1,2})\/(\d{1,2})\b/g)].filter((m) => !/proxim|outra|outro|alternativ|tambem|em vez/i.test(frase(t, m.index ?? 0))).map((m) => `${m[1].padStart(2, "0")}/${m[2].padStart(2, "0")}`);
     const gravadas = datas.map((d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`);
     if (dosTextos.some((d) => !gravadas.includes(d))) div.push("data_diferente_do_gravado");
   }
@@ -44,7 +51,8 @@ export function confereComResultado(texto: string, gravados: Gravado[]): { ok: b
 
   const quantidades = gravados.map((g) => g.quantidade).filter((q): q is number => typeof q === "number");
   if (quantidades.length) {
-    const dosTextos = [...t.matchAll(/\b(\d+|um|uma|dois|duas|tres|quatro|cinco|seis)\s+(?:passagem|passagens|vagas?|lugares?)\b/gi)].map((m) => NUM_EXTENSO[m[1].toLowerCase()] ?? Number(m[1]));
+    // "restam 5 vagas" fala da viagem, não da reserva
+    const dosTextos = [...t.matchAll(/\b(\d+|um|uma|dois|duas|tres|quatro|cinco|seis)\s+(?:passagem|passagens|vagas?|lugares?)\b/gi)].filter((m) => !/\b(?:restam?|sobram?|sobra|temos|tem|ha|disponiv\w*|livres?)\b/i.test(frase(t, m.index ?? 0))).map((m) => NUM_EXTENSO[m[1].toLowerCase()] ?? Number(m[1]));
     if (dosTextos.some((q) => !quantidades.includes(q))) div.push("quantidade_diferente_do_gravado");
   }
 
@@ -55,4 +63,32 @@ export function confereComResultado(texto: string, gravados: Gravado[]): { ok: b
     if (dosTextos.some((v) => !valores.includes(v))) div.push("valor_diferente_do_gravado");
   }
   return { ok: div.length === 0, divergencias: div };
+}
+
+/** Só os códigos de campo (data, sentido, quantidade, valor): os que barram a resposta. */
+export const divergenciasDeCampo = (texto: string, gravados: Gravado[]): string[] =>
+  confereComResultado(texto, gravados).divergencias.filter((d) => !d.startsWith("afirma_"));
+
+const PEDIDO_DO_BARRAMENTO: Record<string, string> = {
+  data_diferente_do_gravado: "uma data que não é a gravada",
+  sentido_diferente_do_gravado: "um sentido (ida/volta) diferente do gravado",
+  quantidade_diferente_do_gravado: "uma quantidade diferente da gravada",
+  valor_diferente_do_gravado: "um valor diferente do gravado",
+};
+/** Texto para o modelo refazer, sem repetir dado do cliente. */
+export const motivoDoBarramento = (codigos: string[]): string =>
+  `Seu texto traz ${codigos.map((c) => PEDIDO_DO_BARRAMENTO[c] ?? c).join("; ")} em relação ao que as ferramentas gravaram. A mensagem ao cliente deve repetir exatamente a data, o sentido, a quantidade e o valor do resultado das ferramentas (ou não citá-los).`;
+
+/** Confirmação padrão montada só do que foi gravado (sem IA). */
+export function confirmacaoDoGravado(gravados: Gravado[]): string {
+  const linhas = gravados.map((g) => {
+    const dia = g.trip_date ? ` para ${g.trip_date.slice(8, 10)}/${g.trip_date.slice(5, 7)}` : "";
+    const sentido = g.direction ? `, na ${g.direction}` : "";
+    const qtd = typeof g.quantidade === "number" ? `, ${g.quantidade} ${g.quantidade === 1 ? "passagem" : "passagens"}` : "";
+    const total = g.valor_total ?? g.valor;
+    const valor = typeof total === "number" ? `, R$ ${dinheiro(total)}` : g.valor_total === null || g.valor_unitario === null ? ", valor a confirmar" : "";
+    const verbo = g.acao === "cancelar" ? "Passagem cancelada" : g.acao === "alterar" ? "Passagem remarcada" : "Reserva confirmada";
+    return `${verbo}${dia}${sentido}${qtd}${valor}.`;
+  });
+  return linhas.join("\n");
 }

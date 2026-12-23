@@ -47,3 +47,22 @@ Deno.test("valor nulo (a confirmar) + texto citando valor = divergência", () =>
   assertEquals(confereComResultado("Reserva confirmada, R$ 50,00.", g).divergencias, ["valor_diferente_do_gravado"]);
   assertEquals(confereComResultado("Reserva confirmada, o valor um atendente confirma.", g).ok, true);
 });
+
+import { confirmacaoDoGravado, divergenciasDeCampo } from "./comunicacaoPura.ts";
+const g2 = { acao: "criar" as const, trip_date: "2026-12-25", direction: "ida", quantidade: 2, valor_unitario: 80, valor_total: 160 };
+Deno.test("campo diferente do gravado barra: data, sentido, quantidade e valor", () => {
+  assertEquals(divergenciasDeCampo("Reserva confirmada para 26/12, na ida, 2 passagens, R$ 160,00.", [g2]), ["data_diferente_do_gravado"]);
+  assertEquals(divergenciasDeCampo("Reserva confirmada para 25/12, na volta.", [g2]), ["sentido_diferente_do_gravado"]);
+  assertEquals(divergenciasDeCampo("Reservei 3 passagens para 25/12.", [g2]), ["quantidade_diferente_do_gravado"]);
+  assertEquals(divergenciasDeCampo("Reserva para 25/12, R$ 90,00.", [g2]), ["valor_diferente_do_gravado"]);
+});
+Deno.test("sem falso positivo: vagas restantes e data alternativa", () => {
+  assertEquals(divergenciasDeCampo("Reservado 25/12, 2 passagens. Restam 5 vagas. A próxima viagem é 27/12.", [g2]), []);
+  assertEquals(divergenciasDeCampo("Reserva confirmada para 25/12, na ida, 2 passagens, R$ 160,00 (R$ 80,00 cada).", [g2]), []);
+});
+Deno.test("confirmação padrão do gravado não diverge de si mesma", () => {
+  const t = confirmacaoDoGravado([g2]);
+  assertEquals(t, "Reserva confirmada para 25/12, na ida, 2 passagens, R$ 160,00.");
+  assertEquals(divergenciasDeCampo(t, [g2]), []);
+  assertEquals(confirmacaoDoGravado([{ acao: "criar", trip_date: "2026-12-25", direction: "ida", valor_total: null }]), "Reserva confirmada para 25/12, na ida, valor a confirmar.");
+});

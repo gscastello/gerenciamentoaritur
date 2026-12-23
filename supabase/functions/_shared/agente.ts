@@ -36,7 +36,7 @@ import {
   ultimaPerguntaDaEmpresa,
   USO_ZERADO,
 } from "./agentePuro.ts";
-import { confereComResultado } from "./comunicacaoPura.ts";
+import { confereComResultado, confirmacaoDoGravado, divergenciasDeCampo, motivoDoBarramento } from "./comunicacaoPura.ts";
 import { clienteAntesDe, type ContextoDoAgente, executarFerramenta, FERRAMENTAS } from "./agenteFerramentas.ts";
 import { custoUsd } from "./custoPuro.ts";
 import { categoriaDaFerramenta, conferirSaida, type FonteComCategoria } from "./provaPorCampoPura.ts";
@@ -400,6 +400,7 @@ export async function rodarAgente(
   ];
 
   let resposta = "";
+  let divergiuDoGravado = false; // a última resposta barrada contradizia o que foi gravado (§3.7)
   let modelo = MODELO_RAPIDO || MODELO;
   const operacaoId = crypto.randomUUID(); // junta em ia_custos as chamadas desta resposta
   for (let volta = 0; volta < MAX_VOLTAS; volta++) {
@@ -453,6 +454,9 @@ export async function rodarAgente(
       avisouEquipe: ctx.transferiu || ferramentasUsadas.includes("avisar_equipe") || ferramentasUsadas.includes("chamar_atendente"),
       consultouHorario: ferramentasUsadas.includes("consultar_viagem") || ferramentasUsadas.includes("andamento_da_viagem"),
     });
+    const divCampo = ctx.feitos?.length ? divergenciasDeCampo(texto, ctx.feitos) : [];
+    if (divCampo.length) problemas.push(motivoDoBarramento(divCampo));
+    divergiuDoGravado = divCampo.length > 0;
     try {
       const reprovaria = conferirSaida(texto, fontesCat, { pendente: ctx.escrita.esperou && !ctx.escrita.criou });
       if (reprovaria.length) evento("bot_proveniencia_reprovaria", { conversa, motivos: reprovaria.map((m) => ({ tipo: m.tipo, categoria: m.categoria ?? null })) });
@@ -469,6 +473,11 @@ export async function rodarAgente(
       modelo = MODELO;
     }
     messages.push({ role: "user", content: `[SISTEMA] Sua resposta NÃO foi enviada. ${problemas.join(" ")} Reescreva a mensagem.` });
+  }
+  // retentativa ainda contradiz o gravado: sai a confirmação montada do resultado, nunca o texto do modelo
+  if (!resposta && divergiuDoGravado && ctx.feitos?.length && !ctx.parar && !ctx.transferiu) {
+    evento("bot_confirmacao_padrao", { conversa, gravados: ctx.feitos.length });
+    resposta = confirmacaoDoGravado(ctx.feitos);
   }
   // o resumo que o cliente confirma é montado sem IA
   if (ctx.aResumir?.length && !ctx.parar && !ctx.transferiu) {
