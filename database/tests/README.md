@@ -51,6 +51,7 @@ Rodam como `postgres` (superusuário); os testes de papel usam `set local role a
 | `31-fila-de-mensagens.sql` | Fila 191 (#831): duplicata = 1 linha, só a 1ª reivindicação leva, tentativas, backoff, dead-letter `falhou` nunca volta, processando preso há mais de 5 min é recuperado, só `service_role` | `OK: fila de mensagens: ...` |
 | `32-proposta-sentido-e-embarque.sql` | Proposta `mudar` (196): Ida<->Volta e ponto de embarque com `trips.direction` e `audit_logs.operacao_id`; ponto da Ida na Volta recusado com a reserva idêntica; rua e bairro | `OK: proposta mudar: ...` |
 | `33-expirar-propostas-vencidas.sql` | Varredura 213: só `aguardando` vencida vira `expirada`, sem ator, com histórico, idempotente, "sim" tardio não executa, sem EXECUTE para ninguém de fora | `OK: propostas vencidas expiram sozinhas, ...` |
+| `34-serializar-propostas-do-mesmo-alvo.sql` | Propor 214: `pg_advisory_xact_lock` no alvo (visto em `pg_locks`), duas substituições seguidas deixam 1 `aguardando`, `SUBSTITUICAO_INVALIDA`/`PROPOSTA_JA_DECIDIDA` e EXECUTE só `service_role`; a corrida real está em `sql-local-concorrencia.mjs` | `OK: propor serializa por alvo, ...` |
 
 Rodadas em 15/12/2026 no projeto de produção, todas dentro de transação desfeita. `whatsapp_messages` e
 `avisos_passageiros`: nenhum teste insere nelas; `avisos_passageiros` ficou em 1.041 antes e depois. `whatsapp_messages` subiu 9

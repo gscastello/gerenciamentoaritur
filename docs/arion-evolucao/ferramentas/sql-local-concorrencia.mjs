@@ -1,5 +1,5 @@
 // Concorrência REAL com duas conexões (#841, lacuna 5). Roda contra o Postgres local descartável de execucao-sql.md
-// (migrações 1..212 já aplicadas). GRAVA de verdade (commit) dados sintéticos em datas muito distantes: nunca aponte para banco remoto.
+// (migrações 1..214 já aplicadas). GRAVA de verdade (commit) dados sintéticos em datas muito distantes: nunca aponte para banco remoto.
 //   node concorrencia.mjs            (PGHOST/PGPORT/PGPASSWORD opcionais; padrão localhost:54329, postgres/pw)
 // Cada cenário: a conexão A abre transação, executa e NÃO confirma; a B começa a mesma operação e tem de ESPERAR o lock;
 // só depois A confirma e B termina. Prova a espera do lock; não substitui carga em produção.
@@ -120,9 +120,8 @@ async function duelloDeProposta(rotulo, fazer, alvoSql, alvoParams) {
   const fazer2 = (c, quem) => chamar(c, "select rpc_assistente_propor($1,'web',$2,'cancelar','{}'::jsonb,$3,$4,null,null,null,gen_random_uuid(),10,true) r", [ator, 'conc-' + rodada, 'Cancelar conc d-' + quem, reserva]);
   const [rc, rd, abertas2] = await duelloDeProposta('(c2) p_substituir', fazer2, "select count(*)::int n from assistente_propostas where reserva_id = $1 and tipo = 'cancelar' and estado = 'aguardando'", [reserva]);
   confere(rc.success && rd.success, `(c2) as duas propostas foram aceitas (${rc.codigo ?? 'ok'} / ${rd.codigo ?? 'ok'})`);
-  // ACHADO conhecido (#841): p_substituir (boolean) não serializa; a 2ª não enxerga a nova proposta da 1ª e ficam 2 aguardando.
-  // Consequência medida abaixo: confirmar as duas cancela UMA vez e a outra é recusada (sem efeito duplicado). Correção possível: pg_advisory_xact_lock no alvo.
-  console.log(`${abertas2 === 1 ? 'ok   ' : 'ACHADO'} (c2) propostas aguardando para o alvo após duas substituições simultâneas: ${abertas2}`);
+  // 214: o lock no alvo faz a 2ª enxergar e substituir a 1ª; sobra uma só aguardando
+  confere(abertas2 === 1, `(c2) exatamente 1 proposta aguardando para o alvo após duas substituições simultâneas (veio ${abertas2})`);
   const ids = (await admin.query("select id from assistente_propostas where reserva_id = $1 and tipo = 'cancelar' and estado = 'aguardando'", [reserva])).rows.map((x) => x.id);
   const res = [];
   for (const i of ids) { await abrir(admin); res.push(await decidir(admin, i, null)); await admin.query('commit'); }
