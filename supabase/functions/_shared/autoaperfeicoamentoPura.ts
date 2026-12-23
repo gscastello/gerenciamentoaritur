@@ -6,7 +6,7 @@
 // (painel + settings.bot_licoes_trava) e as lições de situação/operação o banco já segura em `proposta`.
 
 import { mascararDados, normalizarTitulo, RE_MARCADORES } from "./aprendizado.ts";
-import type { ResultadoDaRegressao } from "./regressaoDaLicaoPura.ts";
+import type { ReplayDaLicao, ResultadoDaRegressao } from "./regressaoDaLicaoPura.ts";
 
 export type CorrecaoParaAprender = { id: string; area: string; o_que_errou: string; o_certo: string; status?: string };
 export type PropostaDeLicao = { kind: "situacao"; title: string; content: string; evidencias: number };
@@ -50,12 +50,11 @@ export function propostasDeCorrecoes(correcoes: CorrecaoParaAprender[], conhecid
 }
 
 /**
- * Destino da proposta. `replay` (opcional) = erros da avaliação gratuita antes e depois da lição; o hook é dos
- * agentes Claude do plano (não há replay com IA paga). Sem replay, ou com risco, quem decide é o dono.
+ * Destino da proposta. `replay` (opcional) = relatório do replay gratuito do simulador; só `aprovado` deixa ativar,
+ * `erro_novo` recusa, o resto espera o dono. Sem replay, ou com risco, quem decide é o dono.
  */
-export function decidirDaProposta(r: ResultadoDaRegressao, replay?: { antes: number; depois: number }): Destino {
-  if (!r.aprovado) return "recusar";
-  if (replay && replay.depois > replay.antes) return "recusar"; // criou erro novo
-  if (!replay || r.risco === "critico" || r.exige_aprovacao) return "aguardar_dono";
+export function decidirDaProposta(r: ResultadoDaRegressao, replay?: ReplayDaLicao): Destino {
+  if (!r.aprovado || replay?.veredito === "erro_novo") return "recusar";
+  if (replay?.veredito !== "aprovado" || r.risco === "critico" || r.exige_dono) return "aguardar_dono";
   return "ativar";
 }

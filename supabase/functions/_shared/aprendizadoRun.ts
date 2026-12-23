@@ -49,7 +49,7 @@ export async function fontesDeRegressao(): Promise<Pick<ContextoDeRegressao, "fo
 export function camposDoTeste(licao: LicaoParaTestar, ctx: ContextoDeRegressao) {
   const r = regressaoDaLicao(licao, ctx);
   return {
-    teste: { aprovado: r.aprovado, motivos: r.motivos, replay: r.replay, versao: VERSAO_REGRESSAO },
+    teste: { aprovado: r.aprovado, exige_dono: r.exige_dono, motivos: r.motivos, replay: r.replay, versao: VERSAO_REGRESSAO },
     testado_em: new Date().toISOString(),
     risco: r.risco,
   };

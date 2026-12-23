@@ -44,7 +44,7 @@ export async function executarAutoaperfeicoamento() {
       origem: "arion",
       needs_review: true,
       evidence_count: p.evidencias,
-      teste: { aprovado: r.aprovado, motivos: r.motivos, replay: r.replay, versao: VERSAO_REGRESSAO },
+      teste: { aprovado: r.aprovado, exige_dono: r.exige_dono, motivos: r.motivos, replay: r.replay, versao: VERSAO_REGRESSAO },
       testado_em: new Date().toISOString(),
       risco: r.risco,
     });

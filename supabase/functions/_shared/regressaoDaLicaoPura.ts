@@ -2,7 +2,7 @@
 //
 // Regressão OFFLINE de uma lição aprendida (Fase 4, classe A). Módulo puro: sem rede, sem banco,
 // sem IA. Só CONFERE o texto da lição contra as fontes oficiais; não interpreta o cliente.
-// LIMITE: não há replay com IA (é pago e proibido) — `replay` é sempre 'nao_feito'. Valor/horário/dia
+// LIMITE: não há replay com IA paga — aqui `replay` é sempre 'nao_feito'; o replay gratuito do simulador chega por fn_licao_registrar_replay (204/205). Valor/horário/dia
 // só são conferidos contra o texto das fontes; preço vindo de `calcular_valor` não é fonte aqui.
 
 import { mascararDados, normalizarTitulo, RE_MARCADORES } from "./aprendizado.ts";
@@ -23,10 +23,13 @@ export type ContextoDeRegressao = {
 export type ResultadoDaRegressao = {
   aprovado: boolean;
   risco: "baixo" | "critico";
-  exige_aprovacao: boolean;
+  /** conflito de política (cancelamento, desconto, gratuidade, pagamento): só o dono decide. NÃO reprova o teste. */
+  exige_dono: boolean;
   motivos: string[];
   replay: "nao_feito";
 };
+/** O que o replay do simulador (scripts/simulador/replayPuro.ts) devolve e o banco guarda em `teste.replay`. */
+export type ReplayDaLicao = { veredito: "aprovado" | "erro_novo" | "sem_efeito_no_simulador" | "incompleto" };
 
 const TIPOS_CRITICOS = new Set(["fato", "negocio", "operacao", "situacao"]);
 const RE_PERMISSAO = /desconto|gr[aá]tis|de gra[cç]a|confirm\w*\s+(?:o\s+)?pagamento|reserv\w*\s+sem\s+vaga|cancel\w*|estorn\w*/i;
@@ -62,8 +65,8 @@ export function regressaoDaLicao(licao: LicaoParaTestar, ctx: ContextoDeRegressa
   }
 
   // (c) não amplia permissão (confere o texto da lição)
+  // conflito de política não é reprovação (senão a regra crítica nunca passa no portão): vira `exige_dono`
   const amplia = RE_PERMISSAO.test(texto);
-  if (amplia) motivos.push("fala em desconto, gratuidade, pagamento, reserva sem vaga ou cancelamento: exige aprovação do dono");
 
   // (d) não repete lição retirada nem colide com o conhecimento oficial
   const t = normalizarTitulo(licao.title);
@@ -78,5 +81,5 @@ export function regressaoDaLicao(licao: LicaoParaTestar, ctx: ContextoDeRegressa
 
   // (e) risco por tipo
   const critico = amplia || TIPOS_CRITICOS.has(licao.kind);
-  return { aprovado: motivos.length === 0, risco: critico ? "critico" : "baixo", exige_aprovacao: amplia, motivos, replay: "nao_feito" };
+  return { aprovado: motivos.length === 0, risco: critico ? "critico" : "baixo", exige_dono: amplia, motivos, replay: "nao_feito" };
 }

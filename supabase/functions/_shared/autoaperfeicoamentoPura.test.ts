@@ -3,7 +3,7 @@ import { decidirDaProposta, propostasDeCorrecoes } from "./autoaperfeicoamentoPu
 import type { ResultadoDaRegressao } from "./regressaoDaLicaoPura.ts";
 
 const c = (id: string, o_que_errou: string, o_certo: string, area = "leitura_agendado") => ({ id, area, o_que_errou, o_certo });
-const r = (p: Partial<ResultadoDaRegressao> = {}): ResultadoDaRegressao => ({ aprovado: true, risco: "baixo", exige_aprovacao: false, motivos: [], replay: "nao_feito", ...p });
+const r = (p: Partial<ResultadoDaRegressao> = {}): ResultadoDaRegressao => ({ aprovado: true, risco: "baixo", exige_dono: false, motivos: [], replay: "nao_feito", ...p });
 
 Deno.test("só correção que se repete vira proposta", () => {
   const out = propostasDeCorrecoes([c("1", "pôs Ida", "era Volta"), c("2", "pôs Ida de novo", "era Volta"), c("3", "x errado", "outra coisa")], []);
@@ -25,8 +25,11 @@ Deno.test("dado pessoal, preço, área de código e título conhecido ficam de f
 Deno.test("destino: reprovada recusa; sem replay ou crítica espera o dono; replay limpo ativa", () => {
   assertEquals(decidirDaProposta(r({ aprovado: false })), "recusar");
   assertEquals(decidirDaProposta(r()), "aguardar_dono");
-  assertEquals(decidirDaProposta(r({ risco: "critico" }), { antes: 0, depois: 0 }), "aguardar_dono");
-  assertEquals(decidirDaProposta(r({ exige_aprovacao: true }), { antes: 0, depois: 0 }), "aguardar_dono");
-  assertEquals(decidirDaProposta(r(), { antes: 2, depois: 3 }), "recusar");
-  assertEquals(decidirDaProposta(r(), { antes: 2, depois: 2 }), "ativar");
+  const ok = { veredito: "aprovado" } as const;
+  assertEquals(decidirDaProposta(r({ risco: "critico" }), ok), "aguardar_dono");
+  assertEquals(decidirDaProposta(r({ exige_dono: true }), ok), "aguardar_dono");
+  assertEquals(decidirDaProposta(r(), { veredito: "erro_novo" }), "recusar");
+  assertEquals(decidirDaProposta(r(), { veredito: "sem_efeito_no_simulador" }), "aguardar_dono");
+  assertEquals(decidirDaProposta(r(), { veredito: "incompleto" }), "aguardar_dono");
+  assertEquals(decidirDaProposta(r(), ok), "ativar");
 });

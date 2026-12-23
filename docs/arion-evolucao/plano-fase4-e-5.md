@@ -192,6 +192,15 @@ Confirmar e anotar no PR: (a) que `rpc_caderno_do_atendente` (usada em `agente.t
   resultado anotado em `execucao-sql.md`.
 - **Agente:** builder. **Paralelo** com 4.1, 4.4, 4.7, 5.1, 5.2, 5.3. Rodar o banco local um builder por vez (mesma porta).
 
+> **Numeração atual (22/12):** a 4.2 saiu como **204** (não 203). O passo 4.3 virou a migração **205-replay-da-licao.sql** (teste SQL
+> `24-replay-da-licao.sql`). Os passos seguintes se deslocam: memória administrativa = **206**, memória pela conversa = **207**,
+> análises = **208**, métricas = **209**. Onde o texto abaixo disser 203 a 208, leia pela tabela.
+>
+> **4.3 como foi feito:** `exige_dono` separa conflito de política de reprovação (`aprovado` = só falha real); o portão crítico
+> exige dono (`rpc_licao_decidir`) + teste sem falha + replay `aprovado` do mesmo md5; o gatilho preserva o replay quando o texto
+> não muda (o reteste offline regrava o `teste` inteiro); `fn_licao_registrar_replay` exige `codigo` (64 hex), guarda `motivo` e aceita
+> `rep` 0 a 5; `decidirDaProposta(r, replay)` usa o `veredito`. O hash do texto é calculado no banco (md5), por isso a preservação é do gatilho, não do TS.
+
 ### 4.3 Replay no resultado do teste e no autoaperfeiçoamento
 - **Arquivos:** `regressaoDaLicaoPura.ts` (+ teste), `autoaperfeicoamentoPura.ts` (+ teste), `autoaperfeicoamentoRun.ts`,
   `aprendizadoRun.ts` (preservar `teste.replay` ao retestar: o teste offline não apaga um replay já registrado da mesma versão do conteúdo).

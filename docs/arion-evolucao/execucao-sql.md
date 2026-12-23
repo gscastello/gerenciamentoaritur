@@ -129,3 +129,10 @@ portão (lição crítica só `ativa` com aprovação do dono + teste offline ap
   "toleradas", como no CI.
 - **Concorrência real** (duas conexões) continua não coberta, como já diz o README dos testes.
 - A imagem `supabase/postgres` do CI não foi rodada aqui (sem Docker): o job do #834 segue sendo a prova final.
+
+## 205 e teste 24 (22/12/2026, #841 passo 4.3)
+
+Rodada local completa: 196 migrações, 0 quebradas; todos os testes OK (inclui 23 e o novo 24), menos 04b e 07b (conhecidas). O teste 23
+passou a mandar `codigo` nos replays (campo novo e obrigatório). O 24 cobre: replay do mesmo texto sobrevive ao reteste, texto novo
+descarta o replay, conflito de política (`exige_dono`) ativa com dono + teste + replay, teste com falha real barra, só `aprovado` libera,
+`codigo`/`motivo` validados e `registrar_replay` só para `service_role`.

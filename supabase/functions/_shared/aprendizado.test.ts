@@ -357,6 +357,11 @@ Deno.test("licoesQueValem: on deixa só crítica revisada e baixa aprovada", () 
   assertEquals(r.bloqueariam.length, 3);
 });
 
+Deno.test("licoesQueValem: exige_dono sem revisão humana bloqueia mesmo com risco baixo e teste aprovado", () => {
+  const r = licoesQueValem([L("a", { teste: { aprovado: true, exige_dono: true }, risco: "baixo" })], "on");
+  assertEquals(r.bloqueariam, [{ id: "a", motivo: "critica_sem_aprovacao" }]);
+});
+
 Deno.test("statusInicial: trava on manda operação/situação para proposta; off e sombra não mudam", () => {
   for (const modo of ["off", "sombra"] as const) {
     assertEquals(statusInicial("operacao", "A van fica na plataforma.", modo), "ativa");

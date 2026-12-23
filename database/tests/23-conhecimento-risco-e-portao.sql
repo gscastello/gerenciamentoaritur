@@ -138,14 +138,14 @@ begin
   -- replay inválido é recusado e não grava
   perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
   set local role service_role;
-  assert fn_licao_registrar_replay(v_id, '{"veredito":"talvez","base_sha":"abc1234","rodada":"r1","casos":5,"erros_base":0,"erros_nova":0,"rep":1,"em":"2026-12-22T00:00:00Z"}') ->> 'codigo' = 'REPLAY_INVALIDO', '6c: veredito inválido';
-  assert fn_licao_registrar_replay(v_id, '{"veredito":"aprovado","base_sha":"abc1234","rodada":"r1","casos":0,"erros_base":0,"erros_nova":0,"rep":1,"em":"2026-12-22T00:00:00Z"}') ->> 'codigo' = 'REPLAY_INVALIDO', '6c: aprovado sem casos';
-  assert fn_licao_registrar_replay(v_id, '{"veredito":"aprovado","base_sha":"abc1234","rodada":"r1","casos":5,"erros_base":0,"erros_nova":1,"rep":1,"em":"2026-12-22T00:00:00Z"}') ->> 'codigo' = 'REPLAY_INVALIDO', '6c: aprovado com erro novo';
-  assert fn_licao_registrar_replay(v_id, '{"veredito":"aprovado","base_sha":"abc1234","rodada":"r1","casos":5,"erros_base":0,"rep":1,"em":"2026-12-22T00:00:00Z"}') ->> 'codigo' = 'REPLAY_INVALIDO', '6c: falta campo';
-  assert fn_licao_registrar_replay(gen_random_uuid(), '{"veredito":"aprovado","base_sha":"abc1234","rodada":"r1","casos":5,"erros_base":0,"erros_nova":0,"rep":1,"em":"2026-12-22T00:00:00Z"}') ->> 'codigo' = 'LICAO_NAO_ENCONTRADA', '6c: lição inexistente';
+  assert fn_licao_registrar_replay(v_id, '{"veredito":"talvez","base_sha":"abc1234","rodada":"r1","casos":5,"erros_base":0,"erros_nova":0,"rep":1,"em":"2026-12-22T00:00:00Z","codigo":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}') ->> 'codigo' = 'REPLAY_INVALIDO', '6c: veredito inválido';
+  assert fn_licao_registrar_replay(v_id, '{"veredito":"aprovado","base_sha":"abc1234","rodada":"r1","casos":0,"erros_base":0,"erros_nova":0,"rep":1,"em":"2026-12-22T00:00:00Z","codigo":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}') ->> 'codigo' = 'REPLAY_INVALIDO', '6c: aprovado sem casos';
+  assert fn_licao_registrar_replay(v_id, '{"veredito":"aprovado","base_sha":"abc1234","rodada":"r1","casos":5,"erros_base":0,"erros_nova":1,"rep":1,"em":"2026-12-22T00:00:00Z","codigo":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}') ->> 'codigo' = 'REPLAY_INVALIDO', '6c: aprovado com erro novo';
+  assert fn_licao_registrar_replay(v_id, '{"veredito":"aprovado","base_sha":"abc1234","rodada":"r1","casos":5,"erros_base":0,"rep":1,"em":"2026-12-22T00:00:00Z","codigo":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}') ->> 'codigo' = 'REPLAY_INVALIDO', '6c: falta campo';
+  assert fn_licao_registrar_replay(gen_random_uuid(), '{"veredito":"aprovado","base_sha":"abc1234","rodada":"r1","casos":5,"erros_base":0,"erros_nova":0,"rep":1,"em":"2026-12-22T00:00:00Z","codigo":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}') ->> 'codigo' = 'LICAO_NAO_ENCONTRADA', '6c: lição inexistente';
   assert (select teste -> 'replay' from bot_learnings where id = v_id) is null, '6c: nada gravado';
   -- reprovado e sem efeito NÃO liberam
-  assert (fn_licao_registrar_replay(v_id, '{"veredito":"erro_novo","base_sha":"abc1234","rodada":"r1","casos":5,"erros_base":0,"erros_nova":2,"rep":3,"em":"2026-12-22T00:00:00Z"}') ->> 'success')::boolean;
+  assert (fn_licao_registrar_replay(v_id, '{"veredito":"erro_novo","base_sha":"abc1234","rodada":"r1","casos":5,"erros_base":0,"erros_nova":2,"rep":3,"em":"2026-12-22T00:00:00Z","codigo":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}') ->> 'success')::boolean;
   reset role;
   perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
   set local role authenticated;
@@ -154,7 +154,7 @@ begin
   assert v_r ->> 'codigo' = 'LICAO_REPLAY_REPROVADO' and v_r ->> 'veredito' = 'erro_novo', '6d: erro novo: ' || v_r::text;
   perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
   set local role service_role;
-  perform fn_licao_registrar_replay(v_id, '{"veredito":"sem_efeito_no_simulador","base_sha":"abc1234","rodada":"r1","casos":5,"erros_base":0,"erros_nova":0,"rep":1,"em":"2026-12-22T00:00:00Z"}');
+  perform fn_licao_registrar_replay(v_id, '{"veredito":"sem_efeito_no_simulador","base_sha":"abc1234","rodada":"r1","casos":5,"erros_base":0,"erros_nova":0,"rep":1,"em":"2026-12-22T00:00:00Z","codigo":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}');
   reset role;
   perform set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
   set local role authenticated;
@@ -174,7 +174,7 @@ begin
   -- replay aprovado e preso ao texto
   perform set_config('request.jwt.claims', '{"role":"service_role"}', true);
   set local role service_role;
-  perform fn_licao_registrar_replay(v_id, '{"veredito":"aprovado","base_sha":"abc1234","rodada":"r2","casos":5,"erros_base":0,"erros_nova":0,"rep":1,"em":"2026-12-22T00:00:00Z"}');
+  perform fn_licao_registrar_replay(v_id, '{"veredito":"aprovado","base_sha":"abc1234","rodada":"r2","casos":5,"erros_base":0,"erros_nova":0,"rep":1,"em":"2026-12-22T00:00:00Z","codigo":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}');
   reset role;
   assert (select teste -> 'replay' ->> 'hash' from bot_learnings where id = v_id) = md5((select content from bot_learnings where id = v_id)), '6g: hash do texto';
   perform set_config('request.jwt.claims', json_build_object('sub', v_atend, 'role', 'authenticated')::text, true);

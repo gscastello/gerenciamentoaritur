@@ -33,7 +33,7 @@ Caderno ausente nunca passa calado: sem `rpc_caderno_do_atendente` no espelho, `
 `{veredito, base_sha, rodada, casos, erros_base, erros_nova, rep, em, codigo, motivo?}`. `codigo` é o **código do relatório**: sha256
 (64 hex) de lição (id, kind, título, texto) + ids dos casos + versão (`git rev-parse --short HEAD` + hash do `git diff HEAD` de
 `supabase/functions` e `scripts/simulador`, vazio se limpa). Não depende do resultado: mesma lição, casos e código = mesmo `codigo`.
-O banco deve aceitar `codigo` e `motivo` (extras do plano original) e recusar replay cujo `codigo` não bate com a lição/versão em vigor.
+A migração 205 (`fn_licao_registrar_replay`) exige `codigo` (64 hex minúsculos), guarda `motivo` e aceita `rep` de 0 a 5 (sem caso diferente não há repetição). Só `aprovado` libera; o replay fica preso ao texto (md5) e sobrevive ao reteste offline do mesmo texto. LIMITE: o banco confere só o formato do `codigo`; quem o calcula é o simulador (lição + casos + versão do código).
 
 ## Notas
 
