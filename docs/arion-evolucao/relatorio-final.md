@@ -1,6 +1,6 @@
 # Relatório final — Arion, centro de comando (Issue #841)
 
-Branch `feature/841-arion-centro-de-comando`, 93 commits desde `12884fd` (o Arion da head).
+Branch `feature/841-arion-centro-de-comando`, 97 commits desde `12884fd` (o Arion da head).
 **Nada foi publicado e nada foi aplicado em banco remoto** (prompt mestre, seção 14.4).
 
 ## 1. O que foi implementado
@@ -30,13 +30,13 @@ Ordem e proibições (nunca reaplicar 196/203 depois da 207): `publicacao.md`.
 
 | Item | Resultado |
 |---|---|
-| `deno test -A` `_shared` + `_e2e` | 1.055 passaram, 0 falharam |
+| `deno test -A` `_shared` + `_e2e` | 1.061 passaram, 0 falharam |
 | `deno check` dos `index.ts` | 13 de 13 |
 | SQL local (mesmo comando do job `banco`) | 206 migrações, 0 quebradas; 36 testes ok + 04b esperado; concorrência real ok |
 | Biome / knip / arch | 0 erros (86 avisos que já existiam) / limpo / 0 violações |
-| Vitest | 731 passaram (70 arquivos) |
+| Vitest | 733 passaram (70 arquivos) |
 | Build | ok |
-| Playwright completo | 560 passaram, 46 pulados, 0 falharam |
+| Playwright completo | 572 passaram, 46 pulados, 2 falharam no mobile (`endereco-de-costume.spec.js:56` e `lista-ordenar.spec.js:133`); cada uma passou sozinha na repetição (instáveis sob carga, fora do escopo do Arion) |
 | Stryker (`src/domain`, mínimo 75) | arion 86+, conhecimento 96, memória 94,5, desempenho 94,5, assistente 82 |
 
 ## 4. Riscos conhecidos
