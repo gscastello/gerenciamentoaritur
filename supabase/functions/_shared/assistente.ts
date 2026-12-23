@@ -56,6 +56,7 @@ import { decidirPropostaVia, type Decidida, encerrarPendentesDaCorrecao, gravarP
 import { argsDeCriacao, argsDeMudanca, codigoParaTexto, type PropostaParaGravar, resumoEstruturado, valorSolicitado } from "./propostaPura.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 import { lugaresContraOSentido } from "./ladoDaRota.ts";
+import { comRetentativa } from "./retentativaPura.ts";
 import { variantesTelefone } from "./telefone.ts";
 import { whatsappService } from "./whatsappService.ts";
 
@@ -755,7 +756,8 @@ async function chamarModelo(modelo: string, system: string, messages: Linha[], f
   };
   // recusa por engano do classificador cai num modelo de reserva (só no Sonnet 5.5)
   if (capaz) headers["anthropic-beta"] = "server-side-fallback-2026-07-01";
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
+  // 429, 5xx e timeout repetem até 3 vezes (retentativaPura.ts); 4xx comum sobe como sempre. Chamada só de leitura: repetir não grava nada.
+  const res = await comRetentativa(() => fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers,
     body: JSON.stringify({
@@ -769,7 +771,7 @@ async function chamarModelo(modelo: string, system: string, messages: Linha[], f
       ...(capaz ? { fallbacks: "default" } : {}),
     }),
     signal: AbortSignal.timeout(90000),
-  });
+  }));
   if (!res.ok) throw new Error(`API ${res.status}: ${(await res.text()).slice(0, 200)}`);
   return await res.json();
 }
