@@ -1,7 +1,10 @@
 # Teto do agrupamento de mensagens: trava por conversa (§3.8, #841)
 
-Estado: banco pronto (`database/234-trava-por-conversa.sql`, NÃO aplicada em produção). O código do `chatwoot-bot` e de `_shared/agente.ts`
-não mudou: `BOT_ESPERA_TETO_FATOR` segue desligado até o processador usar o contrato abaixo.
+Estado: banco pronto (`database/234-trava-por-conversa.sql`, NÃO aplicada em produção). `_shared/agente.ts` já usa o contrato quando
+`BOT_ESPERA_TETO_FATOR` está ligado (padrão: desligado, sem chamar a trava). Variante do fluxo abaixo: a trava é pega DEPOIS da espera
+(`debouncePuro.passoDaTrava`, ttl 120 s); quem acha a trava ocupada não encerra, espera ela soltar (até 130 s), relê a conversa e fica calado
+se o bot já respondeu depois da sua mensagem. Assim a mensagem que chega enquanto o outro gera a resposta não se perde. RPC com erro = cede
+como antes do teto.
 
 ## Por que
 O agrupamento espera `BOT_ESPERA_MS` (5 s) e reinicia a cada mensagem nova. Sem teto, quem digita sem parar adia a resposta sem limite; com teto
