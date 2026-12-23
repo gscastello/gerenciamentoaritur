@@ -189,8 +189,11 @@ sentido, `ja_perguntado` (códigos de `corretor_decisoes` + `support_tickets.met
 6. Chama `fn_corretor_corrigir` (service_role) com o pedido pronto.
 7. Depois do commit, aviso ao cliente (§4.4). Falha no aviso não desfaz; vira `aviso='falhou'` + pendência.
 8. `perguntar`: confere o código no catálogo `PERGUNTAS_AO_CLIENTE` (`rascunhoPuro.ts`), `ja_perguntado`, áudio não lido
-   (`naoPerguntarPorAudioNaoLido`), `fn_corretor_pode_agir`; envia `perguntaAoCliente(...)`; grava `perguntada`. Em sombra,
-   só grava.
+   (`naoPerguntarPorAudioNaoLido`) e chama `fn_corretor_perguntar` (220): a trava da conversa (`fn_corretor_pode_agir`), uma pergunta
+   por reserva (`JA_PERGUNTADO`), decisão `perguntada` idempotente e tarefa `comunicacao` aguardando liberação (nada é enviado no banco).
+   Em sombra a decisão fica `sombra` e fora de `ja_perguntado`. A Edge Function só envia `perguntaAoCliente(...)` com
+   `settings.corretor.pergunta_liberada = true` (o aviso da correção, com `aviso_liberado = true`; ambos `false` por padrão, a 220 os
+   acrescenta sem sobrescrever) e resolve a tarefa por `fn_corretor_aviso_resolver` (`enviado`/`falhou`/`desligado`).
 9. Log JSON nomeado (AGENTS §4): `corretor_decidiu`, `corretor_aplicou`, `corretor_recusou`, `corretor_perguntou`, `bot_erro`.
 
 ### 3.4 `fn_corretor_corrigir(p_pedido jsonb) returns jsonb` (EXECUTE só service_role)

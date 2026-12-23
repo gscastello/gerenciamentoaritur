@@ -4,10 +4,12 @@
 // chave da rotina no cabeçalho x-rotina. Esta função NÃO confia no JSON: valida, confere a prova literal na mensagem
 // citada (corretorPuro) e só então chama fn_corretor_corrigir (218), que confere tudo de novo no banco, respeita a
 // equipe, o limite do dia e o modo sombra. O aviso ao cliente nasce como tarefa 'comunicacao' aguardando liberação:
-// só é enviado com settings.corretor.aviso_liberado = true, e então resolvido por fn_corretor_aviso_resolver.
+// só é enviado com settings.corretor.aviso_liberado = true (a pergunta, com pergunta_liberada = true; fn_corretor_perguntar, 220),
+// e então resolvido por fn_corretor_aviso_resolver.
 // Deploy: verify_jwt = false. Nunca loga texto de conversa nem dado de passageiro: só ids curtos e códigos.
 
 import { acharPonto, valorDoPedido } from "../_shared/agenteFerramentas.ts";
+import { chatwootClient } from "../_shared/chatwootClient.ts";
 import {
   contextoDaFila,
   decidirDoCorretor,
@@ -17,6 +19,7 @@ import {
   pedidoParaOBanco,
   validarPedidoDoCorretor,
 } from "../_shared/corretorPuro.ts";
+import { perguntaAoCliente } from "../_shared/rascunhoPuro.ts";
 import { avisarCliente, conversaDoCliente, reservasDoCliente } from "../_shared/revisor.ts";
 import type { ReservaRevisada } from "../_shared/revisaoPura.ts";
 import { supabaseAdmin } from "../_shared/supabaseAdmin.ts";
@@ -51,8 +54,11 @@ async function precoDeTabela(r: ReservaRevisada, c: Record<string, unknown>): Pr
   }
 }
 
-/** Aviso liberado pelo dono: manda o resumo de atualização (texto já autorizado do revisor) e resolve a tarefa. */
-async function enviarAviso(chave: string, decisaoId: string, reservationId: string, hoje: string): Promise<string> {
+/**
+ * Liberado pelo dono (settings.corretor.aviso_liberado / pergunta_liberada): manda o resumo de atualização (texto já autorizado do
+ * revisor) ou, com `perguntaCodigo`, a pergunta do catálogo (rascunhoPuro), e resolve a tarefa. Falha vira 'falhou', nunca estoura.
+ */
+async function enviarAviso(chave: string, decisaoId: string, reservationId: string, hoje: string, perguntaCodigo?: string): Promise<string> {
   const resolver = async (desfecho: string) => {
     await supabaseAdmin.rpc("fn_corretor_aviso_resolver", { p_token: chave, p_decisao_id: decisaoId, p_desfecho: desfecho });
     return desfecho;
@@ -65,6 +71,12 @@ async function enviarAviso(chave: string, decisaoId: string, reservationId: stri
     const telefone = String((res as any)?.customers?.phone ?? "");
     const conversa = telefone ? await conversaDoCliente(telefone) : null;
     if (!res || !conversa?.chatwoot) return await resolver("falhou");
+    if (perguntaCodigo) {
+      const p = perguntaAoCliente([perguntaCodigo], [], null);
+      if (!p) return await resolver("falhou");
+      await chatwootClient.postMessage(conversa.chatwoot, p.texto);
+      return await resolver("enviado");
+    }
     const reservas = await reservasDoCliente(String(res.customer_id), hoje, null);
     await avisarCliente(conversa.chatwoot, reservas, null, hoje);
     return await resolver("enviado");
@@ -122,10 +134,25 @@ Deno.serve(async (req: Request) => {
       const r = await registrarNoBanco("registrar", dec.motivo ?? null, dec.codigo);
       return json({ success: r.success === true, estado: "registrada", codigo: dec.codigo, parar: false });
     }
-    // O banco não tem RPC para gravar a pergunta (ja_perguntado nasce dela): sem registro a pergunta repetiria. Não envia.
+    // pergunta: o banco grava a decisão (idempotente, uma por reserva) e a tarefa; só envia com pergunta_liberada = true
     if (dec.estado === "perguntar") {
-      log({ evento: "corretor_perguntou", reserva: curta, codigo: pedido.codigo, enviada: false, motivo: "SEM_RPC_DE_PERGUNTA" });
-      return json({ success: false, estado: "recusada", codigo: "PERGUNTA_INDISPONIVEL", parar: false });
+      if (simular) return json({ success: true, estado: "simulada", decisao: "perguntar", codigo: dec.codigo });
+      const { data: p, error: erroP } = await supabaseAdmin.rpc("fn_corretor_perguntar", {
+        p_token: chave, p_reservation_id: pedido.reservation_id, p_versao: pedido.versao,
+        p_pergunta_codigo: pedido.codigo, p_correlation_id: correlation,
+      });
+      if (erroP) throw new Error(erroP.message);
+      const rp = (p ?? {}) as Linha;
+      if (rp.success !== true) {
+        log({ evento: "corretor_perguntou", reserva: curta, codigo: pedido.codigo, enviada: false, motivo: rp.codigo });
+        return json({ success: false, estado: "recusada", codigo: rp.codigo, parar: rp.codigo === "DESLIGADO" });
+      }
+      let envio = rp.estado === "perguntada" ? "aguardando_liberacao" : "sombra";
+      if (rp.estado === "perguntada" && rp.replay !== true && cfg?.value?.pergunta_liberada === true) {
+        envio = await enviarAviso(chave, String(rp.decisao_id), pedido.reservation_id, agora.hoje, String(pedido.codigo));
+      }
+      log({ evento: "corretor_perguntou", reserva: curta, codigo: pedido.codigo, enviada: envio === "enviado", envio, replay: rp.replay === true });
+      return json({ success: true, estado: rp.estado, codigo: rp.codigo, envio, replay: rp.replay === true, parar: false });
     }
     if (simular) return json({ success: true, estado: "simulada", decisao: "corrigir", codigo: dec.codigo, aviso: dec.aviso });
 

@@ -48,5 +48,5 @@ Projeto completo: `docs/arion-evolucao/corretor-automatico.md`; prompt da rotina
   também fica em sombra. Liberar categoria é do dono, depois da validação do projeto (§8).
 - **Aviso ao cliente** (AGENTS §8): mudou dia, sentido, ponto, quantidade ou trocou endereço = aviso do revisor depois do commit;
   só completar endereço = sem mensagem. Falha no aviso não desfaz a correção.
-- **Idempotência.** Chave da decisão no banco (reserva + versão + achados): repetir devolve `REPLAY`. Pergunta ao cliente ainda não é enviada (falta RPC que grave `ja_perguntado`).
+- **Idempotência.** Chave da decisão no banco (reserva + versão + achados): repetir devolve `REPLAY`. Pergunta ao cliente: `fn_corretor_perguntar` (migração 220, não aplicada) grava a decisão (uma por reserva, `JA_PERGUNTADO`) e a tarefa aguardando liberação; a Edge Function só envia com `settings.corretor.pergunta_liberada = true` (o aviso, com `aviso_liberado = true`), ambos `false` por padrão, e depois resolve a tarefa. Em sombra a decisão não entra em `ja_perguntado`.
 - **Log** (JSON nomeado, sem dado pessoal): `corretor_decidiu`, `corretor_aplicou`, `corretor_recusou`, `corretor_perguntou`, `bot_erro`.
