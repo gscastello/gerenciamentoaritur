@@ -159,3 +159,13 @@ Rodada local completa: 196 migrações, 0 quebradas; todos os testes OK (inclui 
 passou a mandar `codigo` nos replays (campo novo e obrigatório). O 24 cobre: replay do mesmo texto sobrevive ao reteste, texto novo
 descarta o replay, conflito de política (`exige_dono`) ativa com dono + teste + replay, teste com falha real barra, só `aprovado` libera,
 `codigo`/`motivo` validados e `registrar_replay` só para `service_role`.
+
+## Privacidade das propostas de memória (migração 208 e teste 27, #841 Fase 4)
+
+Rodada local completa em 22/12/2026: 199 arquivos de migração, 0 quebrados; todos os testes OK (inclui o novo 27; 14, 15, 18, 19, 22 e 26 passam), menos 04b e 07b (conhecidas).
+O texto de uma memória removida ficava em `assistente_propostas.args.p_conteudo` e no `resumo` (propostas imutáveis). `fn_memoria_apagar_texto_das_propostas` (security definer, só
+`service_role`) troca `p_conteudo` por `texto_apagado {em, sha256}` e o resumo por um texto fixo, só em proposta de memória já decidida. O gatilho de imutabilidade (193) ganhou uma
+exceção estreita (sinal local `app.apagar_texto_da_proposta` + só esse recorte de args/resumo, o resto da linha idêntico). Roda em `rpc_memoria_estado` na remoção (por onde passam o
+executor e a tela) e num gatilho depois da decisão (recusada, expirada, substituída, falhou; e a própria remoção concluída). O executor 207 NÃO foi redefinido. Propostas antigas são
+limpas ao aplicar. Não coberto: o texto dito na conversa (`assistente_conversas`, 30 dias); proposta `aguardando` vencida que ninguém decide (não há job que a expire); versões antigas
+de uma memória corrigida seguem nas propostas enquanto a memória vive; concorrência real.
