@@ -84,6 +84,10 @@ export function confereComResultado(texto: string, gravados: Gravado[], contexto
 }
 
 /** Só os códigos de campo (data, sentido, quantidade, valor): os que barram a resposta. */
+/** Trechos do pedido de turnos anteriores da mesma conversa (já lidos do banco): só data/sentido, para a conferência não barrar o que o cliente já combinou. */
+export const contextoDoPedido = (itens: { acao: Gravado["acao"]; campos: { trip_date?: string | null; direction?: string | null } }[]): Gravado[] =>
+  itens.map((i) => ({ acao: i.acao, trip_date: i.campos.trip_date ?? null, direction: i.campos.direction ?? null }));
+
 export const divergenciasDeCampo = (texto: string, gravados: Gravado[], contexto: Gravado[] = []): string[] =>
   confereComResultado(texto, gravados, contexto).divergencias.filter((d) => !d.startsWith("afirma_"));
 

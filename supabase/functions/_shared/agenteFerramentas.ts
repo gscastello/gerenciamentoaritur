@@ -43,6 +43,7 @@ import { conferirCancelamento, conferirQualReserva, perguntaDoBairro, trechoDoPe
 import { variantesTelefone } from "./telefone.ts";
 import { type Feito, type ItemDoPedido, itensAnotados, oQueFalta, temSim } from "./pedidoPuro.ts";
 import { carregarPedido } from "./pedidoDoAtendente.ts";
+import type { Gravado } from "./comunicacaoPura.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 import { cabeEmPe, lugaresContraOSentido, trechoCurto } from "./ladoDaRota.ts";
 import { montarLados, type PedidoLidoEmSombra } from "./conferenciaSombraPura.ts";
@@ -75,6 +76,8 @@ export type ContextoDoAgente = {
   escrita: { criou: boolean; alterou: boolean; cancelou: boolean; esperou: boolean };
   /** quais reservas foram gravadas, e o que o modelo anotou do pedido (issue #672) */
   feitos?: Feito[];
+  /** trechos de turnos anteriores desta conversa (do pedido salvo): só para a conferência da confirmação */
+  contextoFeitos?: Gravado[];
   anotado?: { itens: ItemDoPedido[]; desistiu: boolean };
   /** o que ainda espera o sim do cliente: no fim do turno vai o resumo montado pelo sistema (issue #674) */
   aResumir?: { item: ItemDoPedido; preco: number | null; ponto: string | null }[];

@@ -104,3 +104,12 @@ Deno.test("afirma_*: negação não conta", () => {
   assertEquals(confereComResultado("Não cancelei sua passagem, ela segue de pé.", []).divergencias, []);
   assertEquals(confereComResultado("Cancelei sua passagem.", []).divergencias, ["afirma_cancelada_sem_gravacao"]);
 });
+
+import { contextoDoPedido } from "./comunicacaoPura.ts";
+Deno.test("#841: contexto vindo do pedido salvo (turno anterior) evita falso positivo de data", () => {
+  const t = "Pronto, reservadas! Ida *sexta 20/11*, e volta *domingo 22/11*, 1 passagem cada.";
+  const ctx = contextoDoPedido([{ acao: "criar", campos: { trip_date: "2026-11-20", direction: "ida" } }]);
+  assertEquals(ctx, [{ acao: "criar", trip_date: "2026-11-20", direction: "ida" }]);
+  assertEquals(divergenciasDeCampo(t, [volta22], ctx), []);
+  assertEquals(divergenciasDeCampo(t, [volta22], []), ["data_diferente_do_gravado"]);
+});

@@ -36,7 +36,7 @@ import {
   ultimaPerguntaDaEmpresa,
   USO_ZERADO,
 } from "./agentePuro.ts";
-import { confereComResultado, confirmacaoDoGravado, divergenciasDeCampo, motivoDoBarramento } from "./comunicacaoPura.ts";
+import { confereComResultado, confirmacaoDoGravado, contextoDoPedido, divergenciasDeCampo, motivoDoBarramento } from "./comunicacaoPura.ts";
 import { clienteAntesDe, type ContextoDoAgente, executarFerramenta, FERRAMENTAS } from "./agenteFerramentas.ts";
 import { custoUsd } from "./custoPuro.ts";
 import { categoriaDaFerramenta, conferirSaida, type FonteComCategoria } from "./provaPorCampoPura.ts";
@@ -228,6 +228,7 @@ async function contextoDoCliente(
     // na prova, ficha e pedido de hoje podem ter nascido da própria conversa: ficam de fora
     if (!ctx.prova && ctx.conversationId) {
       const pedido = await carregarPedido(ctx.conversationId);
+      if (pedido) ctx.contextoFeitos = contextoDoPedido(pedido.itens);
       const perguntas = pedido?.perguntas.filter((p) => !p.startsWith("#")) ?? [];
       if (pedido && (pedido.itens.length || perguntas.length)) {
         const { status, itens, faltando } = pedido;
@@ -454,7 +455,7 @@ export async function rodarAgente(
       avisouEquipe: ctx.transferiu || ferramentasUsadas.includes("avisar_equipe") || ferramentasUsadas.includes("chamar_atendente"),
       consultouHorario: ferramentasUsadas.includes("consultar_viagem") || ferramentasUsadas.includes("andamento_da_viagem"),
     });
-    const divCampo = ctx.feitos?.length ? divergenciasDeCampo(texto, ctx.feitos) : [];
+    const divCampo = ctx.feitos?.length ? divergenciasDeCampo(texto, ctx.feitos, ctx.contextoFeitos) : [];
     if (divCampo.length) problemas.push(motivoDoBarramento(divCampo));
     divergiuDoGravado = divCampo.length > 0;
     try {
@@ -608,7 +609,7 @@ export async function responderComAgente(
       evento("bot_agente_silencio", { conversa: bot.chatwootConversationId, motivo: "nao_responder" });
     } else if (resposta) {
       // só observação (#841): confere o texto contra o gravado; só códigos e contagem no log
-      const conf = confereComResultado(resposta, ctx.feitos ?? []);
+      const conf = confereComResultado(resposta, ctx.feitos ?? [], ctx.contextoFeitos);
       if (!conf.ok) evento("bot_confirmacao_divergente", { conversa: bot.chatwootConversationId, divergencias: conf.divergencias, gravados: (ctx.feitos ?? []).length });
       // resumo que espera o "sim": botões Confirmar/Corrigir só se a flag estiver ligada e o número for da lista de teste (#823)
       await enviar(resposta, !!ctx.aResumir?.length && (await botoesLigados(entrada.telefone)));
