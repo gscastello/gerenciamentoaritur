@@ -25,8 +25,8 @@ begin
   assert (select to_jsonb(r)::text from reservations r where id = v_res) = v_antes, '1: gravou pela metade';
 
   -- 2) depois da consulta, nada mais grava na mesma transação (o subbloco desfeito devolve a escrita)
-  -- a 168 (fn_resumo_consulta) foi aplicada em produção sem arquivo em database/: sem ela, esta parte não tem o que provar
-  if to_regprocedure('public.fn_resumo_consulta(text,text)') is not null then
+  -- sem o token no cofre (o banco do CI não tem rotina_resumo_token) esta parte não tem como chamar a função: só roda onde ele existe
+  if v_tok is not null and to_regprocedure('public.fn_resumo_consulta(text,text)') is not null then
   begin
     assert fn_resumo_consulta(v_tok, 'select current_setting(''transaction_read_only'') as ro') = '[{"ro": "on"}]'::jsonb, '2: somente leitura';
     insert into whatsapp_conversations (phone) values ('98900000093');
