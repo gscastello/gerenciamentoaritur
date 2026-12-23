@@ -52,6 +52,7 @@ Rodam como `postgres` (superusuário); os testes de papel usam `set local role a
 | `32-proposta-sentido-e-embarque.sql` | Proposta `mudar` (196): Ida<->Volta e ponto de embarque com `trips.direction` e `audit_logs.operacao_id`; ponto da Ida na Volta recusado com a reserva idêntica; rua e bairro | `OK: proposta mudar: ...` |
 | `33-expirar-propostas-vencidas.sql` | Varredura 213: só `aguardando` vencida vira `expirada`, sem ator, com histórico, idempotente, "sim" tardio não executa, sem EXECUTE para ninguém de fora | `OK: propostas vencidas expiram sozinhas, ...` |
 | `34-serializar-propostas-do-mesmo-alvo.sql` | Propor 214: `pg_advisory_xact_lock` no alvo (visto em `pg_locks`), duas substituições seguidas deixam 1 `aguardando`, `SUBSTITUICAO_INVALIDA`/`PROPOSTA_JA_DECIDIDA` e EXECUTE só `service_role`; a corrida real está em `sql-local-concorrencia.mjs` | `OK: propor serializa por alvo, ...` |
+| `35-motor-e-ator-do-ensino.sql` | 215: `ensinar`/`ensinar_lugar` gravam `bot_operacoes.motor = 'arion'` (os demais, `assistente`); `rpc_ensinar_ao_bot` recusa usuário `somente_leitura` ou inativo (ator efetivo) | `OK: ensinar grava motor arion, ...` |
 
 Rodadas em 15/12/2026 no projeto de produção, todas dentro de transação desfeita. `whatsapp_messages` e
 `avisos_passageiros`: nenhum teste insere nelas; `avisos_passageiros` ficou em 1.041 antes e depois. `whatsapp_messages` subiu 9

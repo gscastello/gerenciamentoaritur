@@ -71,6 +71,27 @@ jobs:
       - run: deno test --allow-env supabase/functions/_e2e
       - run: deno test scripts/simulador
 
+  # Banco (SQL): aplica database/01..última e roda database/tests/*.sql num Postgres descartável (npm embedded-postgres, sem Docker,
+  # sem banco remoto), mais o script de concorrência real. Cada teste termina num `raise exception 'OK: ...'`; qualquer outro
+  # resultado quebra o job. Única exceção: 04b (achado conhecido, falha de propósito; o runner a trata como esperada).
+  # Roda igual no seu PC: `cd docs/arion-evolucao/ferramentas && npm ci && node sql-local-run.mjs --concorrencia`.
+  banco:
+    name: Banco (SQL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: docs/arion-evolucao/ferramentas
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: docs/arion-evolucao/ferramentas/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: node sql-local-run.mjs --concorrencia
+
   test:
     name: Unit · Integração (Vitest + Codecov)
     runs-on: ubuntu-latest

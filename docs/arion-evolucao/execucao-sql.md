@@ -6,16 +6,28 @@ Supabase MCP foi tocado.
 ## Como rodar
 
 ```bash
-# 1) diretório de trabalho FORA do repo
-mkdir pg && cd pg && npm init -y && npm i embedded-postgres pg
-# 2) stubs de pg_cron/pg_net: copie os 4 arquivos de docs/arion-evolucao/ferramentas/stub-* para
-#    node_modules/@embedded-postgres/windows-x64/native/share/extension/ (tirando o prefixo "stub-")
-# 3) copie ferramentas/sql-local-run.mjs (como run.mjs) e sql-local-bootstrap.sql (como bootstrap.sql) para o diretório
-node run.mjs "<caminho do repo>"     # ~2 a 4 min; sobe o banco, aplica database/01..202 e roda database/tests/*.sql
+cd docs/arion-evolucao/ferramentas
+npm ci                                   # embedded-postgres e pg, versões fixas no package-lock.json
+node sql-local-run.mjs --concorrencia    # ~3 a 5 min; sem --concorrencia pula o script de duas conexões
 ```
 
-O runner repete o `scripts/sql-ci.sh` do #834 (mesmas migrações toleradas, mesmo critério: erro final `OK: ...`). Diferenças:
-usa o driver `pg` (não há `psql` no Windows), cada arquivo vai numa única consulta, `search_path` = `"$user", public, extensions`.
+O runner sobe um Postgres descartável (diretório temporário, porta `PGPORT` ou 54329), copia sozinho os stubs de `pg_cron`/`pg_net`
+para a pasta de extensões, aplica `database/01..última` em ordem numérica, roda `database/tests/*.sql` e, com `--concorrencia`,
+o `sql-local-concorrencia.mjs` com o servidor ainda de pé. Argumento opcional: caminho de outro repo/cópia de `database/`.
+Mesmos critérios do `scripts/sql-ci.sh` do #834 (migrações toleradas: 96, 155 e 168). Diferenças: driver `pg` (não há `psql` no
+Windows) e `search_path` = `"$user", public, extensions`.
+
+### Job "Banco (SQL)" do CI
+
+`.github/workflows/ci.yml`, job `banco`: `npm ci` + `node sql-local-run.mjs --concorrencia` nesta pasta, em `ubuntu-latest`, sem
+Docker. Sai com código 1 se: alguma migração (fora as 3 toleradas) quebrar; qualquer teste não terminar em `OK: ...`; ou o script de
+concorrência falhar. **Exceção única: `04b-achado-sombra-sem-trava-no-banco.sql`**, que falha de propósito (achado conhecido: o modo
+`sombra` não é barrado por `fn_bot_pode_agir` no banco). O runner a lista em `ESPERADAS_FALHAR`, mostra a linha `esperada 04b...` e
+só avisa (`AVISO`) se ela passar um dia, para tirá-la da lista. Provado localmente em 23/12/2026 (Windows): saída 0 com os 36 testes,
+04b esperada, concorrência ok; e saída 1 sem a 215 (teste 35 falhando). **Não verificado**: a execução no runner Linux do GitHub
+(o binário do embedded-postgres para Linux e a pasta de extensões são achados em tempo de execução, mas só o Windows foi rodado).
+Os scripts de concorrência dependem de esperas curtas (lock de 2 conexões); se ficarem instáveis no CI, trocar `--concorrencia` por nada
+no job e rodá-los só local.
 
 ## Resultado (após as correções abaixo)
 
@@ -204,3 +216,10 @@ Rodada local completa em 23/12/2026; ver o resultado no fim desta seção.
 
 Rodada local completa em 23/12/2026: 205 migrações, 0 quebradas; todos os testes OK (inclui o novo 34), menos 04b (conhecida); 14, 15, 18, 19, 22 e 26 passaram; o script de concorrência passou inteiro (c2 agora dá 1 `aguardando`).
 `rpc_assistente_propor` = corpo da 207 (última definição; a 203 e a 207 são as únicas após a 196) + o lock; assinatura (15 argumentos), EXECUTE só `service_role` e os erros `SUBSTITUICAO_INVALIDA`/`PROPOSTA_JA_DECIDIDA` inalterados. O teste 34 é sequencial (lock visto em `pg_locks`, 1 `aguardando` após duas substituições); a corrida real fica no script. Limite: `p_substituir` com alvos diferentes serializa só pelo lock de ator + origem.
+
+## Motor e ator do ensino (migração 215 e teste 35, #841)
+
+`rpc_assistente_decidir` = corpo da 207 (última definição) com uma mudança: `bot_operacoes.motor` é `'arion'` para `ensinar` e
+`ensinar_lugar` e `'assistente'` nos demais. `rpc_ensinar_ao_bot` = corpo da 204 (última definição) usando `fn_ator_efetivo` /
+`fn_papel_efetivo` (usuário ativo, não apagado, não `somente_leitura`, como a 193). Teste 35: falha sem a 215 (motor `assistente` no
+ensino) e passa com ela. Rodada completa local: 206 migrações, 0 quebradas, todos os testes OK menos 04b (esperada), concorrência ok.
