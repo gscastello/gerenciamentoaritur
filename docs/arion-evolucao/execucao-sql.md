@@ -110,6 +110,13 @@ nada. Teste 22: indicada substituída e outras (do mesmo usuário e de outro) in
 vencida, atomicidade (criação que estoura não substitui), sem id = comportamento antigo, voz continua substituindo a sessão, privilégios. Atenção:
 reaplicar a 196 DEPOIS da 203 recria a função de 14 argumentos ao lado da nova (chamada por nome ficaria ambígua); aplicar sempre em ordem.
 
+## Risco e portão do conhecimento (migração 204, Fase 4)
+
+Rodada completa local em 22/12/2026: 195 migrações (até a 204), 0 quebradas; todos os testes OK, menos 04b e 07b (conhecidas). Teste 23 novo; 07 passou a
+esperar `rpc_licao_decidir` em `authenticated`; 10 passou a dar teste e replay à lição `situacao` (agora crítica). O gatilho da 176 foi substituído pelo
+portão (lição crítica só `ativa` com aprovação do dono + teste offline aprovado + replay aprovado do mesmo texto, preso por `md5(content)`). Não coberto:
+`rpc_caderno_do_atendente` e a trava `bot_licoes_trava` não mudaram (as ~293 ativas antigas continuam valendo); concorrência real; replay vindo do simulador.
+
 ## O que o ambiente local NÃO cobre
 
 - **RLS/Auth reais do Supabase**: `auth.users`, `auth.uid()`, `auth.jwt()`, `auth.role()` são stubs mínimos; roles `anon`,
