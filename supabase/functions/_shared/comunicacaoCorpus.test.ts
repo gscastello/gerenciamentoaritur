@@ -5,7 +5,9 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
 import { confereComResultado, confirmacaoDoGravado, divergenciasDeCampo, type Gravado } from "./comunicacaoPura.ts";
 
-const DIR = Deno.env.get("SIM_RELATORIOS") ?? `${Deno.env.get("USERPROFILE") ?? Deno.env.get("HOME") ?? "."}/.simulador/relatorios`;
+// No CI o `deno test` roda só com --allow-read: sem permissão de env/read a parte do corpus fica ignorada (não quebra o módulo).
+const podeLer = Deno.permissions.querySync({ name: "env" }).state === "granted" && Deno.permissions.querySync({ name: "read" }).state === "granted";
+const DIR = podeLer ? (Deno.env.get("SIM_RELATORIOS") ?? `${Deno.env.get("USERPROFILE") ?? Deno.env.get("HOME") ?? "."}/.simulador/relatorios`) : "";
 
 Deno.test("confirmacaoDoGravado nunca diverge do gravado (grade sintética)", () => {
   let n = 0;
@@ -40,7 +42,7 @@ async function corpus(): Promise<{ texto: string; g: Gravado[]; ctx: Gravado[] }
   return saida;
 }
 
-const existe = await Deno.stat(DIR).then(() => true, () => false);
+const existe = podeLer && await Deno.stat(DIR).then(() => true, () => false);
 Deno.test({ name: "corpus real: auto-consistência, mutações e contagem de barramentos", ignore: !existe, fn: async () => {
   const todos = await corpus();
   const com = todos.filter((x) => x.g.length);
