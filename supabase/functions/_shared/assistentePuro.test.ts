@@ -320,3 +320,46 @@ Deno.test("#516: correção para o Claude — o que errou e o certo; telefone li
   assertEquals(validarCorrecao({ o_que_errou: "errou", o_certo: "" }).ok, false);
   assertEquals(FERRAMENTAS_DO_ASSISTENTE.some((f) => f.name === "registrar_correcao"), true);
 });
+
+Deno.test("riscos: 'sim, mas...' nunca confirma; só sim puro", async () => {
+  const { ehConfirmacao } = await import("./assistentePuro.ts");
+  for (const t of ["sim mas na sexta", "sim, na sexta", "sim pra 2 pessoas", "pode, mas em Cantanhede", "sim e muda o ponto"]) assert(!ehConfirmacao(t), t);
+  for (const t of ["sim", "Sim, pode gravar", "isso mesmo", "ok por favor"]) assert(ehConfirmacao(t), t);
+});
+
+Deno.test("riscos: costume, instrução e pendência exigem admin ou atendente", async () => {
+  const { papelPodeAcao } = await import("./assistentePuro.ts");
+  for (const t of ["costume", "instruir_cliente", "resolver_pendencia"]) {
+    assert(papelPodeAcao(t, "admin") && papelPodeAcao(t, "atendente"), t);
+    assert(!papelPodeAcao(t, "financeiro") && !papelPodeAcao(t, ""), t);
+  }
+  assert(papelPodeAcao("criar", "financeiro"));
+});
+
+Deno.test("riscos: preço da tabela vence o valor dito; vazio nunca vira 0", async () => {
+  const { precoFinal } = await import("./assistentePuro.ts");
+  assertEquals(precoFinal(90, 10), 90);
+  assertEquals(precoFinal(null, 70), 70);
+  assertEquals(precoFinal(0, 70), 70);
+  assertEquals(precoFinal(null, 0), null);
+  assertEquals(precoFinal(null, null), null);
+});
+
+Deno.test("riscos: teto soma todas as páginas (passa de 1.000 linhas)", async () => {
+  const { somarEmPaginas } = await import("./assistentePuro.ts");
+  const todas = Array.from({ length: 2500 }, () => ({ custo_usd: 0.01 }));
+  const chamadas: number[] = [];
+  const soma = await somarEmPaginas((de, ate) => {
+    chamadas.push(de);
+    return Promise.resolve({ data: todas.slice(de, ate + 1), error: null });
+  }, "custo_usd");
+  assertEquals(Math.round(soma * 100), 2500);
+  assertEquals(chamadas, [0, 1000, 2000]);
+  let falhou = false;
+  try {
+    await somarEmPaginas(() => Promise.resolve({ data: null, error: { message: "x" } }), "custo_usd");
+  } catch {
+    falhou = true;
+  }
+  assert(falhou);
+});
