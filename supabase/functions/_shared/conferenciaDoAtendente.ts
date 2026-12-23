@@ -545,3 +545,60 @@ export function bairroRepetidoPeloCliente(bairro: string | null | undefined, con
   const b = normalizarTexto(bairro ?? "");
   return !!b && conversa.filter((f) => f.quem === "cliente" && normalizarTexto(f.texto).includes(b)).length >= 2;
 }
+
+/**
+ * Alterar reserva: o que MUDOU (dia, quantidade) passa pela mesma conferência de quem reserva (issue #649; o que não
+ * mudou não precisa estar na conversa de hoje). `quantidade.atual`: a de antes, porque "mais uma" escreve o acréscimo.
+ */
+export function conferirMudancaDoAtendente(
+  m: { data?: string | null; quantidade?: { nova: number; atual: number } | null },
+  conversa: FalaDoPedido[],
+  ctx: { hoje: string; conferido?: boolean },
+): Conferido {
+  if (ctx.conferido) return { ok: true };
+  const trecho = trechoDoPedidoAtual(conversa.map((f) => (f.quem === "cliente" ? f : { ...f, quem: "equipe" })));
+  const legiveis = trecho.filter((f) => f.quem === "cliente" && !ilegivel(f.texto)).map((f) => ({ texto: f.texto, em: f.em }));
+  if (m.data) {
+    const datas = [...datasEscritas(semFalaDeEncomenda(legiveis)), ...datasConfirmadas(trecho, false)].filter((d) => d >= ctx.hoje);
+    if (!datas.length) return { ok: false, codigo: "DIA_SEM_PROVA", erro: "O cliente não escreveu o novo dia. Pergunte para qual dia ele quer mudar antes de alterar." };
+    if (!datas.includes(m.data)) {
+      return { ok: false, codigo: "NAO_BATE_COM_O_CLIENTE", erro: `O dia que o cliente escreveu foi ${datas.join(" ou ")} e a alteração está em ${m.data}. Pergunte o dia antes de alterar.` };
+    }
+  }
+  if (m.quantidade) {
+    const textos = legiveis.map((f) => f.texto);
+    const escritas = new Set(textos.map((t) => quantidadeEscrita([t])).filter((q): q is number => q != null));
+    const comCrianca = passagensComCrianca(textos);
+    if (comCrianca) escritas.add(comCrianca.total);
+    const { nova, atual } = m.quantidade;
+    if (![nova, Math.abs(nova - atual)].some((q) => escritas.has(q))) {
+      return {
+        ok: false,
+        codigo: "QUANTIDADE_SEM_PROVA",
+        erro: `A alteração deixa a reserva com ${nova} passagem(ns) e ${escritas.size ? `o cliente escreveu ${[...escritas].join(" ou ")}` : "o cliente não escreveu quantas"}. Pergunte quantas passagens ele quer ficar (ou chame de novo com conferido_com_cliente=true se ele confirmar ${nova}).`,
+      };
+    }
+  }
+  return { ok: true };
+}
+
+/**
+ * Cancelar ou alterar: se o cliente citou o dia ou o sentido ("a de sexta", "a ida") e a reserva que o modelo escolheu
+ * não é nenhuma das citadas, pergunta qual (reaproveita o `reservasCitadas` do revisor). Sem citação, não decide aqui.
+ */
+export function conferirReservaCitada(
+  escolhida: string,
+  reservas: { id: string; data: string; direcao: "ida" | "volta" }[],
+  conversa: FalaDoPedido[],
+): Conferido {
+  const citadas = trechoDoPedidoAtual(conversa)
+    .filter((f) => f.quem === "cliente" && !ilegivel(f.texto))
+    .map((f) => reservasCitadas(f.texto, reservas, f.em))
+    .filter((c) => c.length > 0 && c.length < reservas.length);
+  if (!citadas.length || citadas.some((c) => c.some((r) => r.id === escolhida))) return { ok: true };
+  return {
+    ok: false,
+    codigo: "RESERVA_NAO_BATE",
+    erro: "A reserva escolhida não é a que o cliente citou (dia ou sentido). Pergunte qual reserva ele quer, mostrando as dele, e chame de novo com a certa.",
+  };
+}

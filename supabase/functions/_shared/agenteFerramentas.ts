@@ -45,7 +45,7 @@ import { detalhesDaAlteracao, lugaresAMais, montarAlteracao, mudaOValor, type Re
 import { resolverBairro } from "./bairroResolver.ts";
 import { getBotContext } from "./botContext.ts";
 import { ehPostoCarone, horaCivil, type LugarNasCidades, lugarDeOutraCidade, PONTO_POSTO_CARONE, telefoneDoPassageiro } from "./rascunhoPuro.ts";
-import { conferirCancelamento, conferirQualReserva, perguntaDoBairro, trechoDoPedidoAtual, bairroRepetidoPeloCliente, conferirBairro, conferirOutroEmBairro, PERGUNTA_QUE_LIBERA, soFlagsPerguntadas, telefoneNaConversa, cidadeDeCostumeDaVolta, conferirComProva, conferirUmaReservaPorEndereco, conferirPedidoDoAtendente, diasAindaSemReserva, type PedidoAConferir } from "./conferenciaDoAtendente.ts";
+import { conferirCancelamento, conferirQualReserva, perguntaDoBairro, trechoDoPedidoAtual, bairroRepetidoPeloCliente, conferirBairro, conferirOutroEmBairro, PERGUNTA_QUE_LIBERA, soFlagsPerguntadas, telefoneNaConversa, cidadeDeCostumeDaVolta, conferirComProva, conferirUmaReservaPorEndereco, conferirPedidoDoAtendente, conferirMudancaDoAtendente, conferirReservaCitada, diasAindaSemReserva, type PedidoAConferir } from "./conferenciaDoAtendente.ts";
 import { variantesTelefone } from "./telefone.ts";
 import { type Feito, type ItemDoPedido, itensAnotados, oQueFalta, temSim } from "./pedidoPuro.ts";
 import { carregarPedido } from "./pedidoDoAtendente.ts";
@@ -1388,6 +1388,17 @@ async function acharReservaDoCliente(ctx: ContextoDoAgente, id: unknown): Promis
   return reservas.find((r) => r.id === String(id ?? "")) ?? null;
 }
 
+/** O dia/sentido que o cliente citou tem de casar com a reserva escolhida (reservasCitadas, do revisor). */
+async function conferirReservaEscolhida(ctx: ContextoDoAgente, reserva: Linha) {
+  const ativas = (await reservasDoCliente(ctx)).filter((r) => ["confirmada", "pendente"].includes(r.status) && r.trip?.trip_date);
+  const r = conferirReservaCitada(
+    reserva.id,
+    ativas.map((x) => ({ id: x.id, data: String(x.trip.trip_date), direcao: (x.trip.direction === "volta" ? "volta" : "ida") as "ida" | "volta" })),
+    ctx.conversa,
+  );
+  return r.ok ? null : { ok: false, codigo: r.codigo, erro: r.erro };
+}
+
 /** As reservas de hoje em diante do cliente, no formato das conferências de "qual reserva". */
 async function reservasParaEscolher(ctx: ContextoDoAgente) {
   return (await reservasDoCliente(ctx))
@@ -1453,6 +1464,11 @@ async function alterarReserva(args: Linha, ctx: ContextoDoAgente) {
       : { ok: false, codigo: montada.codigo, erro: montada.erro };
   }
   const a = montada.alteracao;
+  // a citação do dia/sentido é do que muda: com dia ou sentido novo, "sexta" pode ser o destino, não a reserva
+  if (!a.mudou.viagem) {
+    const outra = await conferirReservaEscolhida(ctx, reserva);
+    if (outra) return outra;
+  }
   const ponto = acharPonto(pontos, a.ponto);
   if (!ponto) return { ok: false, codigo: "PONTO_NAO_EXISTE", erro: "Ponto de embarque desconhecido.", pontos_validos: resumoDosPontos(pontos) };
   // prova só do que muda
@@ -1488,6 +1504,13 @@ async function alterarReserva(args: Linha, ctx: ContextoDoAgente) {
     },
   );
   if (naConversa) return naConversa;
+  // dia e quantidade novos passam pela mesma conferência de quem reserva (frente 6)
+  const mudanca = conferirMudancaDoAtendente(
+    { data: mudados.dia, quantidade: mudados.quantidade != null ? { nova: a.quantidade, atual: atual.quantidade } : null },
+    ctx.conversa,
+    { hoje: ctx.hoje, conferido: args.conferido_com_cliente === true },
+  );
+  if (!mudanca.ok) return { ok: false, codigo: mudanca.codigo, erro: mudanca.erro };
   if (a.mudou.ponto || a.mudou.embarque) {
     const ehBusca = await outroEmBairro(a, args);
     if (ehBusca) return ehBusca;
