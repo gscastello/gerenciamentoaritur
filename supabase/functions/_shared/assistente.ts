@@ -46,6 +46,7 @@ import {
   validarMemoria,
   type PreviaDaLicao,
 } from "./assistentePuro.ts";
+import { blocoDaMemoria, LIMITES_DO_CONTEXTO } from "./memoriaPura.ts";
 import { categoriaDaLicao, riscoDaLicao, riscoDoConhecimento, tiposDaCategoria } from "./conhecimentoPuro.ts";
 import { autorizar, ferramentasPermitidas } from "./autorizacaoPura.ts";
 import { rotasUsadas, rotear } from "./roteador.ts";
@@ -761,6 +762,18 @@ async function chamarModelo(modelo: string, system: string, messages: Linha[], f
   return await res.json();
 }
 
+/** Memória ativa e vigente do próprio usuário (e as globais, se admin) para o pedido. Só quem tem memória (admin, atendente); falha nunca derruba o assistente. */
+async function memoriaDoContexto(ctx: Contexto): Promise<string> {
+  if (ctx.papel !== "admin" && ctx.papel !== "atendente") return "";
+  try {
+    const { data } = await supabaseAdmin.rpc("rpc_memoria_listar", { p_actor: ctx.userId, p_busca: null, p_categoria: null, p_estado: "ativa", p_limite: LIMITES_DO_CONTEXTO.itens });
+    return data?.success ? blocoDaMemoria((data.itens ?? []) as Linha[] as never) : "";
+  } catch (err) {
+    evento("bot_aviso", { aviso: "assistente_memoria_nao_lida", correlation_id: ctx.correlationId, erro: String(err).slice(0, 200) });
+    return "";
+  }
+}
+
 export async function conversar(historico: MensagemDoChat[], ctx: Contexto, opcoes: { voz?: boolean } = {}) {
   const ultimo = historico[historico.length - 1]?.texto ?? "";
   const modelo = escolherModelo(ultimo, historico.length);
@@ -771,9 +784,10 @@ export async function conversar(historico: MensagemDoChat[], ctx: Contexto, opco
   const system = instrucoesDoAssistente({ pontos, desembarques, voz: opcoes.voz, ...ctx.conhecimento });
   // parte variável (nunca a instrução fixa/cache): o pedido é a correção de um cartão que já existe
   const corrige = ctx.corrigePropostaId ? "\n\nCORREÇÃO: o usuário está corrigindo a proposta anterior; a próxima proposta que você criar SUBSTITUI a indicada." : "";
+  const memoria = await memoriaDoContexto(ctx);
   const messages: Linha[] = historico.map((m, i) => ({
     role: m.papel === "usuario" ? "user" : "assistant",
-    content: i === historico.length - 1 ? `HOJE (São Luís):\n${calendarioParaOPrompt(new Date())}${corrige}\n\nPEDIDO:\n${m.texto}` : m.texto,
+    content: i === historico.length - 1 ? `HOJE (São Luís):\n${calendarioParaOPrompt(new Date())}${corrige}${memoria ? `\n\n${memoria}` : ""}\n\nPEDIDO:\n${m.texto}` : m.texto,
   }));
   // o modelo só enxerga as ferramentas que o papel pode chamar (financeiro não recebe propor_*)
   const ferramentas = ferramentasPermitidas(FERRAMENTAS_DO_ASSISTENTE, ctx.papel, { servidor: ctx.servidor });
