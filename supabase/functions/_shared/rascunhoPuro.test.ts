@@ -1282,3 +1282,13 @@ Deno.test("cidade lida sem o cliente escrever, contra o costume: vale o costume 
   assertEquals(cidadeDeducaoContraCostume({ ...base, cidadeLida: "pirapemas" }), null);
   assertEquals(cidadeDeducaoContraCostume({ ...base, costume: null }), null);
 });
+
+Deno.test("pistas: rua nas duas cidades e reserva anterior só em Pirapemas vale Pirapemas (issue #852)", async () => {
+  const { cidadeDaVoltaPelasPistas } = await import("./rascunhoPuro.ts");
+  const nasDuas = {
+    tipo: "rua", nome: "Rua Eurico Ribeiro", em_pirapemas: true, em_cantanhede: true, reservas_pirapemas: 23, reservas_cantanhede: 0,
+  };
+  const r = cidadeDaVoltaPelasPistas({ textoDoEmbarque: "Eurico Ribeiro", lugares: [nasDuas], historico: ["pirapemas"], textosAntigos: [] });
+  assertEquals(r?.cidade, "pirapemas");
+  assertEquals(cidadeDaVoltaPelasPistas({ textoDoEmbarque: "Eurico Ribeiro", lugares: [nasDuas], historico: [], textosAntigos: [] }), null);
+});
