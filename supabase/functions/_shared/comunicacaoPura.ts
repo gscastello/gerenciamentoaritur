@@ -46,7 +46,9 @@ export function confereComResultado(texto: string, gravados: Gravado[], contexto
 
   // data/sentido só valem na frase que AFIRMA o gravado: pergunta ("...?") ou a frase logo antes de uma pergunta sem verbo de gravação é proposta de outro trecho
   const fs = frases(t);
-  const afirmadas = fs.filter((f, i) => !f.q && !(!ANCORA.test(f.txt) && TRECHO_NOVO.test(f.txt) && fs[i + 1]?.q && PROPOE.test(fs[i + 1].txt))).map((f) => f.txt);
+  // "Reservado! Volta de 27/12 ...": o verbo solto (sem data) na frase anterior ancora a frase seguinte como gravada, não como proposta
+  const ancoraSolta = (i: number) => !!fs[i - 1] && !fs[i - 1].q && ANCORA.test(fs[i - 1].txt) && !/\d\/\d/.test(fs[i - 1].txt);
+  const afirmadas = fs.filter((f, i) => !f.q && !(!ANCORA.test(f.txt) && !ancoraSolta(i) && TRECHO_NOVO.test(f.txt) && fs[i + 1]?.q && PROPOE.test(fs[i + 1].txt))).map((f) => f.txt);
   const ta = afirmadas.join(" ").replace(/\bpor volta (?:de|da|das|do|dos)\b/gi, "por_volta");
 
   const datas = gravados.map((g) => g.trip_date).filter((d): d is string => !!d);

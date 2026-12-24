@@ -83,6 +83,12 @@ Deno.test("586ee4c3: pergunta sobre outro trecho (data e sentido) não diverge",
   // mas afirmar como gravada uma data que não existe continua barrado
   assertEquals(divergenciasDeCampo("Reservado! Ida de sexta 21/11.", [ida20]), ["data_diferente_do_gravado"]);
 });
+Deno.test("#841: 'Reservado!' solto antes da volta gravada ancora a data; a proposta seguinte continua livre", () => {
+  const t = "Reservado! Volta de 27/12, saindo de A até B, 1 passagem. E a ida de 25/12, de B até A, 1 passagem: posso confirmar também?";
+  const v = { acao: "criar" as const, trip_date: "2026-12-27", direction: "volta", quantidade: 1, valor_unitario: 60, valor_total: 60 };
+  assertEquals(divergenciasDeCampo(t, [v]), []);
+  assertEquals(divergenciasDeCampo(t, [{ ...v, trip_date: "2026-01-02" }]), ["data_diferente_do_gravado"]);
+});
 Deno.test("586ee4c3: data do trecho já gravado antes (contexto) não diverge", () => {
   const t = "Pronto, reservadas! Ida *sexta 20/11*, e volta *domingo 22/11*, 1 passagem cada.";
   assertEquals(divergenciasDeCampo(t, [volta22]), ["data_diferente_do_gravado"]);
