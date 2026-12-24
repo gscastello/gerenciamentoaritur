@@ -577,3 +577,19 @@ Deno.test("#841 revisor: encomenda futura com lugares trocados vira pendência, 
   const certa: ReservaRevisada = { ...trocada, id: "rf", embarque: "Rua do Sol, Pirapemas", desembarque: "Retorno das Vans" };
   assertEquals(decidirRevisao([], { ...ctx, reservas: [certa] }).pendencias, []);
 });
+
+Deno.test("revisor confere a cidade da Volta pelas pistas: pendência, nunca correção (issue #841)", async () => {
+  const { cidadeDaVoltaContraAsPistas } = await import("./revisaoPura.ts");
+  const r = { direcao: "volta" as const, tipo: "passagem" as const, ponto: "cantanhede", data: "2030-01-10" };
+  const pistas = { cidade: "pirapemas", aviso: "Rua das Flores só existe em Pirapemas na base de lugares" };
+  const base = { cidadeEscrita: null, pistas, pontoMudadoPelaEquipe: false };
+  const p = cidadeDaVoltaContraAsPistas(r, base);
+  assertEquals(typeof p, "string");
+  assertEquals(p?.includes("pirapemas"), true);
+  assertEquals(cidadeDaVoltaContraAsPistas({ ...r, ponto: "pirapemas" }, base), null);
+  assertEquals(cidadeDaVoltaContraAsPistas(r, { ...base, cidadeEscrita: "cantanhede" }), null);
+  assertEquals(cidadeDaVoltaContraAsPistas(r, { ...base, pontoMudadoPelaEquipe: true }), null);
+  assertEquals(cidadeDaVoltaContraAsPistas(r, { ...base, pistas: null }), null);
+  assertEquals(cidadeDaVoltaContraAsPistas({ ...r, direcao: "ida" }, base), null);
+  assertEquals(cidadeDaVoltaContraAsPistas({ ...r, tipo: "encomenda" }, base), null);
+});

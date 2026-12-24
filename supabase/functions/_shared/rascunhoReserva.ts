@@ -71,6 +71,7 @@ import {
   agendadoPrecisaReler,
   cidadeEscritaPeloCliente,
   cidadeDeducaoContraCostume,
+  cidadeLidaSemProva,
   perguntaAoCliente,
   proximaViagemPeloLugar,
   viagemDeHojeJaSaiu,
@@ -895,6 +896,22 @@ async function lerEGravar(
           textosAntigos: await textosAntigosDoCliente(entrada.conversationId),
         });
         if (pistas && pistas.cidade !== lidaAgora) doCostume = pistas.cidade;
+        else if (
+          !pistas &&
+          // o costume que bate com a cidade lida é prova (dono: "dita ou costume")
+          cidadeDaVolta(costume?.volta?.route_point_code) !== lidaAgora &&
+          cidadeLidaSemProva({
+            cidadeLida: p.cidade_dita,
+            trechoDoCliente: p.trecho_do_cliente,
+            textosDoCliente,
+            textosDaEquipe: doPedido.filter((m) => m.quem === "equipe" && m.id !== entrada.mensagemId).map((m) => m.texto),
+          })
+        ) {
+          // ninguém escolheu a cidade: sai, e sem base nem costume abaixo vira a pergunta "qual cidade" (issue #841)
+          evento("bot_cidade_lida_sem_prova", { conversa: entrada.chatwootConversationId, lida: lidaAgora });
+          p.cidade_dita = null;
+          p.duvida = [p.duvida, `A cidade lida (${lidaAgora}) não foi escrita pelo cliente nem escolhida na conversa.`].filter(Boolean).join(" ");
+        }
       }
       if (doCostume) {
         evento("bot_cidade_deduzida_descartada", { conversa: entrada.chatwootConversationId, lida: p.cidade_dita ?? null, costume: doCostume });

@@ -1292,3 +1292,36 @@ Deno.test("pistas: rua nas duas cidades e reserva anterior só em Pirapemas vale
   assertEquals(r?.cidade, "pirapemas");
   assertEquals(cidadeDaVoltaPelasPistas({ textoDoEmbarque: "Eurico Ribeiro", lugares: [nasDuas], historico: [], textosAntigos: [] }), null);
 });
+
+Deno.test("cidade lida sem prova: 'Cantanhede ou Pirapemas?' respondido só com a rua não escolhe cidade (issue #841)", async () => {
+  const { cidadeLidaSemProva } = await import("./rascunhoPuro.ts");
+  const base = {
+    cidadeLida: "cantanhede",
+    trechoDoCliente: "Rua das Flores",
+    textosDoCliente: ["Tem vaga pra São Luís hoje?", "Rua das Flores"],
+    textosDaEquipe: ["Cantanhede ou Pirapemas?"],
+  };
+  assertEquals(cidadeLidaSemProva(base), true);
+  // ninguém escreveu cidade nenhuma: a cidade saiu do nome da rua
+  assertEquals(cidadeLidaSemProva({ ...base, textosDaEquipe: ["Onde lhe buscamos?"] }), true);
+  // a equipe escreveu só ela ("De Cantanhede?" → "Sim"): vale
+  assertEquals(cidadeLidaSemProva({ ...base, textosDaEquipe: ["De Cantanhede?"] }), false);
+  // o cliente escreveu a cidade: vale a regra de sempre
+  assertEquals(cidadeLidaSemProva({ ...base, textosDoCliente: ["sou de cantanhede", "Rua das Flores"] }), false);
+  assertEquals(cidadeLidaSemProva({ ...base, trechoDoCliente: "Rua das Flores, Cantanhede" }), false);
+  assertEquals(cidadeLidaSemProva({ ...base, cidadeLida: null }), false);
+});
+
+Deno.test("cidade lida sem prova: uma mensagem que cita só ela ou a cidade do caminho dela é prova (issue #841)", async () => {
+  const { cidadeLidaSemProva } = await import("./rascunhoPuro.ts");
+  // o cliente citou as duas cidades em mensagens diferentes: a que cita só a lida prova
+  assertEquals(
+    cidadeLidaSemProva({ cidadeLida: "pirapemas", trechoDoCliente: null, textosDoCliente: ["dia 24 pra pirapemas", "um vai pra Cantanhede e outro pra Pirapemas"], textosDaEquipe: [] }),
+    false,
+  );
+  // Campestre é embarque no ponto de Pirapemas
+  assertEquals(
+    cidadeLidaSemProva({ cidadeLida: "pirapemas", trechoDoCliente: null, textosDoCliente: ["agenda uma pra amanhã"], textosDaEquipe: ["Seria de Campestre, certo?"] }),
+    false,
+  );
+});

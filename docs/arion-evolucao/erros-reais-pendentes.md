@@ -83,6 +83,21 @@ caem em `pendente` (antes: `errado`).
   igual, mas a retomada responde "não guardou os dados"). Teste SQL: `database/tests/52`. Testes Deno: `dadosDaOperacaoPura.test.ts`,
   `operacaoRegistro.test.ts`.
 
+### 4ae9f03a (24/12): Volta lançada na cidade errada pelo nome da rua — corrigido no código
+
+- **Caso sintético** (sem dados reais): equipe pergunta "Cantanhede ou Pirapemas?", o cliente responde só o nome de uma rua
+  que existe nas duas cidades (no mapa) mas só tem reservas em Pirapemas; o cliente tem uma reserva anterior (cancelada) em
+  Pirapemas e nenhum costume registrado. A leitura devolve `cidade_dita = cantanhede`; o "Agendado ☑️" lançou em Cantanhede
+  e confirmou ao cliente. Esperado: Pirapemas pelas pistas (reserva anterior) ou, sem pistas, a pergunta "qual cidade".
+- **Causa:** `cidadeDeducaoContraCostume` (`rascunhoPuro.ts`) só descartava a cidade lida contra um costume registrado;
+  sem costume, a cidade lida sem prova passava. O revisor (IA) corrigiu só o endereço; o código não conferia a cidade.
+- **Correção:** #853 (cherry-pick): sem costume, as pistas (`cidadeDaVoltaPelasPistas`) decidem antes da cidade lida.
+  Novo `cidadeLidaSemProva`: sem pistas, a cidade que nem o cliente escreveu nem a equipe escreveu sozinha sai e vira a
+  pendência `cidade` (pergunta ao cliente). Revisor: `cidadeDaVoltaContraAsPistas` (`revisaoPura.ts`) abre pendência
+  (urgente se a viagem é hoje) quando o ponto da Volta contraria as pistas e o cliente não disse a cidade; nunca corrige
+  sozinho. Testes: `rascunhoPuro.test.ts` e `revisaoPura.test.ts` ("#841"/"#852").
+- **Falta:** `rpc_caso_da_correcao` da correção do dono (10:58) para virar caso do banco e entrar na próxima rodada.
+
 ## Como virar caso e avaliar (para quem tem o banco)
 
 1. Para cada id: `select rpc_caso_da_correcao('<uuid>')`, depois conferir o `esperado` à mão (`verificado = true`).
