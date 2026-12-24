@@ -71,6 +71,7 @@ import {
   agendadoPrecisaReler,
   cidadeEscritaPeloCliente,
   cidadeDeducaoContraCostume,
+  cidadeLidaSemProva,
   perguntaAoCliente,
   proximaViagemPeloLugar,
   viagemDeHojeJaSaiu,
@@ -879,12 +880,39 @@ async function lerEGravar(
     }
     // a cidade lida sem o cliente escrever nenhuma, contra o costume dele ("Campo do Melado" virou Cantanhede), não vale
     if (opcoes.confirmadoPelaEquipe && (p.tipo ?? "passagem") !== "encomenda" && p.direcao === "volta" && !dadosMarca.cidade && !cidadeDoEndereco) {
-      const doCostume = cidadeDeducaoContraCostume({
+      let doCostume = cidadeDeducaoContraCostume({
         cidadeLida: p.cidade_dita,
         trechoDoCliente: p.trecho_do_cliente,
         textosDoCliente,
         costume: costume?.volta?.route_point_code,
       });
+      // sem costume registrado (ex.: só reserva cancelada), as demais pistas decidem antes de aceitar a cidade lida (issue #852)
+      const lidaAgora = cidadeDaVolta(p.cidade_dita);
+      if (!doCostume && lidaAgora && !cidadeDaVolta(p.trecho_do_cliente) && !cidadeEscritaPeloCliente(textosDoCliente)) {
+        const pistas = cidadeDaVoltaPelasPistas({
+          textoDoEmbarque: [p.endereco, p.trecho_do_cliente].filter(Boolean).join(", "),
+          lugares: p.endereco ? await lugaresNasCidades(p.endereco) : [],
+          historico: await cidadesDoHistorico(cliente?.id ?? null),
+          textosAntigos: await textosAntigosDoCliente(entrada.conversationId),
+        });
+        if (pistas && pistas.cidade !== lidaAgora) doCostume = pistas.cidade;
+        else if (
+          !pistas &&
+          // o costume que bate com a cidade lida é prova (dono: "dita ou costume")
+          cidadeDaVolta(costume?.volta?.route_point_code) !== lidaAgora &&
+          cidadeLidaSemProva({
+            cidadeLida: p.cidade_dita,
+            trechoDoCliente: p.trecho_do_cliente,
+            textosDoCliente,
+            textosDaEquipe: doPedido.filter((m) => m.quem === "equipe" && m.id !== entrada.mensagemId).map((m) => m.texto),
+          })
+        ) {
+          // ninguém escolheu a cidade: sai, e sem base nem costume abaixo vira a pergunta "qual cidade" (issue #841)
+          evento("bot_cidade_lida_sem_prova", { conversa: entrada.chatwootConversationId, lida: lidaAgora });
+          p.cidade_dita = null;
+          p.duvida = [p.duvida, `A cidade lida (${lidaAgora}) não foi escrita pelo cliente nem escolhida na conversa.`].filter(Boolean).join(" ");
+        }
+      }
       if (doCostume) {
         evento("bot_cidade_deduzida_descartada", { conversa: entrada.chatwootConversationId, lida: p.cidade_dita ?? null, costume: doCostume });
         const lida = p.cidade_dita;
@@ -1160,7 +1188,8 @@ async function lerEGravar(
     if (contraOSentido) {
       evento("bot_lugar_contra_o_sentido", { conversa: entrada.chatwootConversationId, agendado: opcoes.confirmadoPelaEquipe });
       r.notes = [r.notes, `O lugar não combina com o sentido: ${contraOSentido}.`].filter(Boolean).join(" ").slice(0, 300);
-      if (opcoes.confirmadoPelaEquipe) pendencia ??= { motivo: contraOSentido, codigo: "onde_embarca" };
+      // encomenda: a pergunta "onde você embarca" não serve; a equipe confere (#841)
+      if (opcoes.confirmadoPelaEquipe) pendencia ??= { motivo: contraOSentido, codigo: r.type === "encomenda" ? "conferir" : "onde_embarca" };
     }
     // a quantidade foi falada num áudio, mas veio estragada ("despassar"): não lança com 1 — pergunta (issue #504)
     if (opcoes.confirmadoPelaEquipe && (r.type ?? "passagem") !== "encomenda" && quantidadeIncerta(textosDoCliente)) {

@@ -2,13 +2,16 @@
 //
 // Assistente da equipe (issue #288) — a parte com I/O. Lê o app com as
 // permissões de QUEM ESTÁ LOGADO (cliente Supabase com o token da pessoa:
-// RLS e as travas das RPCs valem igual à Agenda) e só PROPÕE gravações; a
-// gravação acontece em executarAcao, depois do toque em "Confirmar" no app.
-// Preço: sempre recalculado aqui pela tabela (valorDoPedido), nunca o que o
-// navegador mandou. Regras puras em assistentePuro.ts.
+// RLS e as travas das RPCs valem igual à Agenda) e só PROPÕE gravações: cada
+// ação vira uma proposta no banco (rpc_assistente_propor); quem grava é o banco,
+// por id, em decidirProposta (rpc_assistente_decidir) depois do "Confirmar".
+// Preço: sempre derivado aqui pela tabela (valorDoPedido), nunca valor_dito nem
+// o que o navegador mandou. Regras puras em assistentePuro.ts / propostaPura.ts.
 
+import { avaliarRetomada, resumoDaRetomada, sessaoDaRetomada } from "./retomadaPura.ts";
+import { avaliarRetomadaDeOperacao, entradaDeCriacao, type LeituraDaOperacao, resumoDaRetomadaDeOperacao } from "./dadosDaOperacaoPura.ts";
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-import { acharPonto, lugaresNasCidades, valorDoPedido } from "./agenteFerramentas.ts";
+import { acharPonto, lugaresNasCidades, valorDoPedido } from "./precoDoPedido.ts";
 import {
   areaDoDesembarque,
   calendarioParaOPrompt,
@@ -28,6 +31,8 @@ import {
   escolherModelo,
   FERRAMENTAS_DO_ASSISTENTE,
   instrucoesDoAssistente,
+  gravarSemDerrubar,
+  linhasDaConversa,
   MODELOS,
   type MensagemDoChat,
   palavrasDaBusca,
@@ -40,9 +45,20 @@ import {
   validarCorrecao,
   validarCostume,
   validarInstrucaoDoCliente,
+  validarMemoria,
+  type PreviaDaLicao,
 } from "./assistentePuro.ts";
+import { comTextoDasMedidas, TEMAS_DE_ANALISE } from "./analisePura.ts";
+import { blocoDaMemoria, LIMITES_DO_CONTEXTO } from "./memoriaPura.ts";
+import { categoriaDaLicao, riscoDaLicao, riscoDoConhecimento, tiposDaCategoria } from "./conhecimentoPuro.ts";
+import { autorizar, ferramentasPermitidas } from "./autorizacaoPura.ts";
+import { rotasUsadas, rotear } from "./roteador.ts";
+import { estadoPadrao, type RespostaDoMotor } from "./contratoArion.ts";
+import { decidirPropostaVia, type Decidida, encerrarPendentesDaCorrecao, gravarPropostaVia, idDaCorrecao } from "./assistenteDecidir.ts";
+import { argsDeCriacao, argsDeMudanca, codigoParaTexto, type PropostaParaGravar, resumoEstruturado, valorSolicitado } from "./propostaPura.ts";
 import { supabaseAdmin } from "./supabaseAdmin.ts";
 import { lugaresContraOSentido } from "./ladoDaRota.ts";
+import { comRetentativa } from "./retentativaPura.ts";
 import { variantesTelefone } from "./telefone.ts";
 import { whatsappService } from "./whatsappService.ts";
 
@@ -66,6 +82,13 @@ export type Contexto = {
   servidor: boolean;
   /** o que o assistente sabe da empresa (issue #295) */
   conhecimento: { fatos: string; licoes: string; cronograma: string };
+  /** canal do pedido e id que liga logs, proposta e operação (um por pedido) */
+  origem: "web" | "voz";
+  correlationId: string;
+  /** proposta que o usuário está corrigindo (web): a PRIMEIRA proposta criada no turno a substitui */
+  corrigePropostaId: string | null;
+  /** nomes das ferramentas que passaram por rotear + autorizar nesta resposta (vira `rotas`) */
+  ferramentas: string[];
 };
 
 /** Dados do sistema, lições aprovadas e cronograma — o mesmo que o bot do WhatsApp sabe. Nunca derruba o assistente. */
@@ -90,7 +113,12 @@ function evento(nome: string, dados: Record<string, unknown>) {
   console.log(JSON.stringify({ evento: nome, ...dados }));
 }
 
-export async function montarContexto(db: SupabaseClient, userId: string, papel: string): Promise<Contexto> {
+export async function montarContexto(
+  db: SupabaseClient,
+  userId: string,
+  papel: string,
+  canal: { origem: "web" | "voz"; correlationId: string },
+): Promise<Contexto> {
   const [ida, volta, areasIda, areasVolta, conhecimento] = await Promise.all([
     whatsappService.listRoutePoints("ida"),
     whatsappService.listRoutePoints("volta"),
@@ -117,6 +145,10 @@ export async function montarContexto(db: SupabaseClient, userId: string, papel: 
     correcoes: [],
     servidor: db === supabaseAdmin,
     conhecimento,
+    origem: canal.origem,
+    correlationId: canal.correlationId,
+    corrigePropostaId: null,
+    ferramentas: [],
   };
 }
 
@@ -140,7 +172,6 @@ async function buscarReserva(ctx: Contexto, id: string): Promise<Linha | null> {
 /** Preço de uma reserva nova pela tabela (mesma regra do bot). null = sem valor. */
 async function precoDaCriacao(ctx: Contexto, a: Omit<AcaoCriar, "valor_unitario" | "aviso">) {
   if (a.tipo_reserva === "encomenda") return { valor: null, aviso: null };
-  if (a.valor_dito != null) return { valor: a.valor_dito, aviso: "Valor informado por você no chat." };
   if (a.sentido === "ida" && /a confirmar/i.test(a.embarque ?? "")) {
     return { valor: null, aviso: "Sem endereço: entra sem valor até o cliente confirmar onde embarca." };
   }
@@ -154,8 +185,10 @@ async function precoDaCriacao(ctx: Contexto, a: Omit<AcaoCriar, "valor_unitario"
 /** Novo valor de uma mudança que mexe no embarque/desembarque (null = mantém o atual). */
 async function precoDaMudanca(ctx: Contexto, atual: Linha, m: Omit<AcaoMudar, "tipo" | "reserva_id" | "resumo_atual" | "valor_unitario">) {
   if (atual.tipo === "encomenda") return null;
-  if (m.valor_dito != null) return m.valor_dito;
-  if (!(m.novo_ponto || m.bairro || m.embarque || m.desembarque || m.novo_sentido)) return null;
+  // só conta como mudança de ponto/sentido o que difere da reserva (o mesmo vale na releitura da confirmação)
+  const mudaPonto = !!m.novo_ponto && m.novo_ponto !== atual.pontoId;
+  const mudaSentido = !!m.novo_sentido && m.novo_sentido !== atual.direcao;
+  if (!(mudaPonto || mudaSentido || m.bairro || m.embarque || m.desembarque)) return null;
   const sentido = (m.novo_sentido ?? atual.direcao) as "ida" | "volta";
   const ponto = acharPonto(ctx.pontosCompletos[sentido], m.novo_ponto ?? atual.pontoId);
   if (!ponto) return null;
@@ -167,11 +200,41 @@ async function precoDaMudanca(ctx: Contexto, atual: Linha, m: Omit<AcaoMudar, "t
   return v.ok ? v.preco : null;
 }
 
+/** Prévia do ensino pelo banco (rpc_licao_previa, com o ator); o risco só sobe: se o banco falha, vale o espelho puro. Nunca derruba o pedido. */
+async function previaDaLicao(ctx: Contexto, a: { licao_tipo: string; titulo: string; conteudo: string }): Promise<PreviaDaLicao> {
+  const local: PreviaDaLicao = { categoria: categoriaDaLicao(a.licao_tipo), risco: riscoDaLicao(a.licao_tipo, a.titulo, a.conteudo), parecidas: [], mesmo_titulo: null };
+  let previa = local;
+  let origem = "local";
+  try {
+    const { data } = await supabaseAdmin.rpc("rpc_licao_previa", { p_actor: ctx.userId, p_tipo: a.licao_tipo, p_titulo: a.titulo, p_conteudo: a.conteudo });
+    if (data?.success) {
+      origem = "banco";
+      const m = data.mesmo_titulo as Linha | null;
+      previa = {
+        categoria: String(data.categoria ?? local.categoria),
+        risco: data.risco === "critico" || local.risco === "critico" ? "critico" : "baixo",
+        parecidas: ((data.conflitos ?? []) as Linha[]).map((l) => ({ id: String(l.id), title: String(l.title) })),
+        mesmo_titulo: m ? { id: String(m.id), status: String(m.status), conflito: m.conflito === true } : null,
+      };
+    }
+  } catch { /* fica o espelho puro */ }
+  evento("assistente_licao_previa", { correlation_id: ctx.correlationId, risco: previa.risco, conflitos: previa.parecidas.length + (previa.mesmo_titulo?.conflito ? 1 : 0), origem });
+  return previa;
+}
+
 // ---------------------------------------------------------------------------
 // Ferramentas
 // ---------------------------------------------------------------------------
 
 async function executarFerramenta(nome: string, a: Linha, ctx: Contexto): Promise<unknown> {
+  // o roteador diz o que é a ferramenta; autorizar é o ÚNICO ponto que confere o papel (o banco continua a autoridade)
+  const rota = rotear(nome);
+  if (!rota.ok) return { ok: false, erro: rota.erro };
+  if (rota.rota.natureza === "execucao") return { ok: false, erro: "Gravar só acontece por proposta confirmada." };
+  const aut = autorizar(ctx.papel, nome, { servidor: ctx.servidor });
+  if (!aut.ok) return { ok: false, erro: aut.erro };
+  ctx.ferramentas.push(nome);
+  evento("assistente_ferramenta", { correlation_id: ctx.correlationId, ferramenta: nome, motor: rota.rota.motor, natureza: rota.rota.natureza });
   switch (nome) {
     case "buscar_cliente": {
       let q = ctx.db.from("customers").select("id, name, phone, phone_secondary, bot_instructions").is("deleted_at", null).limit(8);
@@ -218,7 +281,6 @@ async function executarFerramenta(nome: string, a: Linha, ctx: Contexto): Promis
       };
     }
     case "ler_conversa": {
-      if (ctx.papel !== "admin") return { ok: false, erro: "Ler a conversa do WhatsApp é só para admin." };
       const { comDdi, semDdi } = telefonesDe(String(a.telefone ?? ""));
       if (!semDdi.length) return { ok: false, erro: "telefone inválido" };
       const { data: convs } = await ctx.db
@@ -348,7 +410,6 @@ async function executarFerramenta(nome: string, a: Linha, ctx: Contexto): Promis
       };
     }
     case "financeiro": {
-      if (!["admin", "financeiro"].includes(ctx.papel)) return { ok: false, erro: "Números do financeiro são só para admin/financeiro." };
       const de = String(a.de ?? "");
       const ate = String(a.ate ?? "");
       if (!/^\d{4}-\d{2}-\d{2}$/.test(de) || !/^\d{4}-\d{2}-\d{2}$/.test(ate) || ate < de || ate > somarDias(de, 400)) {
@@ -374,6 +435,10 @@ async function executarFerramenta(nome: string, a: Linha, ctx: Contexto): Promis
       const avisos: string[] = [];
       const { valor, aviso } = await precoDaCriacao(ctx, v.acao);
       if (aviso) avisos.push(aviso);
+      const pedido = valorSolicitado(v.acao.valor_dito, valor);
+      if (pedido != null) {
+        avisos.push(`Você pediu R$ ${pedido}, mas a tabela diz ${valor == null ? "sem valor" : `R$ ${valor}`}: vale a tabela; para outro valor, peça a exceção ao admin.`);
+      }
       const [{ data: ocup }, { semDdi }] = [
         await ctx.db.from("v_trip_occupancy").select("available").eq("trip_date", v.acao.data).eq("direction", v.acao.sentido).maybeSingle(),
         telefonesDe(v.acao.telefone),
@@ -432,7 +497,6 @@ async function executarFerramenta(nome: string, a: Linha, ctx: Contexto): Promis
       return { ok: true, proposta: descreverAcao(acao, ctx.nomesDosPontos) };
     }
     case "conferir_agendados": {
-      if (ctx.papel !== "admin") return { ok: false, erro: "Conferir os Agendado do WhatsApp é só para admin." };
       const horas = Math.min(Math.max(Number(a.horas) || 30, 1), 96);
       const desde = new Date(Date.now() - horas * 3600_000).toISOString();
       const { data: marcas, error } = await ctx.db
@@ -516,7 +580,7 @@ async function executarFerramenta(nome: string, a: Linha, ctx: Contexto): Promis
         .single();
       if (error) return { ok: false, erro: error.message.slice(0, 200) };
       ctx.correcoes.push({ id: String(data.id), o_que_errou: v.correcao.o_que_errou, o_certo: v.correcao.o_certo });
-      evento("assistente_correcao", { area: v.correcao.area, reserva: !!v.correcao.reserva_id });
+      evento("assistente_correcao", { correlation_id: ctx.correlationId, area: v.correcao.area, reserva: !!v.correcao.reserva_id });
       return { ok: true, registrada: true };
     }
     case "propor_resolver_pendencia": {
@@ -541,7 +605,108 @@ async function executarFerramenta(nome: string, a: Linha, ctx: Contexto): Promis
       if (!v.ok) return { ok: false, erro: v.erro };
       const { data: cliente } = await ctx.db.from("customers").select("id, name").eq("id", v.acao.cliente_id).is("deleted_at", null).maybeSingle();
       if (!cliente) return { ok: false, erro: "Cliente não encontrado: use buscar_cliente." };
-      const acao = { ...v.acao, cliente_nome: cliente.name || "o passageiro", id: crypto.randomUUID() } as Acao;
+      const risco = v.acao.tipo === "instruir_cliente" ? riscoDoConhecimento("instrucao_cliente", v.acao.texto) : null;
+      const acao = { ...v.acao, ...(risco ? { risco } : {}), cliente_nome: cliente.name || "o passageiro", id: crypto.randomUUID() } as Acao;
+      ctx.acoes.push(acao);
+      return { ok: true, proposta: descreverAcao(acao, ctx.nomesDosPontos), ...(risco === "critico" ? { aviso: "Instrução de risco crítico: só o admin registra." } : {}) };
+    }
+    case "analisar":
+    case "metricas": {
+      const dias = Math.min(Math.max(Math.trunc(Number(a.dias)) || 7, 1), 90);
+      const tema = String(a.tema ?? "");
+      if (nome === "analisar" && !(TEMAS_DE_ANALISE as readonly string[]).includes(tema)) return { ok: false, erro: `tema inválido; use: ${TEMAS_DE_ANALISE.join(", ")}` };
+      // o ator verificado vai em p_actor; a RPC confere admin de novo. O texto das medidas ("sem dados") chega pronto ao modelo.
+      const { data, error } = await supabaseAdmin.rpc(nome === "analisar" ? "rpc_arion_analise" : "rpc_arion_metricas", nome === "analisar" ? { p_tema: tema, p_dias: dias, p_actor: ctx.userId } : { p_dias: dias, p_actor: ctx.userId });
+      if (error || !data || data.success === false) return { ok: false, erro: String(data?.message ?? error?.message ?? "análise indisponível").slice(0, 200) };
+      evento("assistente_analise", { correlation_id: ctx.correlationId, tema: nome === "analisar" ? tema : "metricas", medidas: Object.keys(data.contagens ?? data.arion ?? {}).length });
+      return { ok: true, ...(comTextoDasMedidas(data) as Linha) };
+    }
+    case "consultar_licoes": {
+      // só leitura do que o atendente aprendeu; o papel já passou por autorizar (admin e atendente)
+      const id = String(a.licao_id ?? "");
+      if (id && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return { ok: false, erro: "licao_id inválido: use o id de uma consulta anterior." };
+      let q = supabaseAdmin
+        .from("bot_learnings")
+        .select("id, kind, title, content, status, origem, risco, proposed_content, testado_em, teste, last_seen_at")
+        .order("last_seen_at", { ascending: false })
+        .limit(id ? 1 : 60);
+      if (id) q = q.eq("id", id);
+      else {
+        if (a.categoria) {
+          const tipos = tiposDaCategoria(String(a.categoria));
+          if (!tipos.length) return { ok: true, licoes: [], nota: "Essa categoria não vive em lição (lugares, endereços e apelidos têm tela própria)." };
+          q = q.in("kind", tipos);
+        }
+        if (a.so_com_conflito === true) q = q.not("proposed_content", "is", null);
+        const t = String(a.busca ?? "").replace(/[%_,()]/g, " ").trim().slice(0, 80);
+        if (t) q = q.or(`title.ilike.%${t}%,content.ilike.%${t}%`);
+      }
+      const { data: ls, error } = await q;
+      if (error) return { ok: false, erro: error.message.slice(0, 200) };
+      const quer = a.risco === "baixo" || a.risco === "critico" ? a.risco : null;
+      const itens = ((ls ?? []) as Linha[])
+        .map((l) => {
+          const oculta = l.status === "recusada"; // o texto de lição recusada não volta
+          const replay = l.teste?.replay;
+          return {
+            id: l.id,
+            tipo: l.kind,
+            categoria: categoriaDaLicao(String(l.kind)),
+            titulo: l.title,
+            texto: oculta ? null : String(l.content ?? "").slice(0, 400),
+            status: l.status,
+            origem: l.origem,
+            risco: l.risco ?? riscoDaLicao(String(l.kind), String(l.title ?? ""), String(l.content ?? "")),
+            conflito: !!l.proposed_content,
+            sugestao: !oculta && l.proposed_content ? String(l.proposed_content).slice(0, 400) : null,
+            replay: typeof replay === "string" ? replay : (replay?.veredito ?? "nao_feito"),
+            testada_em: l.testado_em,
+          };
+        })
+        .filter((l) => !quer || l.risco === quer)
+        .slice(0, 20);
+      if (!id) return { ok: true, licoes: itens };
+      const { data: hist } = await supabaseAdmin.from("bot_transicoes").select("de, para, motivo, em").eq("entidade", "licao").eq("entidade_id", id).order("em", { ascending: true }).limit(30);
+      return { ok: true, licoes: itens, historico: (hist ?? []).map((h: Linha) => ({ de: h.de, para: h.para, motivo: h.motivo ? String(h.motivo).slice(0, 160) : null, em: h.em })) };
+    }
+    case "consultar_memoria": {
+      // só leitura, escopada ao ator: RPC só de service_role com o usuário já verificado em p_actor
+      const { data, error } = await supabaseAdmin.rpc("rpc_memoria_listar", {
+        p_actor: ctx.userId,
+        p_busca: a.busca ? String(a.busca).slice(0, 100) : null,
+        p_categoria: a.categoria ? String(a.categoria) : null,
+        p_estado: null,
+        p_limite: 20,
+      });
+      if (error || !data?.success) return { ok: false, erro: codigoParaTexto(String(data?.codigo ?? "FALHOU")) };
+      return {
+        ok: true,
+        memorias: (data.itens as Linha[]).map((m) => ({
+          id: m.id, texto: m.conteudo, categoria: m.categoria, escopo: m.escopo, estado: m.estado, relevancia: m.relevancia, vale_ate: m.expira_em,
+        })),
+      };
+    }
+    case "propor_memoria_salvar":
+    case "propor_memoria_corrigir":
+    case "propor_memoria_remover": {
+      let item: Linha | null = null;
+      if (nome !== "propor_memoria_salvar") {
+        const id = String(a.memoria_id ?? "");
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return { ok: false, erro: "Use consultar_memoria e passe o memoria_id." };
+        const { data } = await supabaseAdmin.rpc("rpc_memoria_obter", { p_actor: ctx.userId, p_id: id });
+        if (!data?.success) return { ok: false, erro: codigoParaTexto(String(data?.codigo ?? "MEMORIA_NAO_ENCONTRADA")) };
+        item = data.item as Linha;
+      }
+      if (nome === "propor_memoria_remover" && item) {
+        const acao: Acao = { tipo: "memoria_remover", memoria_id: item.id, categoria: item.categoria, anterior: item.conteudo, versao: item.atualizado_em, id: crypto.randomUUID() };
+        ctx.acoes.push(acao);
+        return { ok: true, proposta: descreverAcao(acao, ctx.nomesDosPontos) };
+      }
+      const v = validarMemoria(item ? { ...a, escopo: item.escopo } : a, ctx.papel, new Date());
+      if (!v.ok) return { ok: false, erro: v.erro };
+      const acao: Acao = item
+        ? { ...v.acao, tipo: "memoria_corrigir", memoria_id: item.id, anterior: item.conteudo, versao: item.atualizado_em, id: crypto.randomUUID() }
+        : { ...v.acao, tipo: "memoria_salvar", id: crypto.randomUUID() };
       ctx.acoes.push(acao);
       return { ok: true, proposta: descreverAcao(acao, ctx.nomesDosPontos) };
     }
@@ -549,9 +714,51 @@ async function executarFerramenta(nome: string, a: Linha, ctx: Contexto): Promis
     case "propor_lugar": {
       const v = nome === "propor_licao" ? validarLicao(a) : validarLugar(a);
       if (!v.ok) return { ok: false, erro: v.erro };
-      const acao: Acao = { ...v.acao, id: crypto.randomUUID() };
+      const previa = v.acao.tipo === "ensinar" ? await previaDaLicao(ctx, v.acao) : null;
+      const acao: Acao = { ...v.acao, ...(previa ? { previa } : {}), id: crypto.randomUUID() };
       ctx.acoes.push(acao);
-      return { ok: true, proposta: descreverAcao(acao, ctx.nomesDosPontos) };
+      return {
+        ok: true,
+        proposta: descreverAcao(acao, ctx.nomesDosPontos),
+        ...(previa
+          ? {
+            categoria: previa.categoria,
+            risco: previa.risco,
+            parecidas: previa.parecidas.map((l) => l.title),
+            conflito_de_titulo: previa.mesmo_titulo?.conflito ?? false,
+            ...(previa.risco === "critico" ? { aviso: "Lição de risco crítico: só vale depois da aprovação do dono, do teste e do replay. Diga isso ao sócio." } : {}),
+          }
+          : {}),
+      };
+    }
+    case "propor_retomar_operacao": {
+      if (a.operacao_id) return await retomarOperacaoDoAtendente(ctx, String(a.operacao_id));
+      const id = String(a.proposta_id ?? "");
+      if (!/^[0-9a-f-]{36}$/i.test(id)) return { ok: false, erro: "Falta o id da proposta que falhou." };
+      const { data: antiga } = await ctx.db.from("assistente_propostas")
+        .select("id, user_id, tipo, estado, resumo, args, reserva_id, alvo_id, preco_oficial, valor_solicitado, operacao_id").eq("id", id).maybeSingle();
+      let operacao: string | null = null;
+      if (antiga?.operacao_id) {
+        const { data: o } = await ctx.db.from("bot_operacoes").select("estado").eq("id", antiga.operacao_id).maybeSingle();
+        operacao = o?.estado ?? null;
+      }
+      const { data: ja } = await ctx.db.from("assistente_propostas").select("id").eq("sessao", sessaoDaRetomada(id)).in("estado", ["aguardando", "concluida"]).limit(1);
+      const av = avaliarRetomada({ proposta: antiga ?? null, operacao, usuario: { id: ctx.userId, papel: ctx.papel }, jaRetomada: !!ja?.length });
+      if (!av.ok || !antiga) return { ok: false, erro: av.ok ? "Proposta não encontrada." : av.erro };
+      const acao: Acao = {
+        tipo: "retomar_operacao",
+        origem_id: id,
+        tipo_original: antiga.tipo,
+        resumo: resumoDaRetomada(antiga, av.aviso),
+        args: antiga.args,
+        reserva_id: antiga.reserva_id,
+        alvo_id: antiga.alvo_id,
+        preco_oficial: antiga.preco_oficial,
+        valor_solicitado: antiga.valor_solicitado,
+        id: crypto.randomUUID(),
+      };
+      ctx.acoes.push(acao);
+      return { ok: true, proposta: descreverAcao(acao, ctx.nomesDosPontos), ...(av.aviso ? { aviso: av.aviso } : {}) };
     }
     case "propor_cancelamento": {
       const atual = await buscarReserva(ctx, String(a.reserva_id ?? ""));
@@ -561,15 +768,53 @@ async function executarFerramenta(nome: string, a: Linha, ctx: Contexto): Promis
       return { ok: true, proposta: descreverAcao(acao, ctx.nomesDosPontos) };
     }
     default:
-      return { ok: false, erro: `ferramenta desconhecida: ${nome}` };
+      return { ok: false, erro: `ferramenta sem implementação: ${nome}` };
   }
+}
+
+/**
+ * Retomar a criação do atendente (Arion) que falhou: abre proposta NOVA do Assistente com os dados guardados na operação (236).
+ * Nunca executa: vale só no "Confirmar". Preço e data revalidados agora (propostaDaAcao); duplicidade pela chave da reserva
+ * e pela sessão "retomada:<id>". Sem dados guardados = continua pendência para a equipe.
+ */
+async function retomarOperacaoDoAtendente(ctx: Contexto, operacaoId: string): Promise<Linha> {
+  if (!/^[0-9a-f-]{36}$/i.test(operacaoId)) return { ok: false, erro: "Falta o id da operação." };
+  const { data: leitura } = await supabaseAdmin.rpc("rpc_operacao_dados_para_retomada", { p_user_id: ctx.userId, p_operacao_id: operacaoId });
+  const l = (leitura ?? null) as LeituraDaOperacao | null;
+  let reservaAtiva = false;
+  if (l?.ok) {
+    const { data: rs } = await supabaseAdmin.from("reservations").select("id, status").is("deleted_at", null)
+      .or(`whatsapp_source_message_id.eq.${l.chave}${l.reservation_id ? `,id.eq.${l.reservation_id}` : ""}`);
+    reservaAtiva = (rs ?? []).some((r: Linha) => r.status !== "cancelada");
+  }
+  const { data: ja } = await ctx.db.from("assistente_propostas").select("id").eq("sessao", sessaoDaRetomada(operacaoId)).in("estado", ["aguardando", "concluida"]).limit(1);
+  const av = avaliarRetomadaDeOperacao({ leitura: l, reservaAtiva, jaRetomada: !!ja?.length });
+  if (!av.ok) return { ok: false, erro: av.erro };
+  const v = validarCriacao(entradaDeCriacao(av.dados), { hoje: ctx.hoje, pontos: ctx.pontos });
+  if (!v.ok) return { ok: false, erro: `Os dados guardados não valem mais (${v.erro}) Fica como pendência para a equipe.` };
+  const p = await propostaDaAcao({ ...v.acao, valor_unitario: null, aviso: null, id: crypto.randomUUID() }, ctx);
+  if ("erro" in p) return { ok: false, erro: p.erro };
+  const acao: Acao = {
+    tipo: "retomar_operacao",
+    origem_id: operacaoId,
+    tipo_original: "criar",
+    resumo: resumoDaRetomadaDeOperacao(operacaoId, av.aviso, p.resumo),
+    args: p.args,
+    reserva_id: null,
+    alvo_id: null,
+    preco_oficial: p.precoOficial,
+    valor_solicitado: null,
+    id: crypto.randomUUID(),
+  };
+  ctx.acoes.push(acao);
+  return { ok: true, proposta: descreverAcao(acao, ctx.nomesDosPontos), ...(av.aviso ? { aviso: av.aviso } : {}) };
 }
 
 // ---------------------------------------------------------------------------
 // Conversa com o modelo
 // ---------------------------------------------------------------------------
 
-async function chamarModelo(modelo: string, system: string, messages: Linha[]): Promise<Linha> {
+async function chamarModelo(modelo: string, system: string, messages: Linha[], ferramentas: readonly unknown[]): Promise<Linha> {
   const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
   if (!apiKey) throw new Error("Falta ANTHROPIC_API_KEY nos secrets da função.");
   const capaz = modelo === MODELOS.capaz;
@@ -580,23 +825,36 @@ async function chamarModelo(modelo: string, system: string, messages: Linha[]): 
   };
   // recusa por engano do classificador cai num modelo de reserva (só no Sonnet 5.5)
   if (capaz) headers["anthropic-beta"] = "server-side-fallback-2026-07-01";
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
+  // 429, 5xx e timeout repetem até 3 vezes (retentativaPura.ts); 4xx comum sobe como sempre. Chamada só de leitura: repetir não grava nada.
+  const res = await comRetentativa(() => fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers,
     body: JSON.stringify({
       model: modelo,
       max_tokens: 8000,
       system,
-      tools: FERRAMENTAS_DO_ASSISTENTE,
+      tools: ferramentas,
       messages,
       cache_control: { type: "ephemeral" },
       output_config: { effort: "medium" },
       ...(capaz ? { fallbacks: "default" } : {}),
     }),
     signal: AbortSignal.timeout(90000),
-  });
+  }));
   if (!res.ok) throw new Error(`API ${res.status}: ${(await res.text()).slice(0, 200)}`);
   return await res.json();
+}
+
+/** Memória ativa e vigente do próprio usuário (e as globais, se admin) para o pedido. Só quem tem memória (admin, atendente); falha nunca derruba o assistente. */
+async function memoriaDoContexto(ctx: Contexto): Promise<string> {
+  if (ctx.papel !== "admin" && ctx.papel !== "atendente") return "";
+  try {
+    const { data } = await supabaseAdmin.rpc("rpc_memoria_listar", { p_actor: ctx.userId, p_busca: null, p_categoria: null, p_estado: "ativa", p_limite: LIMITES_DO_CONTEXTO.itens });
+    return data?.success ? blocoDaMemoria((data.itens ?? []) as Linha[] as never) : "";
+  } catch (err) {
+    evento("bot_aviso", { aviso: "assistente_memoria_nao_lida", correlation_id: ctx.correlationId, erro: String(err).slice(0, 200) });
+    return "";
+  }
 }
 
 export async function conversar(historico: MensagemDoChat[], ctx: Contexto, opcoes: { voz?: boolean } = {}) {
@@ -607,15 +865,20 @@ export async function conversar(historico: MensagemDoChat[], ctx: Contexto, opco
     .flatMap((d) => ctx.pontosCompletos[d].map((p) => `- ${d}: ${p.code} = ${p.name}`))
     .join("\n");
   const system = instrucoesDoAssistente({ pontos, desembarques, voz: opcoes.voz, ...ctx.conhecimento });
+  // parte variável (nunca a instrução fixa/cache): o pedido é a correção de um cartão que já existe
+  const corrige = ctx.corrigePropostaId ? "\n\nCORREÇÃO: o usuário está corrigindo a proposta anterior; a próxima proposta que você criar SUBSTITUI a indicada." : "";
+  const memoria = await memoriaDoContexto(ctx);
   const messages: Linha[] = historico.map((m, i) => ({
     role: m.papel === "usuario" ? "user" : "assistant",
-    content: i === historico.length - 1 ? `HOJE (São Luís):\n${calendarioParaOPrompt(new Date())}\n\nPEDIDO:\n${m.texto}` : m.texto,
+    content: i === historico.length - 1 ? `HOJE (São Luís):\n${calendarioParaOPrompt(new Date())}${corrige}${memoria ? `\n\n${memoria}` : ""}\n\nPEDIDO:\n${m.texto}` : m.texto,
   }));
+  // o modelo só enxerga as ferramentas que o papel pode chamar (financeiro não recebe propor_*)
+  const ferramentas = ferramentasPermitidas(FERRAMENTAS_DO_ASSISTENTE, ctx.papel, { servidor: ctx.servidor });
   const uso: Required<Omit<Uso, "cache_creation">> = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
   let custo = 0;
   let resposta: Linha = {};
   for (let volta = 0; volta < 8; volta++) {
-    resposta = await chamarModelo(modelo, system, messages);
+    resposta = await chamarModelo(modelo, system, messages, ferramentas);
     const u = (resposta.usage ?? {}) as Uso;
     for (const k of Object.keys(uso) as (keyof typeof uso)[]) uso[k] += Number(u[k] ?? 0);
     custo += custoUsd(String(resposta.model ?? modelo), u);
@@ -637,42 +900,108 @@ export async function conversar(historico: MensagemDoChat[], ctx: Contexto, opco
   }
   let texto = (resposta.content ?? []).filter((b: Linha) => b.type === "text").map((b: Linha) => b.text).join("\n").trim();
   if (resposta.stop_reason === "refusal") texto = "Não consegui atender esse pedido. Tente dizer de outro jeito.";
-  if (!texto) texto = ctx.acoes.length ? "Confira a proposta abaixo." : "Não entendi. Pode dizer de outro jeito?";
+  // cada ação pedida vira uma proposta no banco; na voz a nova vale no lugar das que esperavam (só a primeira do lote substitui)
+  const propostas: Proposta[] = [];
+  const recusas: string[] = [];
+  const substituidas: string[] = [];
+  let corrige_id = ctx.corrigePropostaId; // só a primeira proposta do turno substitui; se ela é recusada pelo banco, não se insiste
+  for (const a of ctx.acoes) {
+    try {
+      const g = await gravarProposta(a, ctx, ctx.origem === "voz" && propostas.length === 0, idDaCorrecao(corrige_id, propostas.length));
+      if (g.ok) {
+        propostas.push(g.proposta);
+        substituidas.push(...g.substituidas);
+        corrige_id = null;
+      } else {
+        if (g.codigo === "SUBSTITUICAO_INVALIDA" || g.codigo === "PROPOSTA_JA_DECIDIDA") corrige_id = null;
+        recusas.push(g.mensagem);
+      }
+    } catch (err) {
+      evento("bot_erro", { etapa: "assistente_propor", correlation_id: ctx.correlationId, erro: String(err).slice(0, 300) });
+      recusas.push(codigoParaTexto("FALHOU"));
+    }
+  }
+  if (recusas.length) texto = propostas.length ? `${texto}\n${recusas.join(" ")}` : recusas.join(" ");
+  if (!texto) texto = propostas.length ? "Confira a proposta abaixo." : "Não entendi. Pode dizer de outro jeito?";
   return {
     texto,
-    acoes: ctx.acoes.map((a) => ({ ...a, descricao: descreverAcao(a, ctx.nomesDosPontos) })),
+    acoes: propostas,
+    substituidas,
     correcoes: ctx.correcoes,
     modelo,
     uso,
     custo: Math.round(custo * 100000) / 100000,
+    correlation_id: ctx.correlationId,
+    rotas: rotasUsadas(ctx.ferramentas),
+    resposta: {
+      request_id: crypto.randomUUID(),
+      correlation_id: ctx.correlationId,
+      proposal_id: propostas[0]?.proposta_id ?? null,
+      status: propostas.length ? "awaiting_confirmation" : "completed",
+      result: { propostas: propostas.map((p) => p.proposta_id) },
+      error: null,
+    } satisfies RespostaDoMotor,
   };
 }
 
 // ---------------------------------------------------------------------------
-// Gravação (depois do "Confirmar")
+// Propostas (a ação só vira gravação quando o BANCO a executa por id)
 // ---------------------------------------------------------------------------
 
-export async function executarAcao(bruta: Linha, ctx: Contexto): Promise<{ ok: boolean; mensagem: string }> {
-  const tipo = bruta?.tipo;
-  if (tipo === "criar") return await criarReserva(bruta, ctx, `assistente-${String(bruta.id ?? crypto.randomUUID()).slice(0, 40)}`);
-
-  if (tipo === "lancar_rascunho" || tipo === "descartar_rascunho") {
-    const { data: d } = await ctx.db.from("reservation_drafts").select("*").eq("id", String(bruta.rascunho_id ?? "")).maybeSingle();
-    if (!d || d.status !== "pronta") return { ok: false, mensagem: "Essa reserva pronta já foi lançada ou descartada." };
-    if (tipo === "descartar_rascunho") {
-      const r = ctx.servidor
-        ? await ctx.db.from("reservation_drafts").update({ status: "descartada", resolved_by: ctx.userId, resolved_at: new Date().toISOString() }).eq("id", d.id).eq("status", "pronta")
-        : await ctx.db.rpc("rpc_descartar_rascunho_de_reserva", { p_draft_id: d.id });
-      // biome-ignore lint/suspicious/noExplicitAny: resposta da RPC ou do update
-      const falhou = r.error || (r.data as any)?.success === false;
-      // biome-ignore lint/suspicious/noExplicitAny: idem
-      if (falhou) return { ok: false, mensagem: String(r.error?.message ?? (r.data as any)?.message ?? "Não descartou.") };
-      evento("assistente_acao", { tipo, ok: true });
-      return { ok: true, mensagem: "Reserva pronta descartada." };
+/** Monta a proposta (args no formato das RPCs, preço oficial da tabela) a partir do que o modelo pediu. */
+async function propostaDaAcao(a: Acao, ctx: Contexto): Promise<PropostaParaGravar | { erro: string }> {
+  const base = { resumo: resumoEstruturado(a, ctx.nomesDosPontos), reservaId: null, alvoId: null, precoOficial: null, valorSolicitado: null };
+  switch (a.tipo) {
+    case "retomar_operacao":
+      return {
+        tipo: a.tipo_original as PropostaParaGravar["tipo"],
+        args: a.args,
+        resumo: a.resumo,
+        reservaId: a.reserva_id,
+        alvoId: a.alvo_id,
+        precoOficial: a.preco_oficial,
+        valorSolicitado: a.valor_solicitado,
+      };
+    case "criar": {
+      const v = validarCriacao(a, { hoje: ctx.hoje, pontos: ctx.pontos });
+      if (!v.ok) return { erro: v.erro };
+      const { valor } = await precoDaCriacao(ctx, v.acao);
+      const area = v.acao.desembarque ? areaDoDesembarque(v.acao.desembarque, ctx.areas[v.acao.sentido]) : null;
+      const encomenda = v.acao.tipo_reserva === "encomenda";
+      return {
+        ...base,
+        tipo: "criar",
+        args: argsDeCriacao(v.acao, valor, `assistente-${a.id}`, area),
+        precoOficial: encomenda ? null : valor,
+        valorSolicitado: encomenda ? null : valorSolicitado(v.acao.valor_dito, valor),
+      };
     }
-    // o gatilho do banco fecha o rascunho quando a reserva nasce
-    return await criarReserva(
-      {
+    case "mudar": {
+      const atual = await buscarReserva(ctx, a.reserva_id);
+      if (!atual || atual.status === "cancelada") return { erro: "Reserva não encontrada ou já cancelada." };
+      const v = validarMudanca(a, { hoje: ctx.hoje });
+      if (!v.ok) return { erro: v.erro };
+      const preco = await precoDaMudanca(ctx, atual, v.mudancas);
+      const { move, edit, valorSolicitado: pedido } = argsDeMudanca(v.mudancas, atual as never, preco);
+      return {
+        ...base,
+        tipo: "mudar",
+        resumo: resumoEstruturado(a, ctx.nomesDosPontos, atual),
+        args: { move, edit },
+        reservaId: atual.id,
+        precoOficial: atual.tipo === "encomenda" ? null : preco,
+        valorSolicitado: pedido,
+      };
+    }
+    case "cancelar":
+      return { ...base, resumo: resumoEstruturado(a, ctx.nomesDosPontos, await buscarReserva(ctx, a.reserva_id)), tipo: "cancelar", args: {}, reservaId: a.reserva_id };
+    case "lancar_rascunho":
+    case "descartar_rascunho": {
+      const { data: d } = await ctx.db.from("reservation_drafts").select("*").eq("id", a.rascunho_id).maybeSingle();
+      if (!d || d.status !== "pronta") return { erro: "Essa reserva pronta já foi lançada ou descartada." };
+      if (a.tipo === "descartar_rascunho") return { ...base, tipo: "descartar_rascunho", args: {}, alvoId: d.id };
+      const c = {
+        tipo: "criar" as const,
         data: d.trip_date,
         sentido: d.direction,
         tipo_reserva: d.type,
@@ -683,164 +1012,199 @@ export async function executarAcao(bruta: Linha, ctx: Contexto): Promise<{ ok: b
         bairro: d.pickup_neighborhood,
         embarque: d.pickup_detail,
         desembarque: d.dropoff_location,
-        pagamento: "dinheiro",
-      },
-      ctx,
-      `assistente-rascunho-${d.id}`,
-    );
-  }
-
-  // hábito do passageiro (issue #328): endereço de costume e instrução da equipe
-  if (tipo === "costume") {
-    const { data, error } = await ctx.db.rpc("rpc_definir_endereco_de_costume", {
-      p_customer_id: String(bruta.cliente_id ?? ""),
-      p_direction: bruta.sentido === "volta" ? "volta" : "ida",
-      p_route_point_code: bruta.ponto ? String(bruta.ponto) : null,
-      p_neighborhood: bruta.bairro ? String(bruta.bairro) : null,
-      p_detail: bruta.embarque ? String(bruta.embarque) : null,
-      p_dropoff_location: bruta.desembarque ? String(bruta.desembarque) : null,
-      p_dropoff_area: null,
-    });
-    if (error || data?.success === false) return { ok: false, mensagem: String(error?.message ?? data?.message ?? "Não guardou o costume.") };
-    evento("assistente_acao", { tipo, ok: true });
-    return { ok: true, mensagem: "Endereço de costume guardado: vale nos próximos agendamentos." };
-  }
-  if (tipo === "instruir_cliente") {
-    const { data, error } = await ctx.db.rpc("rpc_instruir_sobre_cliente", {
-      p_customer_id: String(bruta.cliente_id ?? ""),
-      p_texto: String(bruta.texto ?? ""),
-      p_substituir: false,
-      p_actor: ctx.userId,
-    });
-    if (error || data?.success === false) return { ok: false, mensagem: String(error?.message ?? data?.message ?? "Não guardou a instrução.") };
-    evento("assistente_acao", { tipo, ok: true });
-    return { ok: true, mensagem: String(data?.message ?? "Instrução guardada.") };
-  }
-
-  // ensinar o bot (issue #318): a regra e as travas estão no banco
-  if (tipo === "ensinar" || tipo === "ensinar_lugar") {
-    const { data, error } = tipo === "ensinar"
-      ? await ctx.db.rpc("rpc_ensinar_ao_bot", {
-        p_tipo: String(bruta.licao_tipo ?? ""),
-        p_titulo: String(bruta.titulo ?? ""),
-        p_conteudo: String(bruta.conteudo ?? ""),
-        p_actor: ctx.userId,
-      })
-      : await ctx.db.rpc("rpc_ensinar_lugar", {
-        p_cidade: String(bruta.cidade ?? ""),
-        p_nome: String(bruta.nome ?? ""),
-        p_bairro: bruta.bairro ? String(bruta.bairro) : null,
-        p_actor: ctx.userId,
-      });
-    if (error || data?.success === false) return { ok: false, mensagem: String(error?.message ?? data?.message ?? "Não ensinou.") };
-    evento("assistente_acao", { tipo, ok: true });
-    return { ok: true, mensagem: String(data?.message ?? "O bot aprendeu.") };
-  }
-
-  if (tipo === "resolver_pendencia") {
-    const { data, error } = await ctx.db.rpc("rpc_resolve_support_ticket", { p_id: String(bruta.pendencia_id ?? "") });
-    if (error || data?.success === false) return { ok: false, mensagem: String(error?.message ?? data?.message ?? "Não resolveu.") };
-    if (ctx.servidor) await ctx.db.from("support_tickets").update({ resolved_by: ctx.userId }).eq("id", String(bruta.pendencia_id));
-    evento("assistente_acao", { tipo, ok: true });
-    return { ok: true, mensagem: "Pendência resolvida." };
-  }
-
-  const atual = await buscarReserva(ctx, String(bruta?.reserva_id ?? ""));
-  if (!atual || atual.status === "cancelada") return { ok: false, mensagem: "Reserva não encontrada ou já cancelada." };
-
-  if (tipo === "cancelar") {
-    const { data, error } = await ctx.db.rpc("rpc_cancel_reservation", { p_reservation_id: atual.id, p_actor: ctx.userId });
-    if (error || data?.success === false) return { ok: false, mensagem: String(error?.message ?? data?.message ?? "Não cancelou.") };
-    evento("assistente_acao", { tipo, ok: true });
-    return { ok: true, mensagem: "Reserva cancelada (fica no histórico)." };
-  }
-
-  if (tipo === "mudar") return await mudarReserva(bruta, atual, ctx);
-  return { ok: false, mensagem: "Ação desconhecida." };
-}
-
-/** Cria a reserva pela mesma RPC da Agenda, com o preço recalculado aqui. Idempotente pela chave. */
-async function criarReserva(bruta: Linha, ctx: Contexto, chave: string): Promise<{ ok: boolean; mensagem: string }> {
-  {
-    const v = validarCriacao(bruta, { hoje: ctx.hoje, pontos: ctx.pontos });
-    if (!v.ok) return { ok: false, mensagem: v.erro };
-    const a = v.acao;
-    const { valor } = await precoDaCriacao(ctx, a); // recalculado aqui: nunca o valor do navegador
-    const semEndereco = /a confirmar/i.test(a.embarque ?? "");
-    const { data, error } = await ctx.db.rpc("rpc_create_reservation", {
-      p_trip_date: a.data,
-      p_direction: a.sentido,
-      p_customer_name: a.nome,
-      p_customer_phone: a.telefone,
-      p_type: a.tipo_reserva,
-      p_route_point_code: a.ponto,
-      p_quantity: a.quantidade,
-      p_unit_price: valor ?? 0,
-      p_payment_method: a.pagamento,
-      p_pickup_neighborhood: a.bairro,
-      p_pickup_detail: a.embarque,
-      p_dropoff_location: a.desembarque,
-      p_dropoff_area: a.desembarque ? areaDoDesembarque(a.desembarque, ctx.areas[a.sentido]) : null,
-      p_status: "confirmada",
-      p_extra_data: { origem: "assistente", ...(semEndereco ? { a_confirmar: ["endereco"] } : {}) },
-      // idempotente: dois toques em "Confirmar" não duplicam
-      p_whatsapp_source_message_id: chave,
-      p_created_by: ctx.userId,
-    });
-    if (error || !data?.success) return { ok: false, mensagem: String(error?.message ?? data?.message ?? "A reserva foi recusada.") };
-    evento("assistente_acao", { tipo: "criar", ok: true });
-    return { ok: true, mensagem: data.message === "created" || data.status ? "Reserva lançada na Agenda." : "Reserva já estava lançada." };
+        pagamento: "dinheiro" as const,
+        valor_dito: null,
+      };
+      const { valor } = await precoDaCriacao(ctx, c);
+      const area = c.desembarque ? areaDoDesembarque(c.desembarque, ctx.areas[c.sentido as "ida" | "volta"]) : null;
+      return {
+        ...base,
+        tipo: "lancar_rascunho",
+        args: argsDeCriacao(c, valor, `assistente-rascunho-${d.id}`, area),
+        alvoId: d.id,
+        precoOficial: c.tipo_reserva === "encomenda" ? null : valor,
+      };
+    }
+    case "resolver_pendencia":
+      return { ...base, tipo: "resolver_pendencia", args: {}, alvoId: a.pendencia_id };
+    case "costume":
+      return {
+        ...base,
+        tipo: "costume",
+        alvoId: a.cliente_id,
+        args: {
+          p_customer_id: a.cliente_id,
+          p_direction: a.sentido,
+          p_route_point_code: a.ponto,
+          p_neighborhood: a.bairro,
+          p_detail: a.embarque,
+          p_dropoff_location: a.desembarque,
+          p_dropoff_area: null,
+        },
+      };
+    case "instruir_cliente":
+      return { ...base, tipo: "instruir_cliente", alvoId: a.cliente_id, args: { p_customer_id: a.cliente_id, p_texto: a.texto, p_substituir: false } };
+    case "ensinar":
+      return { ...base, tipo: "ensinar", args: { p_tipo: a.licao_tipo, p_titulo: a.titulo, p_conteudo: a.conteudo } };
+    case "ensinar_lugar":
+      return { ...base, tipo: "ensinar_lugar", args: { p_cidade: a.cidade, p_nome: a.nome, p_bairro: a.bairro } };
+    case "memoria_salvar":
+      return { ...base, tipo: "memoria_salvar", args: { p_conteudo: a.conteudo, p_categoria: a.categoria, p_escopo: a.escopo, p_relevancia: a.relevancia, p_expira_em: a.expira_em } };
+    case "memoria_corrigir":
+      return {
+        ...base,
+        tipo: "memoria_corrigir",
+        alvoId: a.memoria_id,
+        args: { p_conteudo: a.conteudo, p_categoria: a.categoria, p_escopo: a.escopo, p_relevancia: a.relevancia, p_expira_em: a.expira_em, p_versao: a.versao },
+      };
+    case "memoria_remover":
+      return { ...base, tipo: "memoria_remover", alvoId: a.memoria_id, args: { p_versao: a.versao } };
   }
 }
 
-/** Muda dia/sentido/ponto (move) e embarque, contato, valor, pagamento e pago (edição), como na Agenda. */
-async function mudarReserva(bruta: Linha, atual: Linha, ctx: Contexto): Promise<{ ok: boolean; mensagem: string }> {
-  {
-    const v = validarMudanca(bruta, { hoje: ctx.hoje });
-    if (!v.ok) return { ok: false, mensagem: v.erro };
-    const m = v.mudancas;
-    if (m.nova_data || m.novo_sentido || m.novo_ponto) {
-      const { data, error } = await ctx.db.rpc("rpc_move_reservation", {
-        p_reservation_id: atual.id,
-        p_new_trip_date: m.nova_data ?? atual.data,
-        p_new_direction: m.novo_sentido ?? atual.direcao,
-        p_new_route_point_code: m.novo_ponto ?? atual.pontoId,
-        p_actor: ctx.userId,
-      });
-      if (error || data?.success === false) return { ok: false, mensagem: String(error?.message ?? data?.message ?? "Não mudou o dia/ponto.") };
-    }
-    const detalhes: Record<string, unknown> = {};
-    if (m.embarque) detalhes.pickup_detail = m.embarque;
-    if (m.bairro) detalhes.pickup_neighborhood = m.bairro;
-    if (m.desembarque) detalhes.dropoff_location = m.desembarque;
-    if (m.pagamento) detalhes.payment_method = m.pagamento;
-    const preco = await precoDaMudanca(ctx, atual, m);
-    if (preco != null) detalhes.unit_price = preco;
-    const contato: Record<string, string> = {};
-    if (m.nome) contato.name = m.nome;
-    if (m.telefone) contato.phone = m.telefone;
-    const pago =
-      m.pago == null
-        ? null
-        : { paid: m.pago, method: m.pagamento ?? undefined, amount: Number(atual.valorTotal ?? 0) || Number(atual.valorUnit ?? 0) * Number(atual.quantidade ?? 1) };
-    if (Object.keys(detalhes).length || m.quantidade || Object.keys(contato).length || pago) {
-      const { error } = await ctx.db.rpc("rpc_edit_reservation", {
-        p_reservation_id: atual.id,
-        p_details: Object.keys(detalhes).length ? detalhes : null,
-        p_quantity: m.quantidade,
-        p_contact: Object.keys(contato).length ? contato : null,
-        p_move: null,
-        p_paid: pago,
-        p_proof: null,
-        p_extra_data: null,
-        p_status: null,
-        p_actor: ctx.userId,
-      });
-      if (error) return { ok: false, mensagem: error.message };
-    }
-    evento("assistente_acao", { tipo: "mudar", ok: true });
-    return { ok: true, mensagem: "Reserva atualizada." };
+// `id` = proposta_id: o app antigo em cache lê `id` (sem ele o cartão quebrava); ele não confirma mais (400 "Atualize o app").
+type Proposta = { id: string; proposta_id: string; estado: "aguardando"; expira_em: string; descricao: string; tipo: Acao["tipo"]; aviso: string | null; valor_solicitado: number | null };
+
+/** Grava a proposta no banco (rpc_assistente_propor com o ator verificado). `substituir`: a nova vale no lugar das que esperavam (voz). */
+async function gravarProposta(a: Acao, ctx: Contexto, substituir: boolean, substituiId: string | null = null): Promise<{ ok: true; proposta: Proposta; substituidas: string[] } | { ok: false; codigo: string; mensagem: string }> {
+  const p = await propostaDaAcao(a, ctx);
+  if ("erro" in p) return { ok: false, codigo: "FALHOU", mensagem: p.erro };
+  const g = await gravarPropostaVia(supabaseAdmin, p, {
+    userId: ctx.userId,
+    origem: ctx.origem,
+    sessao: a.tipo === "retomar_operacao" ? sessaoDaRetomada(a.origem_id) : ctx.origem === "voz" ? `voz:${ctx.userId}` : null,
+    correlationId: ctx.correlationId,
+    substituir,
+    substituiId,
+  });
+  if (!g.ok) return { ok: false, codigo: g.codigo, mensagem: g.mensagem };
+  return {
+    ok: true,
+    substituidas: g.substituidas,
+    proposta: {
+      id: g.propostaId,
+      proposta_id: g.propostaId,
+      estado: "aguardando",
+      expira_em: g.expiraEm,
+      descricao: p.resumo,
+      tipo: (a.tipo === "retomar_operacao" ? a.tipo_original : a.tipo) as Acao["tipo"],
+      aviso: a.tipo === "criar" ? a.aviso : null,
+      valor_solicitado: p.valorSolicitado,
+    },
+  };
+}
+
+/** Preço da tabela de uma proposta de criar/mudar/lançar, recalculado agora (vai em p_preco_conferido). null = sem preço na tabela. */
+async function precoDaProposta(ctx: Contexto, linha: Linha): Promise<number | null> {
+  const a = (linha.args ?? {}) as Linha;
+  if (linha.tipo === "mudar") {
+    const atual = await buscarReserva(ctx, String(linha.reserva_id ?? ""));
+    if (!atual || atual.tipo === "encomenda") return null;
+    const mv = (a.move ?? {}) as Linha;
+    const det = (a.edit?.p_details ?? {}) as Linha;
+    return await precoDaMudanca(ctx, atual, {
+      nova_data: null,
+      novo_sentido: mv.p_new_direction ?? null,
+      novo_ponto: mv.p_new_route_point_code ?? null,
+      embarque: det.pickup_detail ?? null,
+      bairro: det.pickup_neighborhood ?? null,
+      desembarque: det.dropoff_location ?? null,
+      quantidade: null,
+      nome: null,
+      telefone: null,
+      valor_dito: null,
+      pagamento: null,
+      pago: null,
+    });
   }
+  if (a.p_type === "encomenda") return null;
+  const { valor } = await precoDaCriacao(ctx, {
+    tipo: "criar",
+    data: String(a.p_trip_date ?? ""),
+    sentido: a.p_direction,
+    tipo_reserva: "passagem",
+    nome: "",
+    telefone: "",
+    ponto: a.p_route_point_code ?? null,
+    quantidade: 1,
+    bairro: a.p_pickup_neighborhood ?? null,
+    embarque: a.p_pickup_detail ?? null,
+    desembarque: a.p_dropoff_location ?? null,
+    pagamento: "dinheiro",
+    valor_dito: null,
+  });
+  return valor;
+}
+
+/** Confirma ou recusa uma proposta POR ID (o banco executa). Nada de ação vinda do navegador. */
+export async function decidirProposta(propostaId: string, decisao: "confirmar" | "recusar", ctx: Contexto): Promise<Decidida> {
+  return await decidirPropostaVia(supabaseAdmin, {
+    propostaId,
+    decisao,
+    userId: ctx.userId,
+    correlationId: ctx.correlationId,
+    precoAtual: (linha) => precoDaProposta(ctx, linha),
+  });
+}
+
+/** Resposta padronizada de uma decisão (confirmar/recusar), com o estado REAL da proposta no banco. */
+export function respostaDaDecisao(d: Decidida, propostaId: string, ctx: Contexto): RespostaDoMotor {
+  return {
+    request_id: crypto.randomUUID(),
+    correlation_id: ctx.correlationId,
+    proposal_id: propostaId,
+    status: d.estado ? estadoPadrao("proposta", d.estado) : d.ok ? "completed" : "failed",
+    result: d.ok ? { mensagem: d.mensagem, replay: d.replay } : null,
+    error: d.ok ? null : { codigo: d.codigo, mensagem: d.mensagem },
+  };
+}
+
+/** Correção ou outro pedido durante o "Confirma?": as propostas pendentes são recusadas no banco (um "sim" depois não as confirma). */
+export async function encerrarPendentes(ids: string[], ctx: Contexto): Promise<number> {
+  return await encerrarPendentesDaCorrecao(supabaseAdmin, { ids, userId: ctx.userId, correlationId: ctx.correlationId });
+}
+
+/** Histórico de propostas/operações da pessoa por correlation_id (rpc 201, só service_role; o ator é o usuário já verificado). */
+export async function historicoDoUsuario(
+  userId: string,
+  limite: number,
+): Promise<{ ok: true; grupos: unknown[]; limite: number } | { ok: false; codigo: string; mensagem: string }> {
+  const { data, error } = await supabaseAdmin.rpc("rpc_assistente_historico", { p_actor: userId, p_limite: limite });
+  if (error || !data || data.success === false) {
+    const codigo = String(data?.codigo ?? "FALHOU");
+    return { ok: false, codigo, mensagem: codigoParaTexto(codigo) };
+  }
+  return { ok: true, grupos: Array.isArray(data.grupos) ? data.grupos : Array.isArray(data) ? data : [], limite };
+}
+
+/** Grava a fala do usuário e a resposta do Arion (30 dias, só do próprio usuário). Nunca lança: falha vira aviso. */
+export async function gravarConversa(
+  userId: string,
+  origem: "web" | "voz",
+  correlationId: string,
+  fala: string,
+  resposta: string,
+): Promise<boolean> {
+  const linhas = linhasDaConversa(userId, origem, correlationId, fala, resposta);
+  if (!linhas.length) return false;
+  return await gravarSemDerrubar(
+    () => supabaseAdmin.from("assistente_conversas").insert(linhas),
+    (motivo) => evento("bot_aviso", { aviso: "assistente_conversa_nao_gravada", correlation_id: correlationId, erro: motivo }),
+  );
+}
+
+/** Conversas dos últimos 30 dias do usuário (rpc 202, só service_role; o ator é o usuário já verificado), por dia e correlação. */
+export async function conversasDoUsuario(
+  userId: string,
+  limite = 200,
+  dias = 30,
+): Promise<{ ok: true; por_dia: unknown[] } | { ok: false; codigo: string; mensagem: string }> {
+  const { data, error } = await supabaseAdmin.rpc("rpc_assistente_conversas", { p_actor: userId, p_limite: limite, p_dias: dias });
+  if (error || !data || data.success === false) {
+    const codigo = String(data?.codigo ?? "FALHOU");
+    return { ok: false, codigo, mensagem: codigoParaTexto(codigo) };
+  }
+  return { ok: true, por_dia: Array.isArray(data.por_dia) ? data.por_dia : [] };
 }
 
 // ---------------------------------------------------------------------------
@@ -858,7 +1222,13 @@ export async function gastoDoMes(): Promise<{ gasto: number; teto: number }> {
   return { gasto: Math.round(gasto * 100) / 100, teto };
 }
 
-export async function registrarUso(userId: string, modelo: string, uso: Required<Omit<Uso, "cache_creation">>, custo: number) {
+export async function registrarUso(
+  userId: string,
+  modelo: string,
+  uso: Required<Omit<Uso, "cache_creation">>,
+  custo: number,
+  correlationId?: string, // ler-documento não tem conversa: fica sem correlação
+) {
   const { error } = await supabaseAdmin.from("assistente_uso").insert({
     user_id: userId,
     modelo,
@@ -867,6 +1237,7 @@ export async function registrarUso(userId: string, modelo: string, uso: Required
     cache_leitura: uso.cache_read_input_tokens,
     cache_escrita: uso.cache_creation_input_tokens,
     custo_usd: custo,
+    correlation_id: correlationId ?? null,
   });
-  if (error) evento("bot_aviso", { aviso: "assistente_uso_nao_gravado", erro: error.message.slice(0, 200) });
+  if (error) evento("bot_aviso", { aviso: "assistente_uso_nao_gravado", correlation_id: correlationId, erro: error.message.slice(0, 200) });
 }

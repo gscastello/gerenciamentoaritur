@@ -170,7 +170,7 @@ export function itensAnotados(bruto: unknown): ItemDoPedido[] {
 }
 
 /** Uma gravação que deu certo no turno. */
-export type Feito = { acao: ItemDoPedido["acao"]; reservation_id?: string | null; trip_date?: string | null; direction?: string | null };
+export type Feito = { acao: ItemDoPedido["acao"]; reservation_id?: string | null; trip_date?: string | null; direction?: string | null; quantidade?: number; valor_unitario?: number | null; valor_total?: number | null };
 
 const jaFeito = (i: ItemDoPedido, f: Feito) =>
   i.acao === f.acao && (i.reservation_id && f.reservation_id

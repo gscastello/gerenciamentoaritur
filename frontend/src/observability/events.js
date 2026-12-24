@@ -2,10 +2,10 @@
 // evento nomeado, não só log solto. Um ponto único para: span OTel +
 // breadcrumb Sentry + ação RUM.
 
-import { Sentry } from "./sentry.js";
 import { isEnabled } from "./config.js";
 import { withSpan } from "./otel.js";
 import { trackAction } from "./rum.js";
+import { Sentry } from "./sentry.js";
 
 export const EVENTS = {
   RESERVA_CONFIRMADA: "reserva.confirmada",
@@ -22,6 +22,8 @@ export const EVENTS = {
   VIAGEM_FINALIZADA: "viagem.finalizada",
   RELATORIO_FINANCEIRO_EXPORTADO: "relatorio.financeiro.exportado",
   DIAGNOSTICO_EXECUTADO: "diagnostico.executado",
+  ARION_TELA_ABERTA: "arion.tela_aberta",
+  ASSISTENTE_DECISAO: "assistente.decisao",
 };
 
 /** Registra um evento de negócio pontual (sem duração). */

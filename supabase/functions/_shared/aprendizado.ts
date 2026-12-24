@@ -42,7 +42,7 @@ export type LicaoGuardada = {
   evidence_count?: number;
   last_seen_at?: string;
   /** só lidos quando a trava das lições está em 'sombra' ou 'on' */
-  teste?: { aprovado?: boolean } | null;
+  teste?: { aprovado?: boolean; exige_dono?: boolean } | null;
   risco?: string | null;
   reviewed_by?: string | null;
 };
@@ -147,7 +147,7 @@ export function licoesQueValem<T extends LicaoGuardada>(
       ? "sem_teste"
       : l.teste.aprovado !== true
         ? "teste_reprovado"
-        : l.risco !== "baixo" && l.reviewed_by == null
+        : (l.risco !== "baixo" || l.teste.exige_dono === true) && l.reviewed_by == null
           ? "critica_sem_aprovacao"
           : null;
     if (motivo) bloqueariam.push({ id: l.id, motivo });

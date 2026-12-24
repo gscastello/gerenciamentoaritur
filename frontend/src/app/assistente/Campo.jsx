@@ -9,7 +9,7 @@ import { C } from "../tabShared.jsx";
 const BARRAS = Array.from({ length: 24 }, (_, i) => i);
 
 /** As barras sobem com a voz: mostram que o microfone está ouvindo. */
-function Onda({ nivel }) {
+export function Onda({ nivel }) {
   const reduzir = useReducedMotion();
   return (
     <div className="flex-1 flex items-center justify-center gap-[3px] h-10" aria-hidden="true">

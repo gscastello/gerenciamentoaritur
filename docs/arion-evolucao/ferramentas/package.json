@@ -1,0 +1,10 @@
+{
+  "name": "arion-sql-local",
+  "private": true,
+  "type": "module",
+  "description": "Runner do Postgres local descartável (migrações + database/tests). Usado pelo job 'Banco (SQL)' do CI.",
+  "dependencies": {
+    "embedded-postgres": "19.0.0-beta.20",
+    "pg": "8.23.1"
+  }
+}

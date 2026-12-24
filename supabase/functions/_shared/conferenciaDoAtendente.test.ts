@@ -348,3 +348,16 @@ Deno.test("#809 data corrigida depois de perguntarmos o endereço também é peg
   // se fomos nós que falamos de outro dia, é outra conversa
   assertEquals(diaCorrigido([falou("sexta", 1), falou("E a volta, terça?", 2, "equipe"), falou("terça", 3)], "2026-12-11", "2026-12-10"), null);
 });
+
+Deno.test("#841 (69a9409c): dia da semana dito na véspera vira 'qual?' só com a chave ligada", () => {
+  const liga = { ...ctx, perguntaDiaDaVespera: true };
+  const sexta = [cli("quero uma passagem pra sexta")]; // quinta 10/12: "sexta" = amanhã 11/12
+  assertEquals(codigo(conferirPedidoDoAtendente(ida, sexta, ctx)), "ok"); // desligado: como antes
+  assertEquals(codigo(conferirPedidoDoAtendente(ida, sexta, liga)), "QUAL_DIA_DA_SEMANA");
+  assertEquals(codigo(conferirPedidoDoAtendente(ida, sexta, { ...liga, conferido: true })), "ok");
+  assertEquals(codigo(conferirPedidoDoAtendente(ida, [cli("quero uma passagem pra sexta dia 11")], liga)), "ok");
+  assertEquals(codigo(conferirPedidoDoAtendente(ida, [cli("quero uma passagem amanhã sexta-feira")], liga)), "ok");
+  // dito dois dias antes não é véspera
+  const quarta = { quem: "cliente", texto: "quero uma passagem pra sexta", em: "2026-12-09T13:00:00Z" };
+  assertEquals(codigo(conferirPedidoDoAtendente(ida, [quarta], { ...liga, hoje: "2026-12-09" })), "ok");
+});

@@ -115,7 +115,7 @@ export function lugaresContraOSentido(
     ladoDoDesembarque?: Lado | null;
   } = {},
 ): string | null {
-  if ((r.type ?? "passagem") === "encomenda") return null;
+  // encomenda entra (correções 6ffc6e98/a14c86c2, #841): embarque é onde ela está, desembarque é onde entrega
   // Para TRAVAR só valem sinais fortes (Retorno, aeroporto, BR, "São Luís", nome da cidade): nome de
   // bairro de São Luís também existe no interior ("Bairro São Francisco", em Pirapemas) — issue #426
   const fortes = { locaisDeOutros: ctx.locaisDeOutros };

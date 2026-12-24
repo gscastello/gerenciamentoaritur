@@ -28,7 +28,7 @@ begin
   exception when insufficient_privilege then null; end;
 
   -- 2) conversa mexida há menos de 10 min espera; parada entra, sem nome nem telefone
-  insert into bot_observations (conversation_id, author, content) values (v_conv, 'cliente', 'meu numero 98900000091');
+  insert into bot_observations (conversation_id, chatwoot_conversation_id, author, content) values (v_conv, 9900001, 'cliente', 'meu numero 98900000091');
   assert not exists (select 1 from fn_auditor_pendentes() where reservation_id = v_res), '2: conversa ativa espera';
   update bot_observations set created_at = now() - interval '20 minutes' where conversation_id = v_conv;
   assert exists (select 1 from fn_auditor_pendentes() where reservation_id = v_res), '2: conversa parada entra';

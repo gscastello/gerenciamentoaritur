@@ -9,10 +9,8 @@ import {
   mensagemDoTesteGeral,
   mudancaDaRevisao,
   podeReverter,
-  resumoDoTeste,
   rotuloDaOrigem,
   rotuloDoEstado,
-  rotuloDoRisco,
   separarLicoes,
 } from "../botAprendizado.js";
 
@@ -107,19 +105,20 @@ describe("sugestões de atualização do bot (conhecimento que não estagna)", (
     expect(g.paraRevisar.map((l) => l.id)).toEqual(["a"]);
     expect(g.emUso.map((l) => l.id)).toEqual(["b"]);
   });
-  it("aceitar troca o texto pela sugestão e limpa a sugestão", () => {
+  it("aceitar põe o texto sugerido em proposta (nunca direto em uso) e limpa a sugestão", () => {
     const m = mudancaDaRevisao(
       L({ content: "antigo", proposed_content: "novo" }),
       "aceitar_sugestao",
       { agora: "2026-10-30T00:00:00Z", ator: "u1" },
     );
     expect(m).toMatchObject({
-      status: "ativa",
+      status: "proposta",
       content: "novo",
       proposed_content: null,
       proposed_at: null,
-      needs_review: false,
-      reviewed_by: "u1",
+      needs_review: true,
+      reviewed_by: null,
+      reviewed_at: null,
     });
   });
   it("manter descarta a sugestão e não mexe no texto", () => {
@@ -188,20 +187,6 @@ describe("painel das lições (P4)", () => {
     expect(rotuloDoEstado(L({ status: "xyz" }))).toBe("Sem estado");
     expect(rotuloDaOrigem("dono")).toBe("Ensinada pelo dono");
     expect(rotuloDaOrigem(undefined)).toBe("Aprendida pela IA");
-    expect(rotuloDoRisco("critico")).toBe("Risco crítico");
-    expect(rotuloDoRisco(null)).toBe("Risco não avaliado");
-  });
-
-  it("resumo do teste: sem teste, aprovada e reprovada com motivos", () => {
-    expect(resumoDoTeste(L({})).ok).toBeNull();
-    expect(resumoDoTeste(L({ teste: { aprovado: true, motivos: [] } })).texto).toBe(
-      "Teste: aprovada",
-    );
-    const r = resumoDoTeste(
-      L({ teste: { aprovado: false, motivos: ["duplica outra lição", ""] } }),
-    );
-    expect(r.ok).toBe(false);
-    expect(r.motivos).toEqual(["duplica outra lição"]);
   });
 
   it("filtros: nunca revisadas, por estado, e contagens", () => {

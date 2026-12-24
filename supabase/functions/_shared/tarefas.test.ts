@@ -1,5 +1,5 @@
 import { assert, assertEquals, assertRejects } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { comTarefa, type DepsTarefa } from "./tarefas.ts";
+import { comTarefa, type DepsTarefa, registrarFalhaDeComunicacao } from "./tarefas.ts";
 import { erroCurto } from "./tarefaPura.ts";
 
 function fakes(quebra?: "iniciar" | "terminar") {
@@ -55,4 +55,15 @@ Deno.test("erro sai sem telefone, e-mail e com corte", () => {
   assert(!/\d{8}/.test(e) && !e.includes("@"));
   assertEquals(e.length, 200);
   assertEquals(erroCurto("status 500"), "status 500");
+});
+
+Deno.test("comunicação: envio falhou depois de gravar agenda o reenvio do mesmo texto, com erro sem número", async () => {
+  const chamadas: unknown[][] = [];
+  const deps = { agendar: (c: string, d: Record<string, unknown>) => (chamadas.push([c, d]), Promise.resolve()) };
+  await registrarFalhaDeComunicacao("conv-1", "42", { chatwoot: 7, texto: "Confirmado", botoes: false, feitos: 2 }, new Error("falhou para 5598999990000"), deps);
+  assertEquals(chamadas, [["op:conv-1:42", { conversation_id: "conv-1", chatwoot: 7, texto: "Confirmado", botoes: false, feitos: 2, erro: "falhou para [número]" }]]);
+});
+
+Deno.test("comunicação: falha ao agendar nunca lança", async () => {
+  await registrarFalhaDeComunicacao("conv-1", "42", { chatwoot: 7, texto: "x", botoes: false, feitos: 1 }, new Error("x"), { agendar: () => Promise.reject(new Error("rede")) });
 });

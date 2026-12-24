@@ -74,6 +74,13 @@ const CASOS: Record<string, Caso> = {
     falas: [{ quem: "cliente", texto: "Vou querer uma amanhã para São Luís.", em: em("2026-03-19", "09:46") }],
     marcaEm: em("2026-03-19", "09:50"),
     leitura: [{ tipo: "passagem", data: "2026-03-20", direcao: "ida", ponto: "outro", endereco: "do lado da delegacia", desembarque: "Pirapemas", quantidade: 1 }],
+    // ninguém escreveu a cidade: ela vale pelo costume (#841: cidade lida sem prova sai e vira pergunta)
+    rpc: {
+      rpc_endereco_de_costume: {
+        success: true,
+        volta: { route_point_code: "pirapemas", route_point_name: "Pirapemas", neighborhood: null, detail: "do lado da delegacia", dropoff_location: null },
+      },
+    },
   },
   "5b2533a6": {
     nome: "'ida pra Cantanhede' com embarque em Cantanhede",

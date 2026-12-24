@@ -56,3 +56,23 @@ Deno.test("#825 reserva de número de teste sai marcada (teste_equipe); a dos ou
   const outro = await esperar(undefined);
   assertEquals([outro?.origem, outro !== undefined && "teste_equipe" in outro], ["agente", false]);
 });
+
+Deno.test("#841 lista de espera nunca manda preço 0 ao banco (p_unit_price nulo, sem R$ 0)", async () => {
+  let args: Linha | undefined;
+  usarBanco({
+    tabelas: { users: [{ id: "bot", name: "Bot WhatsApp" }] },
+    rpc: {
+      fn_effective_attendance_mode: "ia",
+      rpc_bot_criar_reserva: (corpo: Linha) => {
+        args = corpo.p_args;
+        return { success: true, reservation_id: "r1" };
+      },
+    },
+  });
+  const ctx = { conversationId: "w1", telefone: FALSO, mensagemId: 1, hoje: "2030-01-01", escrita: { esperou: false } } as never;
+  await runWithBotContext(
+    { chatwootConversationId: 1, conversationId: "w1", shadow: false, piloto: true },
+    () => executarFerramenta("entrar_na_lista_de_espera", { data: "2030-01-10", direcao: "ida", quantidade: 1, nome_cliente: "Teste" }, ctx),
+  );
+  assertEquals([args?.p_status, args?.p_unit_price], ["espera", null]);
+});

@@ -21,6 +21,7 @@ import {
   respostaDaFala,
   textoParaFalar,
 } from "../../domain/assistente.js";
+import { useAreaVisivel } from "../../hooks/useAreaVisivel.js";
 import { useLeituraEmVoz } from "../../hooks/useVoz.js";
 import { mensagemAmigavel } from "../../lib/erros.js";
 import { FadeIn, Skeleton, useReducedMotion } from "../../ui/motion/index.js";
@@ -30,30 +31,6 @@ import { Campo } from "./Campo.jsx";
 import { CartaoDeAcao, CartaoDeCorrecao } from "./Cartoes.jsx";
 import { CorrecoesDoClaude } from "./CorrecoesDoClaude.jsx";
 import { useConversaDoAssistente } from "./contexto.jsx";
-
-/**
- * A área que sobra acima do teclado. No iPhone o teclado cobre o que está preso embaixo; a altura
- * visível (visualViewport) mantém o campo sempre à vista.
- */
-function useAreaVisivel() {
-  const [area, setArea] = useState(null);
-  useEffect(() => {
-    const vv = window.visualViewport;
-    if (!vv) return undefined;
-    const medir = () => {
-      const comTeclado = window.innerHeight - vv.height > 120;
-      setArea({ altura: vv.height, topo: vv.offsetTop, comTeclado });
-    };
-    medir();
-    vv.addEventListener("resize", medir);
-    vv.addEventListener("scroll", medir);
-    return () => {
-      vv.removeEventListener("resize", medir);
-      vv.removeEventListener("scroll", medir);
-    };
-  }, []);
-  return area;
-}
 
 function saudacao(nome) {
   const h = Number(
@@ -263,6 +240,11 @@ export default function Painel({ estado, nome, pendencias, onFechar, onIrPendenc
     if (!pedido || pensando || enviados.current.has(pedido.at)) return;
     enviados.current.add(pedido.at);
     pedidoEnviado();
+    // `preencher`: só põe o texto na entrada (sugestões do painel); a pessoa decide se manda
+    if (pedido.preencher) {
+      setRascunho((r) => ({ texto: pedido.texto, n: r.n + 1 }));
+      return;
+    }
     mandar(pedido.texto, {
       contexto: pedido.contexto,
       pendencia: pedido.pendencia,

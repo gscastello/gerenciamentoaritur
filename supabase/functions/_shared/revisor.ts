@@ -17,6 +17,7 @@ import { embarqueNoCaminhoDe } from "./embarqueNoCaminho.ts";
 import { enderecoTrocado, mensagemDeConfirmacao, mensagemDeSoma, type ReservaParaConfirmar } from "./confirmacaoAoCliente.ts";
 import {
   achadosValidos,
+  cidadeDaVoltaContraAsPistas,
   ASSUNTO_DIA_OU_SENTIDO,
   cancelamentosValidos,
   type Correcao,
@@ -36,7 +37,8 @@ import {
   podeTriar,
   triagemLimpa,
 } from "./revisaoPura.ts";
-import { falhaDoServicoDaIa, sistemaComCache, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
+import { cidadeDaVoltaPelasPistas, cidadeEscritaPeloCliente, falhaDoServicoDaIa, sistemaComCache, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
+import { lugaresNasCidades } from "./precoDoPedido.ts";
 import { situacaoDaIa } from "./rascunhoReserva.ts";
 import { SemLeituraGuardada, semCusto } from "./semCusto.ts";
 import {
@@ -98,7 +100,7 @@ async function tetoDoMes(): Promise<number> {
  * as que existiam e não estavam canceladas naquele instante.
  * shortcut: dia, ponto e quantidade são os de hoje; reconstruir pela auditoria se um caso depender disso.
  */
-async function reservasDoCliente(customerId: string, hoje: string, botId: string | null, ate?: string) {
+export async function reservasDoCliente(customerId: string, hoje: string, botId: string | null, ate?: string) {
   const q = supabaseAdmin
     .from("reservations")
     .select(
@@ -128,6 +130,20 @@ async function reservasDoCliente(customerId: string, hoje: string, botId: string
     criada_em: r.created_at,
     _bruta: r,
   }));
+}
+
+/** Cidade das OUTRAS reservas do cliente (Volta pelo ponto, Ida pelo destino), sem a revisada — issue #841. */
+async function cidadesDasOutrasReservas(customerId: string, semId: string, ate?: string): Promise<string[]> {
+  const q = supabaseAdmin
+    .from("reservations")
+    .select("dropoff_area, route_points(code), trips!inner(direction)")
+    .eq("customer_id", customerId)
+    .neq("id", semId)
+    .is("deleted_at", null);
+  const { data } = await (ate ? q.lt("created_at", ate) : q).order("created_at", { ascending: false }).limit(60);
+  return ((data ?? []) as Linha[])
+    .map((r) => (r.trips?.direction === "volta" ? r.route_points?.code : r.dropoff_area))
+    .filter((c): c is string => c === "pirapemas" || c === "cantanhede");
 }
 
 /** Conversa do passageiro (14 dias): o texto todo para o modelo e só cliente+equipe para a prova. */
@@ -373,7 +389,7 @@ async function abrirPendencia(customerId: string, telefone: string, detalhe: str
 }
 
 /** Aviso de ação do bot ao cliente (mesma chave das confirmações). Falha não desfaz a alteração. */
-async function avisarTexto(chatwoot: number, texto: string): Promise<boolean> {
+export async function avisarTexto(chatwoot: number, texto: string): Promise<boolean> {
   try {
     if (!(await avisoLigado())) return false;
     await chatwootClient.postMessage(chatwoot, texto);
@@ -389,7 +405,7 @@ async function avisoLigado(): Promise<boolean> {
   return data?.value?.ativo !== false;
 }
 
-async function avisarCliente(chatwoot: number, reservas: ReservaRevisada[], nome: string | null, hoje: string) {
+export async function avisarCliente(chatwoot: number, reservas: ReservaRevisada[], nome: string | null, hoje: string) {
   const { data: cfg } = await supabaseAdmin.from("settings").select("value").eq("key", "agendado_confirmacao").maybeSingle();
   if (cfg?.value?.ativo === false) return;
   const { data: pontos } = await supabaseAdmin.from("route_points").select("code, name").is("deleted_at", null);
@@ -701,6 +717,25 @@ export async function revisarCliente(
       }
       if (observacoes) pendenciasTexto.push(`Observação do revisor: ${observacoes}`);
       urgente = pendenciaDeDiaOuSentido(decisao.pendencias, ativas, hoje);
+      // 2b) a cidade da Volta conferida pelo código, não só pela leitura (issue #841)
+      const textosDoCliente = conversa.falas.filter((f) => f.quem !== "equipe").map((f) => f.texto);
+      const cidadeEscrita = cidadeEscritaPeloCliente(textosDoCliente);
+      for (const x of outro || cidadeEscrita ? [] : restantes) {
+        if (x.tipo !== "passagem" || x.direcao !== "volta" || decisao.correcoes.some((c) => c.reserva_id === x.id && c.ponto)) continue;
+        const pontoMudadoPelaEquipe = !!naMao[x.id]?.ponto;
+        if (pontoMudadoPelaEquipe || !x.embarque) continue;
+        const pistas = cidadeDaVoltaPelasPistas({
+          textoDoEmbarque: x.embarque,
+          lugares: await lugaresNasCidades(x.embarque),
+          historico: await cidadesDasOutrasReservas(customerId, x.id, ate),
+          textosAntigos: textosDoCliente,
+        });
+        const pendencia = cidadeDaVoltaContraAsPistas(x, { cidadeEscrita, pistas, pontoMudadoPelaEquipe });
+        if (!pendencia) continue;
+        evento("revisor_cidade_contra_as_pistas", { reserva: x.id, ponto: x.ponto, pistas: pistas?.cidade ?? null });
+        pendenciasTexto.push(pendencia);
+        if (x.data === hoje) urgente = true;
+      }
     }
 
     // 3) preço pela tabela, com os dados já corrigidos

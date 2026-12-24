@@ -1,4 +1,5 @@
 import { Activity, RefreshCw } from "lucide-react";
+import { useState } from "react";
 import {
   resumoDeMensagens,
   resumoDeOperacoes,
@@ -11,11 +12,14 @@ import {
 import { haQuantoTempo } from "../../domain/botAprendizado.js";
 import { dolar } from "../../domain/custoDaIa.js";
 import { useArionPainel } from "../../hooks/useArionPainel.js";
+import { useSettings } from "../../hooks/useSettings.js";
 import { mensagemAmigavel } from "../../lib/erros.js";
 import { FadeIn, Skeleton, Stagger } from "../../ui/motion/index.js";
 import { useAbrirAssistente } from "../assistente/contexto.jsx";
 import { C, Card, ErrorBanner, Pill } from "../tabShared.jsx";
 import CartaoBairrosSemMapeamento from "./CartaoBairrosSemMapeamento.jsx";
+import CartaoDesempenhoArion from "./CartaoDesempenhoArion.jsx";
+import CartaoExcecaoDePreco from "./CartaoExcecaoDePreco.jsx";
 
 // Fase 6 do Arion 2.0: visão geral só de leitura. Cada cartão mostra o que o banco mede; o que
 // ainda não é medido aparece dito, nunca como zero.
@@ -72,6 +76,61 @@ function Esqueleto() {
   );
 }
 
+const PAPEIS_DA_TELA = [
+  ["admin", "Administrador"],
+  ["atendente", "Atendimento"],
+  ["financeiro", "Financeiro"],
+];
+
+// Quem vê a tela ARION (chave `arion_tela`). Só admin grava (RLS); o admin sempre vê.
+function QuemVeATela() {
+  const cfg = useSettings();
+  const [erro, setErro] = useState("");
+  const papeis = cfg.arionTela;
+  const alternar = async (papel) => {
+    setErro("");
+    const novos = papeis.includes(papel) ? papeis.filter((p) => p !== papel) : [...papeis, papel];
+    try {
+      await cfg.setArionTela(novos);
+    } catch (e) {
+      setErro(mensagemAmigavel(e, "Não foi possível salvar (só admin)."));
+    }
+  };
+  return (
+    <fieldset
+      className="rounded-lg p-3 mb-3 border-0 m-0"
+      style={{ background: C.panel2 }}
+      data-testid="arion-quem-ve"
+    >
+      <legend className="text-[13px] font-semibold" style={{ color: C.ink }}>
+        Quem vê a tela ARION
+      </legend>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1">
+        {PAPEIS_DA_TELA.map(([papel, rotulo]) => (
+          <label
+            key={papel}
+            className="flex items-center gap-2 text-xs min-h-[36px]"
+            style={{ color: C.inkSoft }}
+          >
+            <input
+              type="checkbox"
+              checked={papel === "admin" || papeis.includes(papel)}
+              disabled={papel === "admin" || cfg.saving || cfg.loading}
+              onChange={() => alternar(papel)}
+            />
+            {rotulo}
+          </label>
+        ))}
+      </div>
+      {erro && (
+        <ErrorBanner onDismiss={() => setErro("")} className="mt-2">
+          {erro}
+        </ErrorBanner>
+      )}
+    </fieldset>
+  );
+}
+
 export default function SistemaArion({ modoAtendimento, onIrPara }) {
   const { dados, carregando, erro, recarregar } = useArionPainel(7);
   const { abrir: abrirAssistente } = useAbrirAssistente();
@@ -105,6 +164,8 @@ export default function SistemaArion({ modoAtendimento, onIrPara }) {
       <p className="text-xs mb-3" style={{ color: C.inkSoft }}>
         Como o atendente automático está indo nos últimos 7 dias.
       </p>
+
+      <QuemVeATela />
 
       {erro && (
         <ErrorBanner onRetry={recarregar} className="mb-3">
@@ -327,11 +388,16 @@ export default function SistemaArion({ modoAtendimento, onIrPara }) {
             )}
           </div>
 
+          <CartaoDesempenhoArion />
+
+          <CartaoExcecaoDePreco />
+
           <CartaoBairrosSemMapeamento />
 
           <p className="text-[11px] mt-4" style={{ color: C.inkFaint }}>
-            Ainda não medido: consumo de tokens, custo por operação e uso de ferramentas.
-            Integrações: só o horário da última mensagem recebida.
+            Não aparece neste painel: consumo de tokens e uso de ferramentas (custo com IA e custo
+            por operação estão no cartão de desempenho). Integrações: só o horário da última
+            mensagem recebida.
           </p>
         </FadeIn>
       )}

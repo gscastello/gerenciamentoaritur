@@ -54,8 +54,10 @@ em **Ajustes → Siri** deixe **Permitir Siri Bloqueado** ligado.
   e `rpc_revogar_chave_assistente`, só para a equipe.
 - Resposta sempre `200 { fala }`, com `continuar: "sim"` só quando é para ouvir de novo (o "Se" do atalho
   compara o Texto com "sim"; sem o campo, o Texto fica vazio e o atalho termina): a Siri lê até os erros.
-- Conversa e proposta pendente em `assistente_voz_sessao` (10 min). `ehConfirmacao` /
-  `ehRecusa` (módulo puro `assistentePuro.ts`) decidem o "sim" e o "não".
+- Conversa e ids das propostas pendentes em `assistente_voz_sessao` (10 min); a proposta em si fica em
+  `assistente_propostas` e o banco a executa por id (`rpc_assistente_decidir`). `classificarResposta`
+  (`confirmacaoDaPropostaPura.ts`) decide pela fala inteira: só o "sim" grava, "não" recusa, dúvida pergunta
+  "Para gravar, diga só: sim.", correção ou outro pedido segue para a IA. Chave `somente_leitura` não grava.
 - Usa o mesmo assistente da aba (`_shared/assistente.ts`) no **modo voz** (frases curtas, sem
   listas, termina em "Confirma?"), o mesmo teto de gasto e o mesmo registro de uso.
 - O banco é lido como servidor; o que o papel da pessoa não pode ver (conversa do WhatsApp só

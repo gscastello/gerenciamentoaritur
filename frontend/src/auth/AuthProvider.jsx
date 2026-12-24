@@ -13,6 +13,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { apagarConversas } from "../lib/conversaDoAssistente.js";
 import { apagarCopias, lerCopia, salvarCopia, semRede } from "../lib/copiaOffline.js";
 import { logTecnico } from "../lib/erros.js";
 import { setRememberMe, supabase } from "../lib/supabaseClient.js";
@@ -138,7 +139,10 @@ export function AuthProvider({ children }) {
       }
       setSession(null);
       setProfile(null);
-      if (event === "SIGNED_OUT") apagarCopias();
+      if (event === "SIGNED_OUT") {
+        apagarCopias();
+        apagarConversas();
+      }
     });
 
     return () => {
@@ -160,6 +164,7 @@ export function AuthProvider({ children }) {
   const signOut = useCallback(async () => {
     await usersService.signOut();
     apagarCopias(); // aparelho compartilhado: a cópia da Agenda sai junto
+    apagarConversas(); // e a conversa do assistente com os cartões
     setRememberMe(true); // volta ao padrão pro próximo login (não herda "não lembrar" de um dispositivo compartilhado)
   }, []);
 

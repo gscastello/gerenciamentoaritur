@@ -1,7 +1,7 @@
 // Livro-razão das tarefas da máquina (database/162) — PURO, sem rede. Espelha o gatilho do banco.
 
 export const TIPOS_DE_TAREFA = [
-  "lembrete_rodada", "sentinela_rodada", "revisor_rodada", "reconciliar_operacao", "mensagem_parada", "rotina_sem_rodar",
+  "lembrete_rodada", "sentinela_rodada", "revisor_rodada", "reconciliar_operacao", "mensagem_parada", "rotina_sem_rodar", "auditor", "comunicacao",
 ] as const;
 export type TipoDeTarefa = (typeof TIPOS_DE_TAREFA)[number];
 
@@ -67,3 +67,6 @@ export function erroCurto(erro: unknown): string {
     .replace(/\+?\d[\d\s().-]{6,}\d/g, (m) => (m.replace(/\D/g, "").length >= 8 ? "[número]" : m))
     .slice(0, 200);
 }
+
+/** Chave da tarefa de comunicação: uma por mensagem do cliente (só ids, nunca telefone nem texto). */
+export const chaveDaComunicacao = (conversationId: string, mensagemId: string): string => `op:${conversationId}:${mensagemId}`;

@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { chaveDaRodada, classificar, ESTADOS_DA_TAREFA, podeTransicionar, proximaTentativa } from "./tarefaPura.ts";
+import { chaveDaComunicacao, chaveDaRodada, classificar, ESTADOS_DA_TAREFA, TIPOS_DE_TAREFA, podeTransicionar, proximaTentativa } from "./tarefaPura.ts";
 
 const agora = new Date("2026-12-15T15:00:00Z");
 const c = { tentativas: 1, max: 3, agora, proximaEm: null };
@@ -51,4 +51,16 @@ Deno.test("chave da rodada: hora de São Luís, blocos de 5 min", () => {
   assertEquals(chaveDaRodada("sentinela_rodada", new Date("2026-12-16T02:30:00Z")), "sentinela_rodada:2026-12-15T23:30");
   // meia-noite local vira 00, não 24
   assertEquals(chaveDaRodada("sentinela_rodada", new Date("2026-12-16T03:01:00Z")), "sentinela_rodada:2026-12-16T00:00");
+});
+
+Deno.test("chave da comunicação: uma por conversa e mensagem", () => {
+  assertEquals(chaveDaComunicacao("c1", "9"), "op:c1:9");
+});
+
+Deno.test("TIPOS_DE_TAREFA espelha o check do banco (198, que mantém os da 173)", async () => {
+  const sql = await Deno.readTextFile(new URL("../../../database/198-tarefa-de-comunicacao.sql", import.meta.url));
+  const lista = /check \(tipo in \(([^)]*)\)\)/.exec(sql)![1];
+  const doBanco = [...lista.matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
+  assertEquals([...TIPOS_DE_TAREFA].sort(), doBanco);
+  assert(TIPOS_DE_TAREFA.includes("auditor"));
 });

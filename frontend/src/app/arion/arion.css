@@ -1,0 +1,764 @@
+/* Tela ARION (issue #841). Tudo escopado em .arion-tela; as variáveis --arion-* vêm de domain/arionPaleta.js.
+   Movimento só em transform/opacity; prefers-reduced-motion desliga tudo e cada estado continua legível parado. */
+
+.arion-tela {
+  background: var(--arion-fundo);
+  color: var(--arion-texto);
+}
+
+.arion-tela .arion-personagem {
+  display: block;
+  overflow: visible;
+  /* cor da luz do estado (local; o âmbar vira laranja só em atenção) */
+  --luz: var(--arion-ambar);
+}
+.arion-tela .arion-personagem[data-tamanho="compacto"] {
+  overflow: hidden;
+}
+.arion-tela .arion-personagem[data-estado="atencao"] {
+  --luz: var(--arion-laranja);
+}
+
+.arion-tela .p-olho {
+  fill: var(--luz);
+}
+.arion-tela .p-halo-cor {
+  stop-color: var(--luz);
+}
+.arion-tela .p-aro {
+  stroke: var(--luz);
+  stroke-opacity: 0.35;
+}
+.arion-tela .p-barra {
+  fill: var(--luz);
+}
+.arion-tela .p-peito {
+  fill: var(--luz);
+  opacity: 0.45;
+}
+.arion-tela .p-anel,
+.arion-tela .p-arco {
+  stroke: var(--luz);
+}
+.arion-tela .p-selo-ambar {
+  fill: var(--arion-ambar);
+}
+.arion-tela .p-selo-laranja {
+  fill: var(--arion-laranja);
+}
+.arion-tela .p-selo-tinta {
+  stroke: var(--arion-texto-sobre-ambar);
+}
+.arion-tela .p-selo-tinta-fill {
+  fill: var(--arion-texto-sobre-ambar);
+}
+.arion-tela .p-selo-tinta-laranja {
+  stroke: var(--arion-texto-sobre-laranja);
+}
+.arion-tela .p-selo-tinta-laranja-fill {
+  fill: var(--arion-texto-sobre-laranja);
+}
+
+/* Transformações de elementos SVG: caixa do próprio elemento, origem no centro. */
+.arion-tela .p-olhos,
+.arion-tela .p-barra,
+.arion-tela .p-anel,
+.arion-tela .p-arco,
+.arion-tela .p-selo,
+.arion-tela .p-varredura {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.arion-tela .p-figura {
+  transform-box: view-box;
+  transform-origin: 80px 180px;
+}
+
+/* Tudo que é de estado começa apagado; o estado liga o que precisa. */
+.arion-tela .p-barras,
+.arion-tela .p-anel,
+.arion-tela .p-arco,
+.arion-tela .p-selo {
+  opacity: 0;
+}
+.arion-tela .p-halo {
+  opacity: 0.8;
+}
+
+/* ocioso: respira devagar e pisca raro */
+.arion-tela [data-estado="ocioso"] .p-figura {
+  animation: arion-respirar 5.5s ease-in-out infinite;
+}
+.arion-tela [data-estado="ocioso"] .p-olhos {
+  animation: arion-piscar 7s ease-in-out infinite;
+}
+
+/* ouvindo: anel que segue o nível de voz (--arion-nivel de 0 a 1) */
+.arion-tela [data-estado="ouvindo"] .p-anel {
+  opacity: calc(0.35 + var(--arion-nivel, 0) * 0.65);
+  transform: scale(calc(1 + var(--arion-nivel, 0) * 0.1));
+  transition: transform 120ms var(--ease-out-quart, ease-out), opacity 120ms linear;
+}
+.arion-tela [data-estado="ouvindo"] .p-anel-2 {
+  opacity: calc(0.15 + var(--arion-nivel, 0) * 0.4);
+  transform: scale(calc(1 + var(--arion-nivel, 0) * 0.16));
+}
+.arion-tela [data-estado="ouvindo"] .p-figura {
+  animation: arion-respirar 3.2s ease-in-out infinite;
+}
+
+/* pensando: os olhos varrem o visor */
+.arion-tela [data-estado="pensando"] .p-varredura {
+  animation: arion-varrer 1.8s ease-in-out infinite alternate;
+}
+
+/* respondendo: barras curtas no lugar dos olhos */
+.arion-tela [data-estado="respondendo"] .p-olhos,
+.arion-tela [data-estado="respondendo"] .p-halo {
+  opacity: 0;
+}
+.arion-tela [data-estado="respondendo"] .p-barras {
+  opacity: 1;
+}
+.arion-tela [data-estado="respondendo"] .p-barra {
+  animation: arion-barra 0.9s ease-in-out infinite alternate;
+}
+
+/* executando: arco girando em volta */
+.arion-tela [data-estado="executando"] .p-arco {
+  opacity: 0.95;
+  animation: arion-girar 1.4s linear infinite;
+}
+.arion-tela [data-estado="executando"] .p-anel-2 {
+  opacity: 0.2;
+}
+
+/* aguardando: brilho fixo mais forte e a marca "?" */
+.arion-tela [data-estado="aguardando"] .p-halo {
+  opacity: 1;
+}
+.arion-tela [data-estado="aguardando"] .p-selo-pergunta {
+  opacity: 1;
+  animation: arion-selo 320ms var(--ease-out-quart, ease-out) both;
+}
+
+/* concluído: o traço de confirmação aparece uma vez e fica */
+.arion-tela [data-estado="concluido"] .p-selo-check {
+  opacity: 1;
+  animation: arion-selo 360ms var(--ease-out-quart, ease-out) both;
+}
+
+/* atenção: laranja, selo e um tremor curto uma vez */
+.arion-tela [data-estado="atencao"] .p-selo-atencao {
+  opacity: 1;
+  animation: arion-selo 320ms var(--ease-out-quart, ease-out) both;
+}
+.arion-tela [data-estado="atencao"] .p-figura {
+  animation: arion-tremer 420ms ease-in-out 1;
+}
+
+@keyframes arion-respirar {
+  50% {
+    transform: scale(1.012) translateY(-1px);
+  }
+}
+@keyframes arion-piscar {
+  0%,
+  94%,
+  100% {
+    transform: scaleY(1);
+  }
+  97% {
+    transform: scaleY(0.1);
+  }
+}
+@keyframes arion-varrer {
+  from {
+    transform: translateX(-5px);
+  }
+  to {
+    transform: translateX(5px);
+  }
+}
+@keyframes arion-barra {
+  from {
+    transform: scaleY(0.45);
+  }
+  to {
+    transform: scaleY(1.25);
+  }
+}
+@keyframes arion-girar {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes arion-selo {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+@keyframes arion-tremer {
+  20% {
+    transform: translateX(-2.5px);
+  }
+  45% {
+    transform: translateX(2.5px);
+  }
+  70% {
+    transform: translateX(-1.5px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arion-tela .arion-personagem *,
+  .arion-tela .arion-personagem {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Histórico (passo 3.2): folha dentro de .arion-tela. Alvos de toque >= 44 px. */
+.arion-tela.arion-hist {
+  padding: 4px 12px 12px;
+  border-radius: 20px;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+.arion-tela .arion-hist-secao {
+  margin-top: 16px;
+}
+.arion-tela .arion-hist-titulo {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--arion-ambar);
+  margin: 0 0 6px;
+}
+.arion-tela .arion-hist-dia {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--arion-texto-suave);
+  margin: 10px 0 4px;
+}
+.arion-tela .arion-hist-lista,
+.arion-tela .arion-hist-falas {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.arion-tela .arion-hist-item {
+  background: var(--arion-superficie-alta);
+  border: 1px solid var(--arion-borda);
+  border-radius: 14px;
+  padding: 10px 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.arion-tela .arion-hist-item-conversa {
+  padding: 0;
+}
+.arion-tela .arion-hist-linha {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  text-align: left;
+  background: none;
+  border: 0;
+  color: inherit;
+  border-radius: 14px;
+  cursor: pointer;
+}
+.arion-tela .arion-hist-linha .arion-hist-resumo {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.arion-tela .arion-hist-resumo {
+  margin: 0;
+  font-size: 14px;
+  color: var(--arion-texto);
+}
+.arion-tela .arion-hist-meta {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--arion-texto-suave);
+}
+.arion-tela .arion-hist-aviso {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--arion-laranja);
+}
+.arion-tela .arion-hist-faixa {
+  border: 1px solid var(--arion-laranja);
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin: 8px 0 0;
+}
+.arion-tela .arion-hist-falas {
+  padding: 0 12px 10px;
+}
+.arion-tela .arion-hist-fala {
+  display: grid;
+  gap: 1px;
+  font-size: 14px;
+  color: var(--arion-texto);
+}
+.arion-tela .arion-hist-vazio {
+  text-align: center;
+  padding: 24px 8px;
+  color: var(--arion-texto-suave);
+}
+.arion-tela .arion-hist-esqueleto {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+.arion-tela .arion-hist-botao {
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--arion-ambar);
+  color: var(--arion-texto-sobre-ambar);
+  font-weight: 600;
+  cursor: pointer;
+}
+.arion-tela .arion-hist-linha:focus-visible,
+.arion-tela .arion-hist-botao:focus-visible {
+  outline: 2px solid var(--arion-ambar);
+  outline-offset: 2px;
+}
+
+/* ---- Cabeçalho, boas-vindas, acessos e controles (passo 3.3) ---- */
+.arion-tela .ar-cabecalho {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--arion-superficie);
+  border-bottom: 1px solid var(--arion-borda);
+}
+.arion-tela .ar-cabecalho-personagem {
+  flex: none;
+  display: inline-flex;
+}
+.arion-tela .ar-cabecalho-texto {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.arion-tela .ar-nome {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  color: var(--arion-texto);
+}
+.arion-tela .ar-estado {
+  display: block;
+  font-size: 13px;
+  line-height: 1.3;
+  color: var(--arion-texto-suave);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.arion-tela .ar-chip-nivel {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 44vw;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--arion-borda);
+  background: var(--arion-superficie-alta);
+  color: var(--arion-texto);
+  font-size: 12px;
+  line-height: 1.2;
+}
+.arion-tela .ar-chip-ponto {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--arion-ambar);
+}
+.arion-tela .ar-chip-nivel[data-nivel="consulta"] .ar-chip-ponto,
+.arion-tela .ar-chip-nivel[data-nivel="supervisao"] .ar-chip-ponto {
+  background: transparent;
+  border: 2px solid var(--arion-ambar);
+}
+.arion-tela .ar-chip-nivel[data-nivel="execucao"] .ar-chip-ponto {
+  background: var(--arion-laranja);
+}
+.arion-tela .ar-quebra {
+  display: none;
+}
+@media (max-width: 480px) {
+  .arion-tela .ar-cabecalho {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .arion-tela .ar-estado {
+    white-space: normal;
+  }
+  .arion-tela .ar-quebra {
+    display: block;
+    order: 1;
+    flex: 0 0 100%;
+    height: 0;
+  }
+  .arion-tela .ar-chip-nivel {
+    order: 2;
+    max-width: calc(100% - 52px);
+    margin-left: 52px;
+    font-size: 12px;
+  }
+}
+.arion-tela .ar-icone {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--arion-texto);
+}
+.arion-tela .ar-icone:hover {
+  background: var(--arion-superficie-alta);
+}
+.arion-tela :is(.ar-icone, .ar-sugestao, .ar-acesso, .ar-botao-2):focus-visible {
+  outline: 2px solid var(--arion-ambar);
+  outline-offset: 2px;
+}
+
+.arion-tela .ar-boasvindas {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  /* folga embaixo: a última sugestão rola até ficar livre da entrada fixa */
+  padding: 20px 16px 32px;
+  scroll-margin-bottom: 32px;
+  text-align: center;
+}
+.arion-tela .ar-saudacao {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--arion-texto);
+}
+.arion-tela .ar-mensagem {
+  max-width: 34ch;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--arion-texto-suave);
+}
+.arion-tela .ar-sugestoes {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.arion-tela .ar-sugestao {
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid var(--arion-borda-campo);
+  background: var(--arion-superficie);
+  color: var(--arion-texto);
+  font-size: 14px;
+}
+.arion-tela .ar-sugestao:hover {
+  border-color: var(--arion-ambar);
+}
+
+.arion-tela .ar-acessos {
+  display: flex;
+  gap: 8px;
+  padding: 8px 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.arion-tela .ar-acessos::-webkit-scrollbar {
+  display: none;
+}
+.arion-tela .ar-acesso {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--arion-texto-suave);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.arion-tela .ar-acesso:hover {
+  background: var(--arion-superficie-alta);
+  color: var(--arion-texto);
+}
+
+.arion-tela.ar-controles {
+  display: grid;
+  gap: 16px;
+  padding: 12px 14px 8px;
+  border-radius: 20px;
+  background: var(--arion-superficie);
+}
+.arion-tela .ar-controles-titulo {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--arion-ambar);
+  margin-bottom: 4px;
+}
+.arion-tela .ar-controles-agora {
+  font-size: 15px;
+  color: var(--arion-texto);
+}
+.arion-tela .ar-niveis {
+  display: grid;
+  gap: 10px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.arion-tela .ar-niveis li {
+  display: grid;
+  font-size: 14px;
+  color: var(--arion-texto);
+  padding-left: 10px;
+  border-left: 2px solid var(--arion-borda);
+}
+.arion-tela .ar-niveis li[data-atual="sim"] {
+  border-left-color: var(--arion-ambar);
+}
+.arion-tela .ar-nivel-agora {
+  color: var(--arion-ambar);
+  font-size: 12px;
+}
+.arion-tela .ar-nivel-texto {
+  font-size: 13px;
+  color: var(--arion-texto-suave);
+}
+.arion-tela .ar-controles-acoes {
+  display: grid;
+  gap: 8px;
+}
+.arion-tela .ar-botao-2 {
+  min-height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--arion-borda-campo);
+  background: transparent;
+  color: var(--arion-texto);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* ---- Composição da tela (passo 3.4) ----
+   Celular: coluna única; cabeçalho preso sob o topo do app, entrada presa acima da barra de baixo (--barra) e do teclado.
+   A tela rola com a página; o pb-44 do App é cancelado aqui para a entrada assentar no fim. */
+.arion-tela.ar-tela {
+  --barra: 62px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "cab" "acessos" "centro";
+  grid-template-rows: auto auto minmax(0, 1fr);
+  min-height: calc(100dvh - var(--topo-h, 0px) - var(--barra) - env(safe-area-inset-bottom));
+  margin: -1rem 0 -11rem;
+}
+.arion-tela .ar-area-cabecalho {
+  grid-area: cab;
+  position: sticky;
+  top: var(--topo-h, 0px);
+  z-index: 6;
+}
+.arion-tela .ar-area-acessos {
+  grid-area: acessos;
+  border-bottom: 1px solid var(--arion-borda);
+}
+.arion-tela .ar-area-centro {
+  grid-area: centro;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.arion-tela .ar-conversa {
+  flex: 1;
+  padding: 16px 14px calc(var(--barra) + env(safe-area-inset-bottom) + 16px);
+}
+.arion-tela .ar-fim {
+  scroll-margin-bottom: calc(var(--ar-entrada-baixo) + 100px);
+}
+.arion-tela .ar-entrada {
+  position: sticky;
+  bottom: var(--ar-entrada-baixo);
+  z-index: 5;
+  padding: 0 12px;
+}
+.arion-tela .ar-falha {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 8px 8px 8px 12px;
+  border-radius: 14px;
+  background: var(--arion-superficie-alta);
+  box-shadow: inset 0 0 0 1px var(--arion-laranja);
+  color: var(--arion-texto);
+  font-size: 14px;
+  transition: opacity var(--motion-fast, 120ms) var(--ease-in, ease-in);
+}
+.arion-tela .ar-chip-correcao {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 6px;
+  padding: 0 4px 0 12px;
+  border-radius: 14px;
+  background: var(--arion-superficie-alta);
+  box-shadow: inset 0 0 0 1px var(--arion-ambar);
+  color: var(--arion-texto);
+  font-size: 14px;
+}
+.arion-tela .ar-chip-correcao-texto {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.arion-tela .ar-nivel-nome {
+  display: block;
+}
+.arion-tela .ar-falha > svg {
+  flex: none;
+  color: var(--arion-laranja);
+}
+.arion-tela .ar-falha-texto {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-height: 720px) {
+  .arion-tela .ar-boasvindas {
+    padding-top: 8px;
+  }
+  .arion-tela .ar-boasvindas .arion-personagem {
+    width: 96px;
+    height: auto;
+  }
+}
+@media (min-width: 768px) {
+  .arion-tela.ar-tela {
+    --barra: 0px;
+    --ar-entrada-baixo: 16px !important;
+    grid-template-columns: minmax(0, 760px) 220px;
+    grid-template-areas: "cab cab" "centro acessos";
+    grid-template-rows: auto minmax(0, 1fr);
+    justify-content: center;
+    column-gap: 24px;
+    min-height: calc(100dvh - 24px);
+    margin: 0;
+  }
+  .arion-tela .ar-area-acessos {
+    position: sticky;
+    top: calc(var(--topo-h, 0px) + 72px);
+    align-self: start;
+    border: 0;
+    padding-top: 16px;
+  }
+  .arion-tela .ar-acessos {
+    flex-direction: column;
+    overflow: visible;
+    padding: 0;
+  }
+  .arion-tela .ar-acesso {
+    justify-content: flex-start;
+  }
+  .arion-tela .ar-conversa {
+    padding-bottom: 32px;
+  }
+}
+
+/* ---- Memória do Arion (passo 4.10) ---- */
+.arion-tela.ar-mem-folha {
+  padding: 12px 14px 8px;
+  border-radius: 20px;
+}
+.arion-tela .ar-mem {
+  display: grid;
+  gap: 12px;
+}
+.arion-tela .ar-mem-filtros {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.arion-tela .ar-mem-filtro {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--arion-texto-suave);
+}
+.arion-tela .ar-mem-filtro select {
+  min-height: 44px;
+  min-width: 0;
+  padding: 0 10px;
+  border-radius: 12px;
+  border: 1px solid var(--arion-borda-campo);
+  background: var(--arion-superficie-alta);
+  color: var(--arion-texto);
+  font-size: 14px;
+}
+.arion-tela .ar-mem-lista {
+  display: grid;
+  gap: 10px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.arion-tela .ar-mem-item {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--arion-borda);
+  background: var(--arion-superficie-alta);
+}
+.arion-tela .ar-mem-item[data-estado="arquivada"] {
+  opacity: 0.75;
+}
+.arion-tela .ar-mem-texto {
+  font-size: 15px;
+  color: var(--arion-texto);
+  overflow-wrap: anywhere;
+}
+.arion-tela .ar-mem-meta {
+  font-size: 12px;
+  color: var(--arion-texto-suave);
+}
+.arion-tela .ar-mem-acoes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 6px;
+}
+.arion-tela .ar-mem-vazio {
+  display: grid;
+  gap: 8px;
+  padding: 16px 4px;
+  font-size: 14px;
+  color: var(--arion-texto-suave);
+}

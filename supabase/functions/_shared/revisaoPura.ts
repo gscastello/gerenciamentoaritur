@@ -12,7 +12,7 @@
 
 import { normalizarTexto } from "./grafia.ts";
 import { lugaresContraOSentido, REGRA_DO_LUGAR } from "./ladoDaRota.ts";
-import { ehMarcaDeAgendado, ehMarcaDeCorrecao, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
+import { CIDADES_DA_VOLTA, ehMarcaDeAgendado, ehMarcaDeCorrecao, viagemDeHojeJaSaiu } from "./rascunhoPuro.ts";
 
 /** Uma fala da conversa (cliente ou equipe) com a hora em que foi escrita. */
 export type FalaDaRevisao = { em: string; texto: string; quem?: "cliente" | "equipe" };
@@ -817,4 +817,19 @@ export function triagemLimpa(entrada: Record<string, unknown> | null): boolean {
 export function podeTriar(falas: FalaDaRevisao[], equipeConfirmou: boolean): boolean {
   if (equipeConfirmou) return false;
   return !falas.some((f) => f.quem !== "equipe" && (RE_DESISTENCIA.test(` ${normalizarTexto(f.texto)} `) || /despach/i.test(f.texto)));
+}
+
+/**
+ * Conferência de código da CIDADE da Volta (issue #841): o revisor lê endereço, mas a cidade lida sem o cliente
+ * escrever pode ter ficado errada. Se o cliente não escreveu cidade, ninguém mudou o ponto à mão e as pistas do
+ * sistema (base de lugares, reservas anteriores, conversas) apontam a OUTRA cidade, vira pendência — nunca correção
+ * sozinha (as pistas não são prova literal). Devolve o texto da pendência ou null.
+ */
+export function cidadeDaVoltaContraAsPistas(
+  r: Pick<ReservaRevisada, "direcao" | "tipo" | "ponto" | "data">,
+  a: { cidadeEscrita: string | null; pistas: { cidade: string; aviso: string } | null; pontoMudadoPelaEquipe: boolean },
+): string | null {
+  if (r.tipo !== "passagem" || r.direcao !== "volta" || a.cidadeEscrita || a.pontoMudadoPelaEquipe || !a.pistas) return null;
+  if (!(CIDADES_DA_VOLTA as readonly string[]).includes(String(r.ponto)) || a.pistas.cidade === r.ponto) return null;
+  return `ponto: Volta ${r.data.split("-").reverse().slice(0, 2).join("/")} está em ${r.ponto}, mas o cliente não disse a cidade e as pistas apontam ${a.pistas.cidade} (${a.pistas.aviso}). Confirme a cidade com o cliente.`;
 }

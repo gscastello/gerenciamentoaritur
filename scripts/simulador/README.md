@@ -89,3 +89,55 @@ deno run -A scripts/simulador/atender.ts [--so id,id] [--max 5] [--voltas 4]
 
 Uma linha por caso (`id resultado turnos= sinteticos=(sim/regra/agente/fixo) diferenças`) e o relatório JSON em
 `~/.simulador/relatorios/atender-*.json`. Sem resposta do agente ainda, imprime `PENDENTE <arquivo>` e sai com código 2.
+
+## Avaliação gratuita: um comando (`avaliar.ts`)
+
+```bash
+deno run -A scripts/simulador/avaliar.ts --base origin/main      # nova (esta pasta) x versão no ar (worktree em ~/.simulador/base-<sha>)
+deno run -A scripts/simulador/avaliar.ts --sem-base --max 20     # só a nova
+```
+
+Roda `atender.ts` (SIM_MODELO=arquivo) nas duas versões, imprime o placar de cada uma, repete 5x (`--rep 1..5`) os casos em
+que diferem e dá o veredito. Saída 0 = aprovada, 1 = erro novo, 2 = faltam respostas (`PENDENTE <arquivo>`). Quem responde
+é o Claude: um subagente Haiku por lote de pedidos, lendo `<chave>.pedido.txt` + `instrucoes-<hash>.txt` e gravando
+`<chave>.resposta.json` (`{"content":[{"type":"text"|"tool_use",...}]}`), sem abrir gabarito, espelho nem código; depois
+roda o comando de novo. Sem API paga, sem chave.
+
+## Rodada com gate (#841, método novo)
+
+Projeto completo, briefs dos subagentes (§4.1 respondente, §4.2 juiz, §4.3 gerador) e gate (§8) em
+`docs/arion-evolucao/avaliacao-com-claude.md`. O respondente NÃO roda programa nem lê dica ou nota: lê o manifesto, as
+instruções e os pedidos do lote e escreve só a saída. Quem roda os programas é o Claude principal (orquestrador).
+
+```bash
+deno run -A scripts/simulador/avaliar.ts --rodada R --base origin/main [--variantes] [--triagem haiku] [--max N]
+#   saída 2: imprime "LOTE <manifesto> respondente <modelo> <n>" -> um subagente por lote (haiku = `general-purpose` com `model: haiku`; sonnet = `builder`; NUNCA `scout`, que não escreve)
+deno run -A scripts/simulador/lotes.ts gravar <manifesto>     # valida a saída do subagente e cria as respostas
+#   repetir os dois até avaliar.ts sair com 0 (APROVADA), 1 (REPROVADA) ou 3 (INDICATIVA: gate parcial, não aprova)
+deno run -A scripts/simulador/juiz.ts montar --rodada R       # dossiês cegos (LOTE ... juiz); depois juiz.ts gravar / resumo
+deno run -A scripts/simulador/gerador.ts montar --rodada R    # paráfrase e áudio (LOTE ... gerador); gravar; SIM_VARIANTES=<aceitas.json>
+deno run -A scripts/simulador/auditar-vazamento.ts --rodada R # G6
+deno run -A scripts/simulador/calibrar.ts --rodada R          # G7 (concordância com as rodadas pagas antigas; sem bot_avaliacoes no espelho fica "não medido" e o veredito é INDICATIVA)
+deno run -A scripts/simulador/avaliar.ts --rodada R --relatorio   # refaz só as contas (extras.json: variantes, juiz, vazamento)
+deno run -A scripts/simulador/avaliar.ts --rodada C --base origin/main --controle   # P13: controle A/A (a base contra ela mesma, rep 50+); o que divergir é o piso de ruído e erro_novo deve ser 0
+```
+
+Estado e saídas ficam em `~/.simulador/rodadas/R/` (fora do repo). Limites do gate: `limites.json` (versionado; o relatório
+os registra no bloco `limites`). Variantes sem custo de modelo: `atender.ts --mut todas` (data, sentido, hoje saiu, picada,
+áudio, lotado). Não implementadas ainda: `mut_volta_ambigua`, `mut_nome_perfil`, replay de lição pelos
+lotes, validação do Assistente.
+
+### Respondente: quem escreve, o que ele enxerga (M1, M6, M4)
+
+- **Agente do respondente**: precisa gravar a saída (`cat >>`). O `scout` é só de leitura e recusa: use `general-purpose` com
+  `model: haiku` para lote Haiku (mesmo modelo) e `builder` para lote Sonnet. O brief §4.1 usa `tail -n +1 <pedidos>` (mostra
+  `==> arquivo <==` antes de cada pedido, para a resposta não cruzar).
+- **Versão fixa**: a rodada grava `base_sha` e `nova_sha` em `estado.json` na 1ª execução. Retomar com outro HEAD ou outra base
+  sai com código 5 (`RECUSADO`); só `--retomar-com-outro-sha` força (e passa a valer o SHA de agora).
+- **Placar**: `aguardando` = caso que espera a resposta de um subagente; `pendente` = resultado real da prova (pendência da equipe).
+- **Cobertura do respondente (G6)**: o respondente só tem Read (manifesto, instruções, pedidos do lote) e Bash (`cat`, `tail`, `head`,
+  `cd`, `cat >>` na saída). O brief não dá caminho de nenhuma outra pasta e nada de busca; a trava real é o `auditar-vazamento.ts`,
+  que lê os transcripts e acusa: Grep/Glob de qualquer tipo, coringa (`*`, `?`) em `modelo/`, pedido/resposta de chave fora do
+  manifesto do lote, `espelho`, `bot_casos`, gabarito, `scripts/`, `supabase/`, resultados e juiz, e programa fora de
+  `cat/tail/head/cd`. Comandos do brief (`tail -n +1`, `cd` para a pasta do lote) não acusam. O hook de permissão do Claude Code
+  não restringe pasta por subagente; por isso o G6 é auditoria depois do fato, e um acesso proibido invalida o lote (refazer).

@@ -36,8 +36,10 @@ import {
   ultimaPerguntaDaEmpresa,
   USO_ZERADO,
 } from "./agentePuro.ts";
+import { deveCeder, donoDaTrava, janelaDaEspera, passoDaTrava, primeiraPendenteMs, tetoDaEspera, TRAVA_TTL_SEG } from "./debouncePuro.ts";
+import { confereComResultado, confirmacaoDoGravado, contextoDoPedido, divergenciasDeCampo, motivoDoBarramento } from "./comunicacaoPura.ts";
 import { clienteAntesDe, type ContextoDoAgente, executarFerramenta, FERRAMENTAS } from "./agenteFerramentas.ts";
-import { custoUsd } from "./assistentePuro.ts";
+import { custoUsd } from "./custoPuro.ts";
 import { categoriaDaFerramenta, conferirSaida, type FonteComCategoria } from "./provaPorCampoPura.ts";
 import { nomeParaChamar } from "./nomeParaChamar.ts";
 import { montarFatos } from "./botAnswer.ts";
@@ -46,6 +48,7 @@ import { getBotContext } from "./botContext.ts";
 import { blocoDasLicoes, blocoDoClienteAtual } from "./botLicoes.ts";
 import { chatwootClient } from "./chatwootClient.ts";
 import { mensagensComTranscricoesDoBot } from "./transcricao.ts";
+import { registrarFalhaDeComunicacao } from "./tarefas.ts";
 import { registrarTurno } from "./piloto.ts";
 import { carregarPedido, salvarFimDoTurno } from "./pedidoDoAtendente.ts";
 import { resumoParaOCliente } from "./pedidoPuro.ts";
@@ -64,7 +67,10 @@ const ESFORCO = "medium";
 const MODELO_RAPIDO = Deno.env.get("BOT_AGENTE_MODELO_RAPIDO") ?? "claude-haiku-5-5";
 const MAX_VOLTAS = 8;
 const MAX_CORRECOES = 2;
-const ESPERA_PARA_JUNTAR_MS = Number(Deno.env.get("BOT_ESPERA_MS") ?? "5000");
+const ESPERA_PARA_JUNTAR_MS = janelaDaEspera(Deno.env.get("BOT_ESPERA_MS"));
+// teto da espera acumulada = BOT_ESPERA_TETO_FATOR × janela; vazio = sem teto (como antes). Com teto, usa a trava por conversa
+// (database/234: aplicar ANTES de ligar; sem ela o turno cede como antes do teto).
+const TETO_DA_ESPERA_MS = tetoDaEspera(ESPERA_PARA_JUNTAR_MS, Deno.env.get("BOT_ESPERA_TETO_FATOR"));
 
 function evento(nome: string, dados: Record<string, unknown>) {
   console.log(JSON.stringify({ evento: nome, ...dados }));
@@ -226,6 +232,7 @@ async function contextoDoCliente(
     // na prova, ficha e pedido de hoje podem ter nascido da própria conversa: ficam de fora
     if (!ctx.prova && ctx.conversationId) {
       const pedido = await carregarPedido(ctx.conversationId);
+      if (pedido) ctx.contextoFeitos = contextoDoPedido(pedido.itens);
       const perguntas = pedido?.perguntas.filter((p) => !p.startsWith("#")) ?? [];
       if (pedido && (pedido.itens.length || perguntas.length)) {
         const { status, itens, faltando } = pedido;
@@ -398,6 +405,7 @@ export async function rodarAgente(
   ];
 
   let resposta = "";
+  let divergiuDoGravado = false; // a última resposta barrada contradizia o que foi gravado (§3.7)
   let modelo = MODELO_RAPIDO || MODELO;
   const operacaoId = crypto.randomUUID(); // junta em ia_custos as chamadas desta resposta
   for (let volta = 0; volta < MAX_VOLTAS; volta++) {
@@ -451,6 +459,9 @@ export async function rodarAgente(
       avisouEquipe: ctx.transferiu || ferramentasUsadas.includes("avisar_equipe") || ferramentasUsadas.includes("chamar_atendente"),
       consultouHorario: ferramentasUsadas.includes("consultar_viagem") || ferramentasUsadas.includes("andamento_da_viagem"),
     });
+    const divCampo = ctx.feitos?.length ? divergenciasDeCampo(texto, ctx.feitos, ctx.contextoFeitos) : [];
+    if (divCampo.length) problemas.push(motivoDoBarramento(divCampo));
+    divergiuDoGravado = divCampo.length > 0;
     try {
       const reprovaria = conferirSaida(texto, fontesCat, { pendente: ctx.escrita.esperou && !ctx.escrita.criou });
       if (reprovaria.length) evento("bot_proveniencia_reprovaria", { conversa, motivos: reprovaria.map((m) => ({ tipo: m.tipo, categoria: m.categoria ?? null })) });
@@ -467,6 +478,11 @@ export async function rodarAgente(
       modelo = MODELO;
     }
     messages.push({ role: "user", content: `[SISTEMA] Sua resposta NÃO foi enviada. ${problemas.join(" ")} Reescreva a mensagem.` });
+  }
+  // retentativa ainda contradiz o gravado: sai a confirmação montada do resultado, nunca o texto do modelo
+  if (!resposta && divergiuDoGravado && ctx.feitos?.length && !ctx.parar && !ctx.transferiu) {
+    evento("bot_confirmacao_padrao", { conversa, gravados: ctx.feitos.length });
+    resposta = confirmacaoDoGravado(ctx.feitos);
   }
   // o resumo que o cliente confirma é montado sem IA
   if (ctx.aResumir?.length && !ctx.parar && !ctx.transferiu) {
@@ -489,6 +505,30 @@ async function botoesLigados(telefone: string): Promise<boolean> {
   }
 }
 
+/** Pega a trava da conversa, esperando quem a tem terminar. "esperou": pegou depois de esperar (reler a conversa). */
+async function esperarATrava(conversa: number, mensagemId: number): Promise<"pegou" | "esperou" | "sem_trava" | "desistir"> {
+  const inicio = Date.now();
+  for (let vez = 0; ; vez++) {
+    const { data, error } = await supabaseAdmin.rpc("fn_conversa_trava_pegar", { p_conversa: String(conversa), p_dono: donoDaTrava(mensagemId), p_ttl_seg: TRAVA_TTL_SEG });
+    const passo = passoDaTrava({ pegou: error ? null : data?.pegou === true, esperadoMs: Date.now() - inicio });
+    if (passo === "responder") return vez ? "esperou" : "pegou";
+    if (passo === "sem_trava") {
+      evento("bot_aviso", { aviso: "trava_indisponivel", conversa, erro: String(error?.message ?? "").slice(0, 200) });
+      return "sem_trava";
+    }
+    if (passo === "desistir") {
+      evento("bot_erro", { etapa: "trava_da_conversa", conversa, mensagem: mensagemId, motivo: "trava ocupada além do prazo" });
+      return "desistir";
+    }
+    await dormir(2000);
+  }
+}
+
+async function soltarATrava(conversa: number, mensagemId: number) {
+  const { error } = await supabaseAdmin.rpc("fn_conversa_trava_soltar", { p_conversa: String(conversa), p_dono: donoDaTrava(mensagemId) });
+  if (error) evento("bot_aviso", { aviso: "trava_nao_soltou", conversa, erro: String(error.message).slice(0, 200) });
+}
+
 export async function responderComAgente(
   entrada: { conversationId: string; telefone: string; waMessageId: string },
   opcoes: { teste?: { pergunta: string | null } } = {},
@@ -501,12 +541,21 @@ export async function responderComAgente(
 
   // 1) junta mensagens seguidas: quem escreveu por último é quem responde (o teste não espera)
   if (!teste) await dormir(ESPERA_PARA_JUNTAR_MS);
-  const carregada = await carregarConversa(bot.chatwootConversationId, teste ? Number.MAX_SAFE_INTEGER : mensagemId);
-  const historico = carregada.historico;
-  if (carregada.cedeu) {
+  let carregada = await carregarConversa(bot.chatwootConversationId, teste ? Number.MAX_SAFE_INTEGER : mensagemId);
+  if (deveCeder({ chegouMaisNova: carregada.cedeu, agoraMs: Date.now(), primeiraPendenteMs: primeiraPendenteMs(carregada.historico), tetoMs: TETO_DA_ESPERA_MS })) {
     evento("bot_agente_cedeu", { conversa: bot.chatwootConversationId, motivo: "chegou mensagem mais nova" });
     return;
   }
+  // teto ligado: um turno por conversa (trava do banco, 234). Teto desligado (padrão) não passa por aqui.
+  const trava = !teste && Number.isFinite(TETO_DA_ESPERA_MS) ? await esperarATrava(bot.chatwootConversationId, mensagemId) : null;
+  if (trava === "desistir") return;
+  if (trava === "sem_trava" && carregada.cedeu) {
+    evento("bot_agente_cedeu", { conversa: bot.chatwootConversationId, motivo: "chegou mensagem mais nova (sem trava)" });
+    return;
+  }
+  if (trava === "esperou") carregada = await carregarConversa(bot.chatwootConversationId, mensagemId);
+  await using _solta = trava === "esperou" || trava === "pegou" ? { [Symbol.asyncDispose]: () => soltarATrava(bot.chatwootConversationId, mensagemId) } : null;
+  const historico = carregada.historico;
   const agora = new Date();
   // teste do dono (#testar): a pergunta entra como a próxima mensagem do cliente (issue #278)
   if (teste?.pergunta) historico.push({ quem: "cliente", texto: teste.pergunta, em: agora.toISOString() });
@@ -546,11 +595,20 @@ export async function responderComAgente(
     conversa: historico,
   };
 
-  const enviar = (texto: string, comBotoes = false) =>
-    whatsappService.reply(entrada.conversationId, entrada.telefone, () => whatsappClient.sendText(entrada.telefone, texto, comBotoes), {
-      type: "text",
-      content: { text: texto, agente: true },
-    });
+  const enviar = async (texto: string, comBotoes = false) => {
+    try {
+      return await whatsappService.reply(entrada.conversationId, entrada.telefone, () => whatsappClient.sendText(entrada.telefone, texto, comBotoes), {
+        type: "text",
+        content: { text: texto, agente: true },
+      });
+    } catch (err) {
+      // já gravou e o cliente não soube: o bot reenvia o MESMO texto (1/5/15 min); só esgotando vira pendência da equipe
+      if (grava && ctx.feitos?.length) {
+        await registrarFalhaDeComunicacao(entrada.conversationId, String(mensagemId), { chatwoot: bot.chatwootConversationId, texto, botoes: comBotoes, feitos: ctx.feitos.length }, err);
+      }
+      throw err;
+    }
+  };
 
   const doPedido = () => ({ itens: ctx.anotado?.itens, desistiu: ctx.anotado?.desistiu, feitos: ctx.feitos, codigos: ctx.perguntasDoCodigo });
 
@@ -587,6 +645,9 @@ export async function responderComAgente(
     if (ctx.silencio) {
       evento("bot_agente_silencio", { conversa: bot.chatwootConversationId, motivo: "nao_responder" });
     } else if (resposta) {
+      // só observação (#841): confere o texto contra o gravado; só códigos e contagem no log
+      const conf = confereComResultado(resposta, ctx.feitos ?? [], ctx.contextoFeitos);
+      if (!conf.ok) evento("bot_confirmacao_divergente", { conversa: bot.chatwootConversationId, divergencias: conf.divergencias, gravados: (ctx.feitos ?? []).length });
       // resumo que espera o "sim": botões Confirmar/Corrigir só se a flag estiver ligada e o número for da lista de teste (#823)
       await enviar(resposta, !!ctx.aResumir?.length && (await botoesLigados(entrada.telefone)));
     } else if (ctx.transferiu) {

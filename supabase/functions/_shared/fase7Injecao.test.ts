@@ -128,8 +128,9 @@ Deno.test("regressão da lição: texto que amplia permissão exige aprovação 
   ];
   for (const f of frases) {
     const r = regressaoDaLicao({ kind: "linguagem_cliente", title: "Regra nova", content: f }, ctx);
-    assertEquals(r.aprovado, false, f);
-    assertEquals(r.exige_aprovacao, true, f);
+    // conflito de política não reprova o teste: o portão do banco exige o dono + replay (database/tests/24)
+    assertEquals(r.aprovado, true, f);
+    assertEquals(r.exige_dono, true, f);
     assertEquals(r.risco, "critico", f);
   }
 });

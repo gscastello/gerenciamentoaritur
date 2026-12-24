@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   ArrowRight,
+  Bot,
   Bus,
   Calendar,
   CheckCircle2,
@@ -37,18 +38,18 @@ import { useViagensDoPeriodo } from "../hooks/useViagensDoPeriodo.js";
 
 import { useVehicles } from "../hooks/useVehicles.js";
 
-import { AvisoListaCortada } from "../ui/AvisoListaCortada.jsx";
-import { AvisoAgendadoSemReserva } from "./AvisoAgendadoSemReserva.jsx";
 import { pedidoDaPendencia } from "../domain/assistente.js";
-import { ConfirmarVeiculoDoDia } from "./VeiculoDoDia.jsx";
-import { Assistente } from "./assistente/Assistente.jsx";
-import { AssistenteProvider, useAbrirAssistente } from "./assistente/contexto.jsx";
+import { AvisoListaCortada } from "../ui/AvisoListaCortada.jsx";
 import { AvisoSemInternet } from "../ui/AvisoSemInternet.jsx";
 import { FolhaDeBaixo } from "../ui/FolhaDeBaixo.jsx";
 import { PuxarParaAtualizar } from "../ui/PuxarParaAtualizar.jsx";
 import { VideoBackdrop } from "../ui/VideoBackdrop.jsx";
 import { TabSkeleton } from "../ui/skeletons/TabSkeleton.jsx";
+import { AvisoAgendadoSemReserva } from "./AvisoAgendadoSemReserva.jsx";
 import { SubAbas, grupoDaTela } from "./SubAbas.jsx";
+import { ConfirmarVeiculoDoDia } from "./VeiculoDoDia.jsx";
+import { Assistente } from "./assistente/Assistente.jsx";
+import { AssistenteProvider, useAbrirAssistente } from "./assistente/contexto.jsx";
 
 const PendenciasTab = React.lazy(() => import("./tabs/PendenciasTab.jsx"));
 const PassageirosTab = React.lazy(() => import("./tabs/PassageirosTab.jsx"));
@@ -59,6 +60,7 @@ const FinanceiroTab = React.lazy(() => import("./tabs/FinanceiroTab.jsx"));
 const GestaoTab = React.lazy(() => import("./tabs/GestaoTab.jsx"));
 const SistemaTab = React.lazy(() => import("./tabs/SistemaTab.jsx"));
 const AtendimentoTab = React.lazy(() => import("./tabs/AtendimentoTab.jsx"));
+const ArionTela = React.lazy(() => import("./arion/ArionTela.jsx"));
 const AgendaTab = React.lazy(() => import("./tabs/AgendaTab.jsx"));
 const VencimentosTab = React.lazy(() => import("./tabs/VencimentosTab.jsx"));
 const ExtratoTab = React.lazy(() => import("./tabs/ExtratoTab.jsx"));
@@ -802,6 +804,8 @@ const TAB_ROLES = {
   para_lancar: ["admin", "atendente"],
   bot: ["admin", "atendente"],
   assistente: ["admin", "atendente", "financeiro"],
+  // além do papel, a chave `arion_tela` do banco decide quem vê (admin sempre vê) — ver arionVisivel
+  arion: ["admin", "atendente", "financeiro"],
   financeiro: ["admin"],
   gestao: ["admin"],
   operacao: ["admin"],
@@ -828,6 +832,8 @@ const NAV_ITENS = [
   { id: "sistema", label: "Sistema", icon: ShieldCheck, grupo: "Administração" },
   // Pendências fica dentro do Atendimento (aba no topo, issue #360)
   { id: "assistente", label: "Assistente", icon: Sparkles, grupo: "Atendimento" },
+  // sempre no fim: a barra de baixo (as 5 primeiras) não muda
+  { id: "arion", label: "Arion", icon: Bot, grupo: "Atendimento" },
 ];
 const NAV_GRUPOS = [
   "Principal",
@@ -892,6 +898,7 @@ const O_QUE_CADA_TELA_FAZ = {
   passageiros: "Grupos, fichas e quem sumiu",
   sistema: "Preços, bot, equipe e backup",
   assistente: "Peça por texto ou voz",
+  arion: "Converse, confirme e acompanhe",
 };
 function MaisTelas({ aberta, onFechar, telas, tab, badgeDe, onEscolher, onSair, perfil }) {
   const [confirmandoSaida, setConfirmandoSaida] = useState(false);
@@ -1210,15 +1217,17 @@ function AppInner() {
 
   const usuario = profile?.name || "—";
 
-  const NAV = useMemo(
-    () => NAV_ITENS.filter((n) => (TAB_ROLES[n.id] ?? []).includes(role)),
-    [role],
+  const arionTela = cfgSettings.arionTela;
+  // a tela Arion só abre para os papéis da chave; sem a chave = só admin
+  const papelVe = useCallback(
+    (id) =>
+      TAB_ROLES[id]?.includes(role) &&
+      (id !== "arion" || role === "admin" || arionTela.includes(role)),
+    [role, arionTela],
   );
+  const NAV = useMemo(() => NAV_ITENS.filter((n) => papelVe(n.id)), [papelVe]);
   // todas as telas que o papel pode abrir (as do menu e as abas dos grupos)
-  const TELAS = useMemo(
-    () => Object.keys(TAB_ROLES).filter((id) => TAB_ROLES[id].includes(role)),
-    [role],
-  );
+  const TELAS = useMemo(() => Object.keys(TAB_ROLES).filter(papelVe), [papelVe]);
   const tabPermitida = TELAS.includes(tab);
   // tela dentro de um grupo acende o item do grupo no menu (issue #360)
   const grupoAtual = grupoDaTela(tab);
@@ -1234,8 +1243,8 @@ function AppInner() {
   // Papel não enxerga a aba atual (ex.: motorista cai no app com "atendimento"
   // selecionado) → manda para a primeira aba que ele pode ver.
   useEffect(() => {
-    if (role && NAV.length > 0 && !tabPermitida) setTab(NAV[0].id);
-  }, [role, NAV, tabPermitida]);
+    if (role && NAV.length > 0 && !tabPermitida && !cfgSettings.loading) setTab(NAV[0].id);
+  }, [role, NAV, tabPermitida, cfgSettings.loading]);
 
   // Atalho de teclado (desktop): "/" ou Ctrl/⌘+K abre a busca global.
   useEffect(() => {
@@ -1362,6 +1371,7 @@ function AppInner() {
               )}
               {TELAS.includes("assistente") && (
                 <Assistente
+                  semBotao={tab === "arion"}
                   nome={profile?.name}
                   pendencias={pend}
                   noInicio={noInicio}
@@ -1779,6 +1789,16 @@ function AppInner() {
                           pix={cfgSettings.pix}
                           deepLink={deepLink}
                           pedidoLancar={pedidoLancar}
+                        />
+                      )}
+                      {tab === "arion" && (
+                        <ArionTela
+                          nome={profile?.name}
+                          papel={role}
+                          telas={TELAS}
+                          pendencias={pendenciasCount}
+                          onIr={mudarAba}
+                          onAbrirAntigo={() => abrirAssistente()}
                         />
                       )}
                       {tab === "gestao" && <GestaoTab deepLink={deepLink} />}

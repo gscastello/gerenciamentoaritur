@@ -74,10 +74,12 @@ export function mudancaDaRevisao(
     case "aprovar": // proposta -> passa a valer
     case "confirmar": // já valia; o dono conferiu
       return { ...revisada, status: "ativa" };
-    case "aceitar_sugestao": // o bot viu algo diferente nas conversas e o dono concordou
+    case "aceitar_sugestao": // texto novo nunca vale direto: volta para proposta e passa pelo portão
       return {
-        ...revisada,
-        status: "ativa",
+        status: "proposta",
+        needs_review: true,
+        reviewed_at: null,
+        reviewed_by: null,
         content: licao.proposed_content,
         proposed_content: null,
         proposed_at: null,
@@ -175,25 +177,6 @@ const ROTULOS_DE_ORIGEM = {
 
 export function rotuloDaOrigem(origem) {
   return ROTULOS_DE_ORIGEM[origem ?? "aprendizado_ia"] ?? ROTULOS_DE_ORIGEM.aprendizado_ia;
-}
-
-/** Resultado do teste offline gravado na lição: {ok, texto, motivos}. */
-export function resumoDoTeste(l) {
-  if (!l?.teste || typeof l.teste !== "object") {
-    return { ok: null, texto: "Ainda não testada", motivos: [] };
-  }
-  const motivos = Array.isArray(l.teste.motivos) ? l.teste.motivos.filter(Boolean) : [];
-  return l.teste.aprovado
-    ? { ok: true, texto: "Teste: aprovada", motivos }
-    : { ok: false, texto: "Teste: reprovada", motivos };
-}
-
-export function rotuloDoRisco(risco) {
-  return risco === "critico"
-    ? "Risco crítico"
-    : risco === "baixo"
-      ? "Risco baixo"
-      : "Risco não avaliado";
 }
 
 export const FILTROS_DE_LICAO = [

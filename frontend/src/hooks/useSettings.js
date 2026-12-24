@@ -10,6 +10,9 @@ import { useAsyncAction } from "./useAsyncAction";
 import { useRealtimeTable } from "./useRealtimeTable";
 import { useSupabaseQuery } from "./useSupabaseQuery";
 
+// constante de módulo: um array novo a cada render refazia papelVe/NAV no App
+const ARION_TELA_PADRAO = ["admin"];
+
 export function useSettings() {
   const query = useSupabaseQuery(() => settingsService.getAll(), [], { offlineKey: "settings" });
   useRealtimeTable("settings", () => query.refetch());
@@ -45,6 +48,10 @@ export function useSettings() {
     driverContact: settings.driver_contact ?? null,
     // confirmação da reserva ao cliente depois do "Agendado ☑️" (issue #310): sem a chave = ligada
     agendadoConfirmacao: settings.agendado_confirmacao?.ativo ?? true,
+    // quem vê a tela ARION (admin sempre vê); sem a chave = só admin
+    arionTela: Array.isArray(settings.arion_tela?.papeis)
+      ? settings.arion_tela.papeis
+      : ARION_TELA_PADRAO,
     // link base da conta no Chatwoot (database/52) pro "Abrir no Chatwoot"
     chatwootUrl: settings.chatwoot?.url ?? null,
     // estimativa do DAS (issue #366): anexo do Simples e a alíquota que o contador passar (em %)
@@ -57,6 +64,7 @@ export function useSettings() {
     setBotStyleGuide: (text) => after(setKey.run("bot_style_guide", { text })),
     setDriverContact: ({ name, phone }) => after(setKey.run("driver_contact", { name, phone })),
     setAutoRevenue: (enabled) => after(setKey.run("auto_revenue", { enabled })),
+    setArionTela: (papeis) => after(setKey.run("arion_tela", { papeis })),
     setAgendadoConfirmacao: (ativo) => after(setKey.run("agendado_confirmacao", { ativo })),
     setMondayAdjustment: ({ active, hours }) =>
       after(setKey.run("monday_adjustment", { active, hours })),

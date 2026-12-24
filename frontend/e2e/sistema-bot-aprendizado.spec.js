@@ -5,9 +5,20 @@ import { mockSupabase } from "./support/supabaseMock.js";
 // (em qualquer modo) e propõe lições; o dono revisa (aprovar, editar, recusar),
 // vê o que ele anotou dos clientes recorrentes e pode mandar aprender na hora.
 
+// crítica que já passou no teste e no replay: o portão do banco deixa o dono aprovar
+const PRONTA = {
+  risco: "critico",
+  teste: {
+    aprovado: true,
+    motivos: [],
+    replay: { veredito: "aprovado", em: new Date().toISOString(), codigo: "b".repeat(64) },
+  },
+};
+
 const LICOES = [
   {
     id: "l-fato",
+    ...PRONTA,
     kind: "fato",
     title: "Bagagem de mão sem custo",
     content: "O atendente informa que uma bolsa de mão não é cobrada.",
@@ -38,6 +49,7 @@ const LICOES = [
   },
   {
     id: "l-neg",
+    ...PRONTA,
     kind: "negocio",
     title: "Busca em casa antes da rodoviária",
     content: "A van passa nas casas dos clientes e depois segue para a rodoviária.",
@@ -126,18 +138,16 @@ test("mostra os números e separa 'para revisar' de 'valendo no bot'", async ({ 
 });
 
 test("aprovar uma informação (fato) grava status ativa e ela passa a valer", async ({ page }) => {
-  const gravacoes = [];
+  const decisoes = [];
   page.on("request", (r) => {
-    if (r.method() === "PATCH" && r.url().includes("/rest/v1/bot_learnings")) {
-      gravacoes.push({ url: r.url(), corpo: r.postDataJSON?.() });
-    }
+    if (r.url().includes("/rpc/rpc_licao_decidir")) decisoes.push(r.postDataJSON?.());
   });
   await abrirAprendizado(page);
   await page.getByRole("button", { name: "Aprovar Bagagem de mão sem custo" }).click();
 
-  await expect.poll(() => gravacoes[0]?.corpo?.status).toBe("ativa");
-  expect(gravacoes[0].url).toContain("id=eq.l-fato");
-  expect(gravacoes[0].corpo.needs_review).toBe(false);
+  // a aprovação passa pelo banco (rpc_licao_decidir), nunca por update direto de status
+  await expect.poll(() => decisoes[0]?.p_decisao).toBe("aprovar");
+  expect(decisoes[0].p_licao).toBe("l-fato");
   await expect(page.getByText("Valendo no bot (2)")).toBeVisible();
   await expect(page.getByText("Para você revisar (3)")).toBeVisible();
 });
@@ -230,7 +240,7 @@ test("'Aprender agora' roda o aprendizado e resume o que foi lido", async ({ pag
   ).toBeVisible();
 });
 
-test("lição já aprovada com sugestão do bot: aceitar troca o texto, manter descarta a sugestão", async ({
+test("lição já aprovada com sugestão do bot: aceitar volta para proposta, manter descarta a sugestão", async ({
   page,
 }) => {
   const gravacoes = [];
@@ -264,15 +274,18 @@ test("lição já aprovada com sugestão do bot: aceitar troca o texto, manter d
   await expect(page.getByText("Para você revisar (2)")).toBeVisible();
   await expect(page.getByText("A van agora sai às 5h30 da manhã.")).toBeVisible();
 
-  await page.getByRole("button", { name: "Aceitar a atualização de Horário da van" }).click();
+  await page.getByRole("button", { name: "Aceitar a sugestão para Horário da van" }).click();
   await expect.poll(() => gravacoes[0]?.corpo?.content).toBe("A van agora sai às 5h30 da manhã.");
   expect(gravacoes[0].corpo.proposed_content).toBeNull();
-  await expect(page.getByText("Para você revisar (1)")).toBeVisible();
+  // o texto sugerido nunca vale direto: volta para proposta e espera teste, replay e aprovação
+  expect(gravacoes[0].corpo.status).toBe("proposta");
+  expect(gravacoes[0].corpo.needs_review).toBe(true);
+  await expect(page.getByText("Valendo no bot (0)")).toBeVisible();
 
   await page.getByRole("button", { name: "Manter Forma de pagamento como está" }).click();
   await expect.poll(() => gravacoes[1]?.corpo?.proposed_content).toBeNull();
   expect(gravacoes[1].corpo.content).toBeUndefined();
-  await expect(page.getByText("Para você revisar (0)")).toBeVisible();
+  await expect(page.getByText("Para você revisar (1)")).toBeVisible();
   await expect(page.getByText("Aceita Pix e dinheiro.")).toBeVisible();
 });
 

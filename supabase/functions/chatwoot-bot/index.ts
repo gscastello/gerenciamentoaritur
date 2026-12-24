@@ -58,6 +58,8 @@ import {
 } from "../_shared/chatwootPayload.ts";
 import { transcreverAudio, transcricaoPropriaLigada } from "../_shared/transcricao.ts";
 import { responderComAgente } from "../_shared/agente.ts";
+import { drenarFila, processarPelaFila } from "../_shared/filaDeMensagens.ts";
+import { executarReenvios } from "../_shared/reenvio.ts";
 import { assinaturaChatwootValida } from "../_shared/chatwootSignature.ts";
 import { handleIncomingMessage } from "../_shared/conversationEngine.ts";
 import { registrarObservacao } from "../_shared/observacoes.ts";
@@ -71,6 +73,7 @@ import {
 } from "../_shared/rascunhoReserva.ts";
 import { supabaseAdmin } from "../_shared/supabaseAdmin.ts";
 import { whatsappService } from "../_shared/whatsappService.ts";
+import { janelaDaEspera } from "../_shared/debouncePuro.ts";
 
 const WEBHOOK_SECRET = Deno.env.get("CHATWOOT_WEBHOOK_SECRET") ?? "";
 const INBOX_ID = Number(Deno.env.get("CHATWOOT_INBOX_ID") ?? "0");
@@ -126,7 +129,7 @@ function emSegundoPlano(p: Promise<unknown>) {
   if (runtime?.waitUntil) runtime.waitUntil(seguro);
 }
 
-const ESPERA_PARA_JUNTAR_MS = Number(Deno.env.get("BOT_ESPERA_MS") ?? "5000");
+const ESPERA_PARA_JUNTAR_MS = janelaDaEspera(Deno.env.get("BOT_ESPERA_MS"));
 
 /** Pedido sobre passagem de outra pessoa (issue #608), depois que o cliente termina de escrever. */
 async function triarReservaDeOutro(e: { telefone: string; chatwootConversationId: number; conversationId: string; mensagemId: number }) {
@@ -440,6 +443,19 @@ async function testarBot(t: NonNullable<ReturnType<typeof extrairPedidoDeTeste>>
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return new Response("Method Not Allowed", { status: 405 });
 
+  // rotina da fila de mensagens (pg_cron, issue #831): reprocessa as presas
+  const rotina = req.headers.get("x-rotina");
+  if (rotina) {
+    const { data: ok } = await supabaseAdmin.rpc("fn_rotina_autorizada", { p_nome: "fila", p_token: rotina });
+    if (ok !== true) return new Response("Unauthorized", { status: 401 });
+    const t = Promise.all([drenarFila(processar, evento), executarReenvios()]).catch((err) => evento("bot_erro", { etapa: "fila", erro: String(err).slice(0, 300) }));
+    // biome-ignore lint/suspicious/noExplicitAny: global do runtime de Edge Functions
+    const rt = (globalThis as any).EdgeRuntime;
+    if (rt?.waitUntil) rt.waitUntil(t);
+    else await t;
+    return new Response("ok", { status: 200 });
+  }
+
   const raw = await req.text();
   const autenticado = await assinaturaChatwootValida({
     secret: WEBHOOK_SECRET,
@@ -465,7 +481,7 @@ Deno.serve(async (req: Request) => {
 
   // NUNCA devolver 5xx por problema de negócio: o Chatwoot reenvia e pode
   // duplicar. O erro real fica no log; a idempotência é por id da mensagem.
-  const trabalho = processar(body).catch((err) =>
+  const trabalho = processarPelaFila(body, processar, evento).catch((err) =>
     evento("bot_erro", { erro: String(err), pilha: err instanceof Error ? err.stack : undefined }),
   );
   // biome-ignore lint/suspicious/noExplicitAny: global do runtime de Edge Functions

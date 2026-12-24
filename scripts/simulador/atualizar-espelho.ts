@@ -87,12 +87,12 @@ export function extrairJson(bruto: string): Record<string, unknown> {
 }
 
 /** SELECT das RPCs que o simulador pediu e o espelho não tinha (campo `faltas` do relatório), em lotes. */
-export function sqlDasRpcs(faltas: string[], tam = 150): string[] {
+export function sqlDasRpcs(faltas: string[], tam = 150, forcarCaderno = false): string[] {
   const q = (v: string) => `'${v.replace(/'/g, "''")}'`;
   const itens: string[] = [];
   const texto: Record<string, Set<string>> = { fn_lugares_no_texto: new Set(), fn_bairro_pelo_endereco: new Set() };
   const clientes = new Set<string>();
-  let caderno = false;
+  let caderno = forcarCaderno; // o replay de lição exige o caderno mesmo sem "falta" no relatório
   const vagas = new Set<string>();
   for (const f of faltas.filter((x) => x.startsWith("rpc "))) {
     const k = f.slice(4);
@@ -194,14 +194,14 @@ if (import.meta.main) {
     }
     await Deno.writeTextFile(join(ESPELHO(), "_meta.json"), JSON.stringify(m, null, 1));
   } else if (cmd === "rpcs") {
-    let rel = arg;
+    let rel = arg?.startsWith("--") ? undefined : arg;
     if (!rel) {
       const dir = join(BASE(), "relatorios");
       const nomes: { a: string; t: number }[] = [];
       for await (const f of Deno.readDir(dir)) if (f.name.endsWith(".json")) nomes.push({ a: join(dir, f.name), t: (await Deno.stat(join(dir, f.name))).mtime?.getTime() ?? 0 });
       rel = nomes.sort((x, y) => x.t - y.t).at(-1)!.a; // o mais recente (atender-* ou simulador-*)
     }
-    const lotes = sqlDasRpcs((await lerJson<{ faltas?: string[] }>(rel, {})).faltas ?? []);
+    const lotes = sqlDasRpcs((await lerJson<{ faltas?: string[] }>(rel, {})).faltas ?? [], 150, Deno.args.includes("--caderno"));
     await Deno.mkdir(SQLS(), { recursive: true });
     for (const [i, sql] of lotes.entries()) {
       const a = join(SQLS(), `rpc-${i}.sql`);

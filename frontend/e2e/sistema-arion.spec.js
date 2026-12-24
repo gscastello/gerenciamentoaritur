@@ -83,7 +83,8 @@ async function abrir(page, opts = {}) {
     await page.getByRole("button", { name: "Mais" }).click();
   }
   await page.getByRole("button", { name: /^Sistema$/ }).click();
-  await page.getByRole("button", { name: "Arion", exact: true }).click();
+  // o menu também tem "Arion" (tela ARION): a sub-aba é a que tem aria-pressed
+  await page.locator("button[aria-pressed]", { hasText: /^Arion$/ }).click();
   return mock;
 }
 
@@ -100,7 +101,7 @@ test("carrega os cartões com os números do banco", async ({ page }) => {
   await expect(page.getByTestId("arion-custo-acerto")).toContainText("US$ 0,40");
   await expect(page.getByTestId("arion-operacao")).toHaveCount(2);
   await expect(page.getByText("tempo esgotado")).toBeVisible();
-  await expect(page.getByText(/Ainda não medido: consumo de tokens/)).toBeVisible();
+  await expect(page.getByText(/Não aparece neste painel: consumo de tokens/)).toBeVisible();
 });
 
 test("cartão de qualidade mostra os números e o que não existe", async ({ page }) => {

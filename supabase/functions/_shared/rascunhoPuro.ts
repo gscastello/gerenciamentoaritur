@@ -1326,6 +1326,26 @@ export function cidadeDeducaoContraCostume(a: {
 }
 
 /**
+ * A cidade lida na Volta não tem prova nenhuma (issue #841): o cliente não escreveu cidade e a equipe também não
+ * escreveu SÓ ela ("Cantanhede ou Pirapemas?" respondido com o nome da rua não escolhe cidade). Sem costume e sem
+ * pistas, a cidade sai e o cliente é perguntado. "De Pirapemas?" → "Sim" continua valendo.
+ */
+export function cidadeLidaSemProva(a: {
+  cidadeLida: unknown;
+  trechoDoCliente: unknown;
+  textosDoCliente: (string | null | undefined)[];
+  textosDaEquipe: (string | null | undefined)[];
+}): boolean {
+  const lida = cidadeDaVolta(a.cidadeLida);
+  if (!lida || cidadeDaVolta(a.trechoDoCliente) || cidadeEscritaPeloCliente(a.textosDoCliente)) return false;
+  // prova = alguma mensagem (cliente ou equipe) que cita só essa cidade, ou uma cidade do caminho dela (Campestre)
+  const prova = [...a.textosDoCliente, ...a.textosDaEquipe].some((t) =>
+    cidadeEscritaPeloCliente([t]) === lida || cidadeDoCaminhoNoTexto(t)?.ponto === lida
+  );
+  return !prova;
+}
+
+/**
  * O "Agendado ☑️" ia ficar pendente por falta de leitura (cidade, endereço, dia, sentido
  * ou nenhum pedido)? Então vale reler com o modelo mais capaz antes de desistir (issue #301).
  */

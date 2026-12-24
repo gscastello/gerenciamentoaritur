@@ -127,16 +127,6 @@ Deno.test("instruções e ferramentas: propõe sem gravar, preço da tabela, pra
   assert(!nomes.some((n) => /^(criar|cancelar|gravar)/.test(n)));
 });
 
-Deno.test("voz: sim e não reconhecidos; frase longa não é confirmação", async () => {
-  const { ehConfirmacao, ehRecusa } = await import("./assistentePuro.ts");
-  for (const t of ["Sim", "sim.", "Confirma", "pode gravar", "Isso mesmo!", "ok"]) assert(ehConfirmacao(t), t);
-  for (const t of ["Não", "nao", "cancela", "deixa pra lá"]) assert(ehRecusa(t), t);
-  assert(!ehConfirmacao("não"));
-  assert(!ehConfirmacao("sim mas muda para sábado e coloca mais duas passagens"));
-  assert(!ehConfirmacao("muda a volta do Zequinha pra sexta"));
-  assert(!ehRecusa("na volta da Maria"));
-});
-
 Deno.test("voz: texto limpo para a Siri e sessão de 10 minutos", async () => {
   const { paraVoz, sessaoValida, instrucoesDoAssistente } = await import("./assistentePuro.ts");
   assertEquals(paraVoz("**Pronto** ✅\n- Volta sexta\n- Sessenta reais"), "Pronto. Volta sexta. Sessenta reais");
@@ -319,4 +309,31 @@ Deno.test("#516: correção para o Claude — o que errou e o certo; telefone li
   assertEquals(semArea.ok && semArea.correcao.area, "outro");
   assertEquals(validarCorrecao({ o_que_errou: "errou", o_certo: "" }).ok, false);
   assertEquals(FERRAMENTAS_DO_ASSISTENTE.some((f) => f.name === "registrar_correcao"), true);
+});
+
+Deno.test("#841: linhasDaConversa grava fala e resposta em ordem, limita o texto e ignora vazio", async () => {
+  const { linhasDaConversa, LIMITE_TEXTO_CONVERSA } = await import("./assistentePuro.ts");
+  const l = linhasDaConversa("u1", "web", "c1", "  Remarque a volta da Maria  ", "Proposta criada");
+  assertEquals(l.map((x) => [x.papel, x.texto, x.origem, x.user_id, x.correlation_id]), [
+    ["usuario", "Remarque a volta da Maria", "web", "u1", "c1"],
+    ["arion", "Proposta criada", "web", "u1", "c1"],
+  ]);
+  assertEquals(linhasDaConversa("u1", "voz", "c1", "oi", "   ").length, 1);
+  assertEquals(linhasDaConversa("u1", "voz", "c1", "", "").length, 0);
+  assertEquals(linhasDaConversa("u1", "web", "c1", "x".repeat(9000), "y")[0].texto.length, LIMITE_TEXTO_CONVERSA);
+});
+
+Deno.test("#841: gravarSemDerrubar nunca lança: erro devolvido ou exceção viram aviso e false", async () => {
+  const { gravarSemDerrubar } = await import("./assistentePuro.ts");
+  const avisos: string[] = [];
+  const avisar = (m: string) => avisos.push(m);
+  assertEquals(await gravarSemDerrubar(async () => ({ error: null }), avisar), true);
+  assertEquals(avisos.length, 0);
+  assertEquals(await gravarSemDerrubar(async () => ({ error: { message: "violates check" } }), avisar), false);
+  assertEquals(await gravarSemDerrubar(async () => {
+    throw new Error("rede caiu");
+  }, avisar), false);
+  assertEquals(await gravarSemDerrubar(() => ({ then: (_: unknown, rej: (e: unknown) => void) => rej(new Error("x")) }) as never, avisar), false);
+  assertEquals(avisos.length, 3);
+  assertStringIncludes(avisos[0], "violates check");
 });

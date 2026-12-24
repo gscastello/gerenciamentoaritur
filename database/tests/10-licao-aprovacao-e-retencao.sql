@@ -6,13 +6,20 @@ begin
   insert into bot_learnings (kind, title, content, status, needs_review)
   values ('situacao', 'zz teste 176', 'conteudo de teste da trava', 'ativa', true) returning id, status into v_id, v_s;
   assert v_s = 'proposta', 'nova nasce proposta';
+  -- situacao é regra operacional (crítica, migração 204): aprovação do dono sozinha não basta
   update bot_learnings set status = 'ativa', needs_review = false, reviewed_at = now(), reviewed_by = v_adm where id = v_id returning status into v_s;
-  assert v_s = 'ativa', 'aprovada vale';
+  assert v_s = 'proposta', 'crítica sem teste e replay continua proposta';
+  update bot_learnings set status = 'ativa', needs_review = false, reviewed_at = now(), reviewed_by = v_adm,
+    teste = jsonb_build_object('aprovado', true, 'replay', jsonb_build_object('veredito', 'aprovado', 'hash', md5('conteudo de teste da trava')))
+   where id = v_id returning status into v_s;
+  assert v_s = 'ativa', 'aprovada, testada e com replay vale';
   update bot_learnings set evidence_count = 2 where id = v_id returning status into v_s;
   assert v_s = 'ativa', 'reforço não derruba';
   update bot_learnings set content = 'outro texto da licao', needs_review = true where id = v_id returning status into v_s;
   assert v_s = 'proposta', 'texto novo pede aprovação';
-  update bot_casos set criado_em = now() - interval '181 days' where id = (select id from bot_casos limit 1);
+  -- caso sintético velho: o teste não depende de haver casos reais no banco
+  insert into bot_casos (chatwoot_conversation_id, mensagem_id, marca_em, telefone, criado_em)
+  values (989000001, 989000001, now() - interval '181 days', '98900000010', now() - interval '181 days');
   r := fn_bot_anonimizar_antigos();
   assert (r ->> 'casos')::int >= 1, 'anonimiza o caso velho';
   raise exception 'OK';

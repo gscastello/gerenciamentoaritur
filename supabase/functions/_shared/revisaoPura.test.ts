@@ -567,3 +567,29 @@ Deno.test("revisor: passagem e encomenda na mesma viagem não são repetidas", (
   const encomenda = { ...base, id: "r2", tipo: "encomenda" as const, criada_em: "2026-11-12T11:00:18Z" };
   assertEquals(duplicadasDaRevisao([base, encomenda]), { cancelar: [], pendentes: [] });
 });
+
+Deno.test("#841 revisor: encomenda futura com lugares trocados vira pendência, nunca correção calada", () => {
+  const trocada: ReservaRevisada = { ...base, id: "re", tipo: "encomenda", direcao: "volta", ponto: null, embarque: "Retorno das Vans", desembarque: "Rua do Sol, Pirapemas" };
+  const r = decidirRevisao([], { ...ctx, reservas: [trocada] });
+  assertEquals(r.correcoes, []);
+  assertEquals(r.pendencias.map((a) => [a.reserva_id, a.campo]), [["re", "sentido"]]);
+  // a certa não vira pendência
+  const certa: ReservaRevisada = { ...trocada, id: "rf", embarque: "Rua do Sol, Pirapemas", desembarque: "Retorno das Vans" };
+  assertEquals(decidirRevisao([], { ...ctx, reservas: [certa] }).pendencias, []);
+});
+
+Deno.test("revisor confere a cidade da Volta pelas pistas: pendência, nunca correção (issue #841)", async () => {
+  const { cidadeDaVoltaContraAsPistas } = await import("./revisaoPura.ts");
+  const r = { direcao: "volta" as const, tipo: "passagem" as const, ponto: "cantanhede", data: "2030-01-10" };
+  const pistas = { cidade: "pirapemas", aviso: "Rua das Flores só existe em Pirapemas na base de lugares" };
+  const base = { cidadeEscrita: null, pistas, pontoMudadoPelaEquipe: false };
+  const p = cidadeDaVoltaContraAsPistas(r, base);
+  assertEquals(typeof p, "string");
+  assertEquals(p?.includes("pirapemas"), true);
+  assertEquals(cidadeDaVoltaContraAsPistas({ ...r, ponto: "pirapemas" }, base), null);
+  assertEquals(cidadeDaVoltaContraAsPistas(r, { ...base, cidadeEscrita: "cantanhede" }), null);
+  assertEquals(cidadeDaVoltaContraAsPistas(r, { ...base, pontoMudadoPelaEquipe: true }), null);
+  assertEquals(cidadeDaVoltaContraAsPistas(r, { ...base, pistas: null }), null);
+  assertEquals(cidadeDaVoltaContraAsPistas({ ...r, direcao: "ida" }, base), null);
+  assertEquals(cidadeDaVoltaContraAsPistas({ ...r, tipo: "encomenda" }, base), null);
+});

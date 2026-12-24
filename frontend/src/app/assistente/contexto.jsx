@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
+import { useAuth } from "../../auth/AuthProvider.jsx";
 import { useAssistente } from "../../hooks/useAssistente.js";
 
 /* Assistente em qualquer tela (issue #516). Dois contextos de propósito: quem só ABRE (o app inteiro)
@@ -7,7 +8,8 @@ const AbrirContexto = createContext({ abrir: () => {}, fechar: () => {} });
 const ConversaContexto = createContext(null);
 
 export function AssistenteProvider({ children }) {
-  const conversa = useAssistente();
+  const { user } = useAuth();
+  const conversa = useAssistente({ usuarioId: user?.id ?? null });
   const [aberto, setAberto] = useState(false);
   // pedido que chegou de outra tela (ex.: uma pendência): o painel envia ao abrir
   const [pedido, setPedido] = useState(null);

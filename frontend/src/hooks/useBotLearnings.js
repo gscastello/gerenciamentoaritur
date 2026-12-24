@@ -5,10 +5,15 @@
 
 import { useCallback, useMemo } from "react";
 import { mudancaDaRevisao, separarLicoes } from "../domain/botAprendizado";
+import { riscoDaLicao } from "../domain/conhecimento";
+import { assistenteService } from "../services/assistenteService";
 import { botLearningService } from "../services/botLearningService";
 import { useAsyncAction } from "./useAsyncAction";
 import { useRealtimeTable } from "./useRealtimeTable";
 import { useSupabaseQuery } from "./useSupabaseQuery";
+
+// aprovar, recusar e arquivar passam pelo portão do banco (rpc_licao_decidir)
+const DECISOES_PELO_BANCO = ["aprovar", "recusar", "arquivar"];
 
 export function useBotLearnings() {
   const lista = useSupabaseQuery(() => botLearningService.list(), []);
@@ -18,30 +23,39 @@ export function useBotLearnings() {
   useRealtimeTable("bot_customer_notes", () => notas.refetch());
 
   const atualizar = useAsyncAction(botLearningService.update);
+  const decidir = useAsyncAction(botLearningService.decidir);
   const atualizarNota = useAsyncAction(botLearningService.updateNote);
   const aprender = useAsyncAction(botLearningService.learnNow);
 
   const testar = useAsyncAction(botLearningService.testarTodas);
+  const replay = useAsyncAction(assistenteService.registrarReplay);
 
   const grupos = useMemo(() => separarLicoes(lista.data ?? []), [lista.data]);
 
   const revisar = useCallback(
     async (licao, acao) => {
-      const ator = await botLearningService.currentUserId();
-      await atualizar.run(licao.id, mudancaDaRevisao(licao, acao, { ator }));
+      if (DECISOES_PELO_BANCO.includes(acao)) {
+        await decidir.run(licao.id, acao);
+      } else {
+        const ator = await botLearningService.currentUserId();
+        await atualizar.run(licao.id, mudancaDaRevisao(licao, acao, { ator }));
+      }
       await lista.refetch();
     },
-    [atualizar, lista],
+    [atualizar, decidir, lista],
   );
 
   const editar = useCallback(
     async (licao, { title, content }) => {
       const ator = await botLearningService.currentUserId();
-      await atualizar.run(licao.id, {
-        title,
-        content,
-        ...(licao.status === "ativa" ? mudancaDaRevisao(licao, "confirmar", { ator }) : {}),
-      });
+      // crítica editada perde teste e replay: volta para proposta e passa pelo portão de novo
+      const revisao =
+        licao.status !== "ativa"
+          ? {}
+          : riscoDaLicao(licao) === "critico"
+            ? mudancaDaRevisao(licao, "restaurar")
+            : mudancaDaRevisao(licao, "confirmar", { ator });
+      await atualizar.run(licao.id, { title, content, ...revisao });
       await lista.refetch();
     },
     [atualizar, lista],
@@ -67,6 +81,15 @@ export function useBotLearnings() {
     return resumo;
   }, [testar, lista]);
 
+  const registrarReplay = useCallback(
+    async (licao, relatorio) => {
+      const r = await replay.run(licao.id, relatorio);
+      if (r.ok) await lista.refetch();
+      return r;
+    },
+    [replay, lista],
+  );
+
   const historico = useCallback((licao) => botLearningService.listTransicoes(licao.id), []);
 
   const reverter = useCallback(
@@ -84,12 +107,14 @@ export function useBotLearnings() {
     testarTodas,
     historico,
     reverter,
+    registrarReplay,
+    registrandoReplay: replay.loading,
     numeros: numeros.data ?? null,
     notasDeClientes: notas.data ?? [],
     loading: lista.loading,
     error: lista.error ?? numeros.error ?? notas.error,
     recarregar: () => Promise.all([lista.refetch(), numeros.refetch(), notas.refetch()]),
-    salvando: atualizar.loading,
+    salvando: atualizar.loading || decidir.loading,
     aprendendo: aprender.loading,
     revisar,
     editar,
