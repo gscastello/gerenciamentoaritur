@@ -30,3 +30,11 @@ Deno.test("#841: o dia de fora vira aviso (datasSemPedido)", () => {
   assertEquals(datasSemPedido(sexta("dia 23 e 27"), ["2026-12-23"], [], "2026-12-18"), ["2026-12-27"]);
   assertEquals(datasSemPedido(sexta("ida dia 23 e volta 27"), ["2026-12-23", "2026-12-27"], [], "2026-12-18"), []);
 });
+
+Deno.test("#841 rodada 1b: número depois da barra e rua com nome de mês não são outra data", () => {
+  assertEquals(sexta("ida dia 26/12 à tarde e a volta domingo à tarde"), ["2026-12-20", "2026-12-26"]);
+  assertEquals(sexta("ida 26/12/2026 e volta dia 28"), ["2026-12-26", "2026-12-28"]);
+  assertEquals(sexta("moro na rua 1º de Maio"), []);
+  assertEquals(sexta("av. 7 de setembro, rua nº 1 de maio"), []);
+  assertEquals(sexta("pode ser 1 de maio"), ["2027-05-01"]);
+});

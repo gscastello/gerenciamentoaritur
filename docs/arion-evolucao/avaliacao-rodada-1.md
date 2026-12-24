@@ -119,3 +119,28 @@ RAIZ_AV=~/.simulador/nova-9886fc0 ciclo.sh r1 --base 12884fd --so $(cat ~/.simul
 Faltam: 2 lotes do rep 0 (`r-616cbb786f42` com 31 pedidos Haiku e `r-363ae494f295` com 2 Sonnet), mais as voltas
 seguintes dos 29 casos em andamento; depois as repetições dos divergentes, a amostra, o juiz (G5) e as variantes (G4).
 **Antes disso, corrigir `datasEscritas`.** Sem a correção, o resultado já está decidido pelo Agendado.
+
+## Rodada 1b (correção de `datasEscritas`)
+
+Refs #841. Corrigidas só as duas causas, em `pedidoDoCliente.ts` (`datasEscritas` e `diasNumerados`):
+
+1. `dd/mm` e `dd/mm/aaaa` já lidos são tirados do texto antes da leitura por palavras: o número depois da "/" nunca é outro
+   dia (b18a7bc6: some a data extra 2027-01-12).
+2. "N de <mês>" logo depois de rua, avenida, av, travessa, praça, alameda ou rodovia (também com "nº") é logradouro, não
+   data (548b60f7).
+
+Testes de regressão com as duas frases em `pedidoDoClienteDatas.test.ts`. `deno test --allow-read _shared`: 1030 ok, 0
+falhas. `deno check` de todos os `index.ts`: sem erro. `deno test -A _shared _e2e`: 1093 ok, 1 falha
+(`comunicacaoCorpus.test.ts`, "mudar a data gravada tem de ser pego": 261 x 263), que falha igual **sem** esta correção
+(não é causada por ela; fica para quem cuida do corpus).
+
+Avaliação determinística do Agendado (`simular.ts`, leitura guardada ou ideal, sem IA, custo zero), base 12884fd contra o
+código corrigido:
+
+| | casos | certo | pendente | errado | faltou |
+|---|---|---|---|---|---|
+| base 12884fd | 1.469 | 1.331 | 120 | 12 | 6 |
+| corrigida | 1.469 | 1.331 | 120 | 12 | 6 |
+
+Caso a caso: **0 diferenças** (nenhum piorou, nenhum melhorou). **Erro novo no Agendado: 0. G2 do Agendado passa.**
+O atendente conversacional (G1/G4/G5/G6/G7) segue como na rodada 1; este passo não o mediu.

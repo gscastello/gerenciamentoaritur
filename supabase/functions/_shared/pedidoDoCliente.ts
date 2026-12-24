@@ -803,7 +803,9 @@ function diasNumerados(p: string[], base: string): string[] {
   const out: string[] = [];
   const temMes = p.some((t) => t in MES);
   const numero = (i: number) => /^\d{1,2}$/.test(p[i] ?? "") && +p[i] >= 1 && +p[i] <= 31;
-  const comMes = (i: number) => p[i + 1] === "de" && (p[i + 2] ?? "") in MES;
+  // "rua 1º de Maio" (normalizado: "rua 1 de maio", "rua n 1 de maio") é logradouro, não data
+  const logradouro = (i: number) => /^(rua|avenida|av|travessa|praca|alameda|rodovia)$/.test(p[i - 1] === "n" || p[i - 1] === "no" ? p[i - 2] ?? "" : p[i - 1] ?? "");
+  const comMes = (i: number) => p[i + 1] === "de" && (p[i + 2] ?? "") in MES && !logradouro(i);
   const ehDia = (i: number) => numero(i) && (comMes(i) || !NAO_E_DIA.test(p[i + 1] ?? ""));
   for (let i = 0; i < p.length; i++) {
     const ant = p[i - 1] ?? "";
@@ -856,7 +858,8 @@ export function datasEscritas(mensagens: MensagemDoCliente[]): string[] {
         out.push(`${ano}-${String(mm).padStart(2, "0")}-${String(dia).padStart(2, "0")}`);
       }
     }
-    const n = ` ${normalizarTexto(cru)} `;
+    // dd/mm e dd/mm/aaaa já foram lidos acima: o número depois da "/" não é outro dia
+    const n = ` ${normalizarTexto(cru.replace(/\b\d{1,2}\/\d{1,2}(\/\d{2,4})?\b/g, " "))} `;
     if (/ depois de (amanha|amnh|amh) /.test(n)) out.push(somar(base, 2));
     // "pra manhã", "para a manhã" = amanhã (erro de escrita comum); "de manhã" é o turno, não o dia (issue #419)
     else if (/ (amanha|amnh|amh|amanhan) /.test(n) || / (pra|pro|para|p) (a )?manha /.test(n)) out.push(somar(base, 1));
