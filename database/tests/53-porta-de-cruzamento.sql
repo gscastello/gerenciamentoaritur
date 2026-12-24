@@ -53,6 +53,17 @@ $casos$, '--[^\n]*', '', 'g')::jsonb;
 'rpc_set_reservation_extra'
 -- ESCRITORAS-FIM
   ];
+  -- funções que chamam uma escritora (um nível): são as RPCs que os motores usam (rpc_bot_*, Assistente, corretor…)
+  v_chamadoras text[] := array[
+-- CHAMADORAS-INICIO
+'fn_corretor_corrigir',
+'fn_corretor_desfazer_core',
+'rpc_assistente_decidir',
+'rpc_bot_alterar_reserva',
+'rpc_bot_cancelar_reserva',
+'rpc_bot_criar_reserva'
+-- CHAMADORAS-FIM
+  ];
   c jsonb; v jsonb; v_lista text[];
   v_admin uuid := (select id from users where role = 'admin' and active and deleted_at is null order by created_at limit 1);
   v_bot uuid; v_veic uuid := (select id from vehicles where is_default and active and deleted_at is null limit 1);
@@ -84,6 +95,10 @@ begin
   select array_agg(distinct p.proname::text order by p.proname::text) into v_lista from pg_proc p join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public' and p.prosrc ~* '(insert\s+into|update|delete\s+from)\s+(public\.)?(reservations|reservation_passengers)\M';
   assert v_lista = (select array_agg(x order by x) from unnest(v_escritoras) x), '2: funções que escrevem em reservas mudaram: ' || v_lista::text;
+  select array_agg(distinct p.proname::text order by p.proname::text) into v_lista from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public' and p.proname <> all (v_escritoras)
+    and p.prosrc ~* ('\m(' || array_to_string(v_escritoras, '|') || ')\s*\(');
+  assert v_lista = (select array_agg(x order by x) from unnest(v_chamadoras) x), '2: funções que chamam as escritoras mudaram: ' || v_lista::text;
 
   -- 3) permissões
   assert not has_table_privilege('anon', 'public.porta_cruzamento_decisoes', 'select')

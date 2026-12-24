@@ -1,0 +1,255 @@
+{
+ "_leia": "Porta de cruzamento (#841): cada caminho que grava reserva e o que ele faz com PORTA_CRUZAMENTO. a_fazer_* = ainda não trata (passo 6); o modo aplicar NÃO pode ser ligado enquanto houver a_fazer_* numa categoria. fora_do_veredito = não muda cidade/endereço/viagem (o gatilho nem avalia).",
+ "tratamentos": [
+  "pergunta",
+  "pendencia",
+  "aviso",
+  "fora_do_veredito",
+  "a_fazer_pergunta",
+  "a_fazer_pendencia",
+  "a_fazer_aviso"
+ ],
+ "rpcs": [
+  "fn_corretor_corrigir",
+  "fn_corretor_desfazer_core",
+  "fn_registrar_presenca",
+  "fn_sync_reservation_quantity",
+  "rpc_assistente_decidir",
+  "rpc_baixa_por_comprovante",
+  "rpc_bot_alterar_reserva",
+  "rpc_bot_cancelar_reserva",
+  "rpc_bot_criar_reserva",
+  "rpc_cancel_reservation",
+  "rpc_confirm_reservation",
+  "rpc_create_reservation",
+  "rpc_edit_reservation",
+  "rpc_juntar_cadastros",
+  "rpc_move_reservation",
+  "rpc_reorder_dropoff",
+  "rpc_reorder_pickup",
+  "rpc_restore_reservation",
+  "rpc_set_dropoff",
+  "rpc_set_passengers_status",
+  "rpc_set_pickup_transport",
+  "rpc_set_pickup_transport_many",
+  "rpc_set_reservation_extra"
+ ],
+ "caminhos": [
+  {
+   "arquivo": ".claude/skills/agendar/SKILL.md",
+   "chamada": "rpc_cancel_reservation",
+   "vezes": 1,
+   "tratamento": "fora_do_veredito"
+  },
+  {
+   "arquivo": ".claude/skills/agendar/SKILL.md",
+   "chamada": "rpc_create_reservation",
+   "vezes": 1,
+   "tratamento": "a_fazer_aviso"
+  },
+  {
+   "arquivo": ".claude/skills/agendar/SKILL.md",
+   "chamada": "rpc_edit_reservation",
+   "vezes": 1,
+   "tratamento": "a_fazer_aviso"
+  },
+  {
+   "arquivo": ".claude/skills/agendar/SKILL.md",
+   "chamada": "rpc_move_reservation",
+   "vezes": 1,
+   "tratamento": "a_fazer_aviso"
+  },
+  {
+   "arquivo": "supabase/functions/_shared/assistenteDecidir.ts",
+   "chamada": "rpc_assistente_decidir",
+   "vezes": 1,
+   "tratamento": "a_fazer_aviso"
+  },
+  {
+   "arquivo": "supabase/functions/_shared/comprovante.ts",
+   "chamada": "rpc_baixa_por_comprovante",
+   "vezes": 1,
+   "tratamento": "fora_do_veredito"
+  },
+  {
+   "arquivo": "supabase/functions/_shared/presenca.ts",
+   "chamada": "fn_registrar_presenca",
+   "vezes": 1,
+   "tratamento": "fora_do_veredito"
+  },
+  {
+   "arquivo": "supabase/functions/_shared/rascunhoReserva.ts",
+   "chamada": "rpc_create_reservation",
+   "vezes": 1,
+   "tratamento": "a_fazer_pergunta"
+  },
+  {
+   "arquivo": "supabase/functions/_shared/rascunhoReserva.ts",
+   "chamada": "rpc_edit_reservation",
+   "vezes": 1,
+   "tratamento": "a_fazer_pergunta"
+  },
+  {
+   "arquivo": "supabase/functions/_shared/rascunhoReserva.ts",
+   "chamada": "rpc_move_reservation",
+   "vezes": 1,
+   "tratamento": "a_fazer_pergunta"
+  },
+  {
+   "arquivo": "supabase/functions/_shared/revisor.ts",
+   "chamada": "rpc_cancel_reservation",
+   "vezes": 3,
+   "tratamento": "fora_do_veredito"
+  },
+  {
+   "arquivo": "supabase/functions/_shared/revisor.ts",
+   "chamada": "rpc_edit_reservation",
+   "vezes": 2,
+   "tratamento": "a_fazer_pendencia"
+  },
+  {
+   "arquivo": "supabase/functions/_shared/revisor.ts",
+   "chamada": "rpc_move_reservation",
+   "vezes": 1,
+   "tratamento": "a_fazer_pendencia"
+  },
+  {
+   "arquivo": "supabase/functions/_shared/whatsappService.ts",
+   "chamada": "rpc_bot_alterar_reserva",
+   "vezes": 1,
+   "tratamento": "a_fazer_pergunta"
+  },
+  {
+   "arquivo": "supabase/functions/_shared/whatsappService.ts",
+   "chamada": "rpc_bot_cancelar_reserva",
+   "vezes": 1,
+   "tratamento": "fora_do_veredito"
+  },
+  {
+   "arquivo": "supabase/functions/_shared/whatsappService.ts",
+   "chamada": "rpc_bot_criar_reserva",
+   "vezes": 1,
+   "tratamento": "a_fazer_pergunta"
+  },
+  {
+   "arquivo": "supabase/functions/_shared/whatsappService.ts",
+   "chamada": "rpc_cancel_reservation",
+   "vezes": 1,
+   "tratamento": "fora_do_veredito"
+  },
+  {
+   "arquivo": "supabase/functions/_shared/whatsappService.ts",
+   "chamada": "rpc_confirm_reservation",
+   "vezes": 1,
+   "tratamento": "fora_do_veredito"
+  },
+  {
+   "arquivo": "supabase/functions/_shared/whatsappService.ts",
+   "chamada": "rpc_create_reservation",
+   "vezes": 1,
+   "tratamento": "a_fazer_pergunta"
+  },
+  {
+   "arquivo": "supabase/functions/_shared/whatsappService.ts",
+   "chamada": "rpc_edit_reservation",
+   "vezes": 2,
+   "tratamento": "a_fazer_pergunta"
+  },
+  {
+   "arquivo": "supabase/functions/_shared/whatsappService.ts",
+   "chamada": "rpc_move_reservation",
+   "vezes": 1,
+   "tratamento": "a_fazer_pergunta"
+  },
+  {
+   "arquivo": "supabase/functions/corretor/index.ts",
+   "chamada": "fn_corretor_corrigir",
+   "vezes": 1,
+   "tratamento": "a_fazer_pendencia"
+  },
+  {
+   "arquivo": "frontend/src/services/customersService.js",
+   "chamada": "rpc_juntar_cadastros",
+   "vezes": 1,
+   "tratamento": "fora_do_veredito"
+  },
+  {
+   "arquivo": "frontend/src/services/reservationsService.js",
+   "chamada": "rpc_cancel_reservation",
+   "vezes": 1,
+   "tratamento": "fora_do_veredito"
+  },
+  {
+   "arquivo": "frontend/src/services/reservationsService.js",
+   "chamada": "rpc_confirm_reservation",
+   "vezes": 1,
+   "tratamento": "fora_do_veredito"
+  },
+  {
+   "arquivo": "frontend/src/services/reservationsService.js",
+   "chamada": "rpc_create_reservation",
+   "vezes": 1,
+   "tratamento": "a_fazer_aviso"
+  },
+  {
+   "arquivo": "frontend/src/services/reservationsService.js",
+   "chamada": "rpc_edit_reservation",
+   "vezes": 1,
+   "tratamento": "a_fazer_aviso"
+  },
+  {
+   "arquivo": "frontend/src/services/reservationsService.js",
+   "chamada": "rpc_move_reservation",
+   "vezes": 1,
+   "tratamento": "a_fazer_aviso"
+  },
+  {
+   "arquivo": "frontend/src/services/reservationsService.js",
+   "chamada": "rpc_reorder_pickup",
+   "vezes": 1,
+   "tratamento": "fora_do_veredito"
+  },
+  {
+   "arquivo": "frontend/src/services/reservationsService.js",
+   "chamada": "rpc_restore_reservation",
+   "vezes": 1,
+   "tratamento": "a_fazer_aviso"
+  },
+  {
+   "arquivo": "frontend/src/services/reservationsService.js",
+   "chamada": "rpc_set_dropoff",
+   "vezes": 1,
+   "tratamento": "fora_do_veredito"
+  },
+  {
+   "arquivo": "frontend/src/services/reservationsService.js",
+   "chamada": "rpc_set_passengers_status",
+   "vezes": 1,
+   "tratamento": "fora_do_veredito"
+  },
+  {
+   "arquivo": "frontend/src/services/reservationsService.js",
+   "chamada": "rpc_set_pickup_transport",
+   "vezes": 1,
+   "tratamento": "fora_do_veredito"
+  },
+  {
+   "arquivo": "frontend/src/services/reservationsService.js",
+   "chamada": "rpc_set_pickup_transport_many",
+   "vezes": 1,
+   "tratamento": "fora_do_veredito"
+  },
+  {
+   "arquivo": "frontend/src/services/reservationsService.js",
+   "chamada": "rpc_set_reservation_extra",
+   "vezes": 1,
+   "tratamento": "fora_do_veredito"
+  },
+  {
+   "arquivo": "frontend/src/services/reservationsService.js",
+   "chamada": "from(reservations).update",
+   "vezes": 1,
+   "tratamento": "a_fazer_aviso"
+  }
+ ]
+}
