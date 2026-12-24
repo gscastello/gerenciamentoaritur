@@ -51,8 +51,8 @@ export function confereComResultado(texto: string, gravados: Gravado[], contexto
 
   const datas = gravados.map((g) => g.trip_date).filter((d): d is string => !!d);
   if (datas.length) {
-    // data citada como alternativa ("a próxima é 27/12") não é a gravada
-    const dosTextos = [...ta.matchAll(/\b(\d{1,2})\/(\d{1,2})\b/g)].filter((m) => !/proxim|outra|outro|alternativ|tambem|em vez/i.test(frase(ta, m.index ?? 0))).map((m) => `${m[1].padStart(2, "0")}/${m[2].padStart(2, "0")}`);
+    // data citada como alternativa ("a próxima é 27/12", "outra data") não é a gravada; "e outra na BR" (a outra passagem) não é alternativa
+    const dosTextos = [...ta.matchAll(/\b(\d{1,2})\/(\d{1,2})\b/g)].filter((m) => !/proxim|\boutr[ao]s?\s+(?:data|dia|viagem|opcao|horario|saida|semana)|alternativ|tambem|em vez/i.test(frase(ta, m.index ?? 0))).map((m) => `${m[1].padStart(2, "0")}/${m[2].padStart(2, "0")}`);
     // data de outro trecho já gravado antes (contexto) também é do cliente, não invenção
     const gravadas = [...datas, ...contexto.map((g) => g.trip_date).filter((d): d is string => !!d)].map((d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`);
     if (dosTextos.some((d) => !gravadas.includes(d))) div.push("data_diferente_do_gravado");

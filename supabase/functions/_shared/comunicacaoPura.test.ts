@@ -60,6 +60,12 @@ Deno.test("sem falso positivo: vagas restantes e data alternativa", () => {
   assertEquals(divergenciasDeCampo("Reservado 25/12, 2 passagens. Restam 5 vagas. A próxima viagem é 27/12.", [g2]), []);
   assertEquals(divergenciasDeCampo("Reserva confirmada para 25/12, na ida, 2 passagens, R$ 160,00 (R$ 80,00 cada).", [g2]), []);
 });
+Deno.test("'e outra na BR' (a outra passagem) não esconde data trocada; 'outra data' continua alternativa", () => {
+  const t = "Reservado! Segunda, 25/12, Ida, 2 passagens: uma te buscamos em casa, e outra na BR, a partir das 5h30.";
+  assertEquals(divergenciasDeCampo(t, [g2]), []);
+  assertEquals(divergenciasDeCampo(t, [{ ...g2, trip_date: "2026-01-02" }]), ["data_diferente_do_gravado"]);
+  assertEquals(divergenciasDeCampo("Reservado 25/12, 2 passagens. Se preferir outra data, tem 27/12.", [g2]), []);
+});
 Deno.test("confirmação padrão do gravado não diverge de si mesma", () => {
   const t = confirmacaoDoGravado([g2]);
   assertEquals(t, "Reserva confirmada para 25/12, na ida, 2 passagens, R$ 160,00.");
