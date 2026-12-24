@@ -111,17 +111,33 @@ instruções e os pedidos do lote e escreve só a saída. Quem roda os programas
 
 ```bash
 deno run -A scripts/simulador/avaliar.ts --rodada R --base origin/main [--variantes] [--triagem haiku] [--max N]
-#   saída 2: imprime "LOTE <manifesto> respondente <modelo> <n>" -> um subagente por lote (haiku = scout, sonnet = builder)
+#   saída 2: imprime "LOTE <manifesto> respondente <modelo> <n>" -> um subagente por lote (haiku = `general-purpose` com `model: haiku`; sonnet = `builder`; NUNCA `scout`, que não escreve)
 deno run -A scripts/simulador/lotes.ts gravar <manifesto>     # valida a saída do subagente e cria as respostas
 #   repetir os dois até avaliar.ts sair com 0 (APROVADA), 1 (REPROVADA) ou 3 (INDICATIVA: gate parcial, não aprova)
 deno run -A scripts/simulador/juiz.ts montar --rodada R       # dossiês cegos (LOTE ... juiz); depois juiz.ts gravar / resumo
 deno run -A scripts/simulador/gerador.ts montar --rodada R    # paráfrase e áudio (LOTE ... gerador); gravar; SIM_VARIANTES=<aceitas.json>
 deno run -A scripts/simulador/auditar-vazamento.ts --rodada R # G6
+deno run -A scripts/simulador/calibrar.ts --rodada R          # G7 (concordância com as rodadas pagas antigas; sem bot_avaliacoes no espelho fica "não medido" e o veredito é INDICATIVA)
 deno run -A scripts/simulador/avaliar.ts --rodada R --relatorio   # refaz só as contas (extras.json: variantes, juiz, vazamento)
 deno run -A scripts/simulador/avaliar.ts --rodada C --base origin/main --controle   # P13: controle A/A (a base contra ela mesma, rep 50+); o que divergir é o piso de ruído e erro_novo deve ser 0
 ```
 
 Estado e saídas ficam em `~/.simulador/rodadas/R/` (fora do repo). Limites do gate: `limites.json` (versionado; o relatório
 os registra no bloco `limites`). Variantes sem custo de modelo: `atender.ts --mut todas` (data, sentido, hoje saiu, picada,
-áudio, lotado). Não implementadas ainda: `mut_volta_ambigua`, `mut_nome_perfil`, `calibrar.ts` (G7), replay de lição pelos
+áudio, lotado). Não implementadas ainda: `mut_volta_ambigua`, `mut_nome_perfil`, replay de lição pelos
 lotes, validação do Assistente.
+
+### Respondente: quem escreve, o que ele enxerga (M1, M6, M4)
+
+- **Agente do respondente**: precisa gravar a saída (`cat >>`). O `scout` é só de leitura e recusa: use `general-purpose` com
+  `model: haiku` para lote Haiku (mesmo modelo) e `builder` para lote Sonnet. O brief §4.1 usa `tail -n +1 <pedidos>` (mostra
+  `==> arquivo <==` antes de cada pedido, para a resposta não cruzar).
+- **Versão fixa**: a rodada grava `base_sha` e `nova_sha` em `estado.json` na 1ª execução. Retomar com outro HEAD ou outra base
+  sai com código 5 (`RECUSADO`); só `--retomar-com-outro-sha` força (e passa a valer o SHA de agora).
+- **Placar**: `aguardando` = caso que espera a resposta de um subagente; `pendente` = resultado real da prova (pendência da equipe).
+- **Cobertura do respondente (G6)**: o respondente só tem Read (manifesto, instruções, pedidos do lote) e Bash (`cat`, `tail`, `head`,
+  `cd`, `cat >>` na saída). O brief não dá caminho de nenhuma outra pasta e nada de busca; a trava real é o `auditar-vazamento.ts`,
+  que lê os transcripts e acusa: Grep/Glob de qualquer tipo, coringa (`*`, `?`) em `modelo/`, pedido/resposta de chave fora do
+  manifesto do lote, `espelho`, `bot_casos`, gabarito, `scripts/`, `supabase/`, resultados e juiz, e programa fora de
+  `cat/tail/head/cd`. Comandos do brief (`tail -n +1`, `cd` para a pasta do lote) não acusam. O hook de permissão do Claude Code
+  não restringe pasta por subagente; por isso o G6 é auditoria depois do fato, e um acesso proibido invalida o lote (refazer).

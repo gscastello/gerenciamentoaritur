@@ -19,6 +19,15 @@ export type Trava = { em: string; pid: number } | null | undefined;
 /** Trava de 2 h: outra rodada rodando na mesma pasta não pode começar (trava mais velha é considerada abandonada). */
 export const travaViva = (t: Trava, agora: Date, horas = 2): boolean => !!t && agora.getTime() - Date.parse(t.em) < horas * 3600_000;
 
+/** SHA da versão nova fixado no início da rodada (estado.nova_sha) e o da base: retomar com outro HEAD mistura versões. Devolve o motivo da recusa ou null. */
+export function conferirSha(estado: { nova_sha?: unknown; base_sha?: unknown }, atual: { novaSha: string; baseSha: string }, retomarComOutroSha = false): string | null {
+  if (retomarComOutroSha) return null;
+  const dif: string[] = [];
+  if (estado.nova_sha && estado.nova_sha !== atual.novaSha) dif.push(`nova ${estado.nova_sha} -> ${atual.novaSha}`);
+  if (estado.base_sha && estado.base_sha !== atual.baseSha) dif.push(`base ${estado.base_sha} -> ${atual.baseSha}`);
+  return dif.length ? `o SHA mudou no meio da rodada (${dif.join("; ")}). Volte ao SHA gravado (git checkout <sha> / worktree solta) ou passe --retomar-com-outro-sha (as respostas guardadas das versões antigas deixam de valer para o gate).` : null;
+}
+
 export async function codigoDaRodada(e: { rodada: string; casos: string[]; variantes?: string[]; baseSha: string; novaSha: string; alteracoes: string }): Promise<string> {
   const j = JSON.stringify({ r: e.rodada, c: [...new Set(e.casos)].sort(), v: [...new Set(e.variantes ?? [])].sort(), b: e.baseSha, n: e.novaSha, d: e.alteracoes });
   return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(j)))].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -83,7 +92,7 @@ export async function montarRelatorio(e: EntradaDaRodada) {
     `Avaliação Claude R=${e.rodada} codigo=${codigo} base=${e.baseSha} nova=${e.novaSha}${e.alteracoes ? `+diff:${e.alteracoes.slice(0, 8)}` : ""} casos=${n}/${e.casosAtivos}`,
     `ruim base ${ruimBase} (${pct(wb.p)} [${pct(wb.baixo)}–${pct(wb.alto)}]) → nova ${ruimNova} (${pct(wn.p)} [${pct(wn.baixo)}–${pct(wn.alto)}]) McNemar b=${pr.b} c=${pr.c} p_pior=${pPior.toFixed(2).replace(".", ",")}`,
     `divergentes ${dif.length} → erro_novo ${erroNovo.length} (rep ${Math.min(e.repNova.length, e.repBase.length)}) | variantes ${g.itens.G4.ok === null ? "não medido" : g.itens.G4.detalhe} | juiz ${g.itens.G5.ok === null ? "não medido" : g.itens.G5.detalhe}`,
-    `calibração ${g.itens.G7.ok === null ? "não medida" : g.itens.G7.detalhe} | vazamento ${g.itens.G6.ok === null ? "não medido" : g.itens.G6.detalhe}`,
+    `calibração ${g.itens.G7.ok === null ? `não medida (G7: rode calibrar.ts --rodada ${e.rodada})` : g.itens.G7.detalhe} | vazamento ${g.itens.G6.ok === null ? "não medido" : g.itens.G6.detalhe}`,
     `GATE: ${g.status.toUpperCase()}${g.naoMedidos.length ? ` (não medidos: ${g.naoMedidos.join(",")})` : ""}`,
   ].join("\n");
   return {

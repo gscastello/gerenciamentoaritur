@@ -92,12 +92,12 @@ ruído é alto (abaixo).
 
 | # | Bug | Efeito | Situação |
 |---|---|---|---|
-| M1 | O `scout` (Haiku) recusa escrever a saída (é agente só de leitura) | os lotes Haiku não rodam | contornado: `general-purpose` com `model: haiku` (o mesmo modelo). O §4.1 do método deve dizer isso |
+| M1 | O `scout` (Haiku) recusa escrever a saída (é agente só de leitura) | os lotes Haiku não rodam | corrigido no brief §4.1 e no README: `general-purpose` com `model: haiku` (o mesmo modelo). O §4.1 do método deve dizer isso |
 | M2 | `cat` de 10 pedidos não mostra qual arquivo é qual | chave e resposta podem cruzar sem o `gravar` perceber | brief trocado para `tail -n +1` (mostra `==> arquivo <==`) a partir da metade da `c1` |
 | M3 | Repetições irmãs (o mesmo pedido com outro REP) no mesmo lote | o subagente copia a resposta, a repetição deixa de ser amostra | **corrigido com teste** em `lotesPuro.ts` (camadas por `irmaoDoPedido`), commit 4f9727f |
-| M4 | `auditar-vazamento.ts` acusa o `tail` do brief novo e o `cd` para a pasta do próprio lote; não acusa Grep na pasta `modelo` | G6 com 579/315 falsos positivos e 1 falso negativo | aberto: permitir `tail`, resolver o `cd` antes de checar o caminho, proibir Grep/Glob e pedidos fora do manifesto |
-| M5 | O placar do `atender.ts` conta caso "esperando resposta" como `pendente` | o placar parcial mistura espera com pendência real | aberto: usar o rótulo `aguardando` |
-| M6 | O HEAD da worktree muda durante a rodada | base e nova de commits diferentes no meio da rodada | contornado: nova fixada em worktree solta. O `avaliar.ts` deveria fazer isso sozinho pelo `nova_sha` do `estado.json` |
+| M4 | `auditar-vazamento.ts` acusa o `tail` do brief novo e o `cd` para a pasta do próprio lote; não acusa Grep na pasta `modelo` | G6 com 579/315 falsos positivos e 1 falso negativo | corrigido com teste em `vazamentoPuro.ts`: `tail`/`head` permitidos, `cd` para a pasta do lote não acusa, Grep/Glob, coringa em `modelo/` e pedido fora do manifesto acusam |
+| M5 | O placar do `atender.ts` conta caso "esperando resposta" como `pendente` | o placar parcial mistura espera com pendência real | corrigido: `atender.ts` usa `aguardando` (placar e relatório); `pendente` é só o resultado real da prova |
+| M6 | O HEAD da worktree muda durante a rodada | base e nova de commits diferentes no meio da rodada | corrigido com teste (`conferirSha`): `nova_sha`/`base_sha` gravados na 1ª execução; outro SHA sai com código 5 sem `--retomar-com-outro-sha` |
 | M7 | Custo real | ~150 mil tokens por lote só de partida (instruções + contexto), ~300 mil num lote de 40 | 1.469 casos × 2 versões não cabem numa janela de 5 h do plano. O caminho barato é este: Agendado e regras puras pelo `simular.ts` (custo zero, 100%); atendente só nos casos que o diff alcança |
 
 ## Custo desta rodada

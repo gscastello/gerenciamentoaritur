@@ -15,6 +15,18 @@ const desde = Date.parse(a.desde ?? estado.criado_em ?? "1970-01-01");
 const raiz = a.pasta ?? join(CASA, ".claude", "projects");
 const marca = `rodadas/${a.rodada}/`;
 
+// chaves dos pedidos do lote, lidas do manifesto citado no prompt (sem manifesto legível, só valem as outras travas)
+async function chavesDoManifesto(prompt: string): Promise<Set<string> | undefined> {
+  const m = prompt.replace(/\\/g, "/").match(/[^\s"'`]*rodadas\/[^\s"'`/]+\/lotes\/r-[0-9a-f]+\.json/);
+  if (!m) return undefined;
+  try {
+    const man = JSON.parse(await Deno.readTextFile(m[0].replace(/^~/, CASA)));
+    return new Set((man.pedidos as string[]).map((p) => p.replace(/\\/g, "/").split("/").pop()!.replace(".pedido.txt", "").toLowerCase()));
+  } catch {
+    return undefined;
+  }
+}
+
 const achados: { agente: string; papel: string; acessos: Acesso[] }[] = [];
 let auditados = 0;
 async function varrer(dir: string, noSubagents = false) {
@@ -26,7 +38,7 @@ async function varrer(dir: string, noSubagents = false) {
       const primeiro = JSON.parse(linhas[0] ?? "{}")?.message?.content;
       if (typeof primeiro !== "string" || !primeiro.replace(/\\/g, "/").includes(marca)) continue;
       auditados++;
-      const r = acessosProibidos(linhas, papelDoPrompt(primeiro));
+      const r = acessosProibidos(linhas, papelDoPrompt(primeiro), await chavesDoManifesto(primeiro));
       if (r.acessos.length) achados.push({ agente: f.name, papel: r.papel, acessos: r.acessos });
     }
   }

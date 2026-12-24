@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { casosParaRodar, codigoDaRodada, montarRelatorio, relatorioMd, travaViva } from "./rodadaPura.ts";
+import { casosParaRodar, codigoDaRodada, conferirSha, montarRelatorio, relatorioMd, travaViva } from "./rodadaPura.ts";
 
 const L = (caso: string, resultado: string, diferencas?: string[]) => ({ caso, resultado, diferencas });
 
@@ -44,4 +44,13 @@ Deno.test("relatório: erro novo só aparece nas repetições; sem repetição a
   const ok = await montarRelatorio({ ...base0, nova: base, repBase: [], repNova: [] });
   assertEquals(ok.gate.itens.G2.ok, true);
   assertEquals(ok.gate.status, "indicativa"); // G4–G7 ainda não medidos
+});
+
+Deno.test("conferirSha: recusa retomar com outro SHA, a menos que a flag diga", () => {
+  const est = { nova_sha: "aaa1111", base_sha: "bbb2222" };
+  assertEquals(conferirSha(est, { novaSha: "aaa1111", baseSha: "bbb2222" }), null);
+  assertEquals(conferirSha({}, { novaSha: "x", baseSha: "y" }), null); // rodada nova: nada gravado
+  assert(conferirSha(est, { novaSha: "ccc3333", baseSha: "bbb2222" })!.includes("nova aaa1111 -> ccc3333"));
+  assert(conferirSha(est, { novaSha: "aaa1111", baseSha: "ddd4444" })!.includes("base"));
+  assertEquals(conferirSha(est, { novaSha: "ccc3333", baseSha: "ddd4444" }, true), null);
 });

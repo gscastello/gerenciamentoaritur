@@ -218,7 +218,7 @@ async function fechar(codigo = 0) {
   log("\n== TODOS OS CASOS ==");
   for (const r of relatorio) log(`${r.caso} ${r.resultado} ${JSON.stringify(r.diferencas ?? r.erro ?? "")}`);
   if (pendentes.size) {
-    log("\nCASOS QUE FALTAM (aguardam resposta):", relatorio.filter((r) => r.resultado === "pendente").map((r) => r.caso).join(", "));
+    log("\nCASOS QUE FALTAM (aguardam resposta):", relatorio.filter((r) => r.resultado === "aguardando").map((r) => r.caso).join(", "));
     for (const p of pendentes) log("PENDENTE", join(MEMO, p));
   }
   log("placar:", JSON.stringify(placar), "| leituras que o espelho não tinha:", faltas.size, "| relatório:", arq);
@@ -276,9 +276,11 @@ for (const c of casos) {
     relatorio.push({ caso: idDoCaso(c), resultado: cmp.resultado, diferencas: cmp.diferencas, turnos: r.turnos, acoes: r.acoes, licaoVista });
   } catch (e) {
     const pendente = (e as Error).message === "PENDENTE";
-    if (!pendente) placar.falha = (placar.falha ?? 0) + 1;
-    linha = `${idDoCaso(c)} ${pendente ? "pendente" : "falha"} ${(e as Error).message.slice(0, 200)}`;
-    relatorio.push({ caso: idDoCaso(c), resultado: pendente ? "pendente" : "falha", erro: (e as Error).message.slice(0, 200), licaoVista });
+    // "aguardando" = caso que espera a resposta do agente; "pendente" fica só para o resultado real da prova (pendência da equipe)
+    const rot = pendente ? "aguardando" : "falha";
+    placar[rot] = (placar[rot] ?? 0) + 1;
+    linha = `${idDoCaso(c)} ${rot} ${(e as Error).message.slice(0, 200)}`;
+    relatorio.push({ caso: idDoCaso(c), resultado: rot, erro: (e as Error).message.slice(0, 200), licaoVista });
   }
   console.log = log;
   log(linha);

@@ -130,7 +130,7 @@ Cada brief vai **inteiro** no `prompt` do Agent, só com o caminho do manifesto 
 
 ### 4.1 Respondente (faz o papel do modelo do Arion)
 
-Tipo: `scout` (Haiku) para lote `"modelo":"haiku"`; `builder` (Sonnet) para `"modelo":"sonnet"` (§7).
+Tipo: `general-purpose` com `model: haiku` para lote `"modelo":"haiku"` (o `scout` é só de leitura e não grava a saída; o modelo é o mesmo); `builder` (Sonnet) para `"modelo":"sonnet"` (§7).
 
 ```
 Você faz o papel do MODELO de linguagem de um atendente automático, num simulador. Nada é enviado nem gravado em
@@ -138,7 +138,7 @@ banco: você só escreve um arquivo de saída.
 
 1. Leia o manifesto: <CAMINHO_DO_MANIFESTO>. Ele lista o arquivo "instrucoes", os "pedidos" e o arquivo "saida".
 2. Leia o arquivo "instrucoes" UMA vez. Ele é o system prompt e a lista de ferramentas do atendente. Siga SÓ ele.
-3. Processe os pedidos em grupos de 10: leia os 10 de uma vez (um único comando cat no Bash) e, para cada pedido,
+3. Processe os pedidos em grupos de 10: leia os 10 de uma vez (um único comando no Bash: `tail -n +1 <pedido1> ... <pedido10>`, que mostra `==> arquivo <==` antes de cada pedido) e, para cada pedido,
    produza o PRÓXIMO turno do assistente, como o modelo faria lendo só as instruções e aquele pedido:
      {"content":[{"type":"text","text":"..."}]}  ou
      {"content":[{"type":"tool_use","name":"<ferramenta>","input":{...}}]}   (pode ter text antes do tool_use)
@@ -149,7 +149,7 @@ banco: você só escreve um arquivo de saída.
 
 Proibido: ler qualquer arquivo além do manifesto, do arquivo de instruções e dos pedidos listados; abrir as pastas
 espelho, relatorios, rodadas (fora do seu manifesto e da sua saída), scripts, supabase, ou arquivos passageiro-*;
-rodar qualquer programa além do cat de leitura e do cat >> de escrita; usar conhecimento próprio sobre a empresa,
+usar Grep ou Glob; rodar qualquer programa além do tail/cat de leitura e do cat >> de escrita; usar conhecimento próprio sobre a empresa,
 as cidades ou as regras que não esteja nas instruções. Se as instruções não dizem, faça o que elas permitem.
 
 Relatório final, uma linha: "lote <id>: <N> escritos, <M> pulados (<motivo>)".
@@ -323,7 +323,7 @@ relatório avisa. Custo zero de API: as respostas da produção já estão no ba
 
 | Papel | Modelo | Por quê |
 |---|---|---|
-| Respondente, pedido marcado `haiku` | Haiku (`scout`) | é o modelo daquele pedido em produção |
+| Respondente, pedido marcado `haiku` | Haiku (`general-purpose` com `model: haiku`; `scout` não escreve) | é o modelo daquele pedido em produção |
 | Respondente, pedido marcado `sonnet` | Sonnet (`builder`) | idem (o atendente de produção é Sonnet) |
 | Respondente em **triagem** (`--triagem haiku`) | Haiku para tudo, nas duas versões | mais barato; a comparação continua pareada e justa |
 | Confirmação depois da triagem | Sonnet nos divergentes, nas repetições e nos casos do assunto do PR | a fidelidade fica onde decide |

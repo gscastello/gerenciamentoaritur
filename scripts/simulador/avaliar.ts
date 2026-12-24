@@ -5,7 +5,7 @@
 //   deno run -A scripts/simulador/avaliar.ts --rodada R [--base origin/main] [--triagem haiku] [--so ..] [--max N] [--relatorio]
 //     rodada com estado em ~/.simulador/rodadas/R, lotes para subagentes e relatório com gate (docs/arion-evolucao/avaliacao-com-claude.md).
 //     saída 0 = APROVADA, 1 = REPROVADA, 2 = faltam respostas (linhas "LOTE <manifesto> respondente <modelo> <n>"), 3 = INDICATIVA (gate parcial: não aprova),
-//     4 = rodada em uso por outro processo.
+//     4 = rodada em uso por outro processo, 5 = o HEAD/base mudou desde o início da rodada (--retomar-com-outro-sha para forçar).
 //   deno run -A scripts/simulador/avaliar.ts --licao ~/.simulador/licoes/<id>.json [--so id,id] [--max N]   (replay de lição, ver docs/arion-evolucao/replay-de-licao.md)
 // Pedidos sem resposta: imprime PENDENTE <arquivo> e sai com 2 (o Claude responde com subagentes e roda de novo; o que já
 // foi respondido fica guardado). Sai com 1 se houver erro novo, 0 se não houver. Ver README.
@@ -14,10 +14,10 @@ import { fromFileUrl, join } from "jsr:@std/path@1";
 import { codigoDeSaida, decidirReplay, lerLicao } from "./replayPuro.ts";
 import { diferentes, ehRuim, limites, type Linha, placar, veredito } from "./avaliarPura.ts";
 import { resumoDasVariantes } from "./mutacoes.ts";
-import { casosParaRodar, type Extras, montarRelatorio, relatorioMd, travaViva } from "./rodadaPura.ts";
+import { casosParaRodar, conferirSha, type Extras, montarRelatorio, relatorioMd, travaViva } from "./rodadaPura.ts";
 import { montar as montarLotes } from "./lotes.ts";
 
-const args = parseArgs(Deno.args, { string: ["base", "so", "max", "licao", "rodada", "triagem"], boolean: ["sem-base", "relatorio", "variantes", "controle"] });
+const args = parseArgs(Deno.args, { string: ["base", "so", "max", "licao", "rodada", "triagem"], boolean: ["sem-base", "relatorio", "variantes", "controle", "retomar-com-outro-sha"] });
 const CASA = Deno.env.get("USERPROFILE") ?? Deno.env.get("HOME")!;
 const RAIZ = fromFileUrl(new URL("../..", import.meta.url));
 const cmd = async (c: string, a: string[], cwd: string, env: Record<string, string> = {}) => {
@@ -144,6 +144,7 @@ if (args.rodada) {
     await Deno.writeTextFile(join(dirR, "relatorio.json"), JSON.stringify(rel, null, 1));
     await Deno.writeTextFile(join(dirR, "relatorio.md"), relatorioMd(rel));
     console.log(rel.linha_pr);
+    if (rel.gate.itens.G7.ok === null) console.log(`G7 NÃO MEDIDO: rode "deno run -A scripts/simulador/calibrar.ts --rodada ${args.rodada}" e depois "avaliar.ts --rodada ${args.rodada} --relatorio". Sem G7 o veredito é no máximo INDICATIVA.`);
     if (controle) console.log(`CONTROLE A/A: ${rel.divergentes.length} divergente(s) = piso de ruído; erro_novo esperado 0, obtido ${rel.erro_novo.length}${rel.erro_novo.length ? " (FALSO ALARME: o gate precisa de mais repetições)" : ""}`);
     console.log(`relatório: ${join(dirR, "relatorio.md")}`);
     return rel.gate.status === "aprovada" ? 0 : rel.gate.status === "reprovada" ? 1 : 3;
@@ -160,7 +161,13 @@ if (args.rodada) {
     console.log(`rodada ${args.rodada} em uso desde ${(estado.em_uso as { em: string }).em}`);
     Deno.exit(4);
   }
-  await gravarEstado({ ...estado, rodada: args.rodada, base_ref: baseRef, base_sha: baseSha, nova_sha: novaSha, alteracoes, criado_em: estado.criado_em ?? new Date().toISOString(), fase: "rodando", em_uso: { em: new Date().toISOString(), pid: Deno.pid } });
+  const recusa = conferirSha(estado, { novaSha, baseSha }, args["retomar-com-outro-sha"] === true);
+  if (recusa) {
+    console.log(`RECUSADO: ${recusa}`);
+    Deno.exit(5);
+  }
+  // nova_sha e base_sha só são gravados na 1ª vez (início da rodada); com a flag explícita passam a valer os de agora
+  await gravarEstado({ ...estado, rodada: args.rodada, base_ref: baseRef, base_sha: args["retomar-com-outro-sha"] ? baseSha : (estado.base_sha ?? baseSha), nova_sha: args["retomar-com-outro-sha"] ? novaSha : (estado.nova_sha ?? novaSha), alteracoes, criado_em: estado.criado_em ?? new Date().toISOString(), fase: "rodando", em_uso: { em: new Date().toISOString(), pid: Deno.pid } });
   const faltam = async (): Promise<never> => {
     const so = new Set(pendentes.map((p) => p.replace(/\\/g, "/").split("/").pop()!.replace(".pedido.txt", "")));
     const r = await montarLotes(args.rodada!, { triagem: args.triagem as "haiku" | "sonnet" | undefined, so });

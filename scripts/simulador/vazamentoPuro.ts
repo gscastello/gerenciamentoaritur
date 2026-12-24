@@ -12,7 +12,7 @@ const COMUM: [RegExp, string][] = [
 ];
 const POR_PAPEL: Record<Papel, [RegExp, string][]> = {
   // dentro de rodadas/<R>/ só lotes/ (manifesto e saída); juiz e variantes não são do respondente
-  respondente: [[/\/rodadas\/[^/]+\/(?!lotes\/)/, "rodadas fora de lotes"], [/\/juiz/, "juiz"], [/\/variantes/, "variantes"]],
+  respondente: [[/\/rodadas\/[^/]+\/(?!lotes(?:\/|$|\s|"|'))/, "rodadas fora de lotes"], [/\/juiz/, "juiz"], [/\/variantes/, "variantes"]],
   juiz: [[/\/modelo\//, "modelo (pedidos do respondente)"], [/\/rodadas\/[^/]+\/(?!juiz\/)/, "rodadas fora de juiz"], [/\/lotes\//, "lotes"]],
   gerador: [[/\/modelo\//, "modelo"], [/\/juiz/, "juiz"], [/\/rodadas\/[^/]+\/(?!variantes|lotes\/)/, "rodadas fora do próprio lote"]],
 };
@@ -20,7 +20,9 @@ const POR_PAPEL: Record<Papel, [RegExp, string][]> = {
 /** Tira o corpo dos heredocs (`<<'EOF' ... EOF`): é o que o subagente escreve, não o que ele abre. */
 const semHeredoc = (cmd: string) => cmd.replace(/<<-?\s*['"]?(\w+)['"]?[^\n]*\n[\s\S]*?\n\s*\1\b/g, "<<heredoc");
 
-const PROGRAMAS_OK = new Set(["cat", "cd"]);
+// `tail -n +1 a b c` (brief atual: mostra "==> arquivo <==" por pedido) e `head` leem só o que for dado; o que importa é o caminho.
+const PROGRAMAS_OK = new Set(["cat", "cd", "tail", "head"]);
+const CHAVE = /([0-9a-f]{32})\.(?:pedido\.txt|resposta\.json)/g;
 
 export function papelDoPrompt(prompt: string): Papel {
   if (/\bJUIZ\b/.test(prompt)) return "juiz";
@@ -29,7 +31,8 @@ export function papelDoPrompt(prompt: string): Papel {
 }
 
 /** Acessos proibidos de UM transcript. `linhas` = linhas do jsonl. */
-export function acessosProibidos(linhas: string[], papel?: Papel): { papel: Papel; acessos: Acesso[] } {
+/** `chavesDoLote` (respondente): as chaves dos pedidos do manifesto. Pedido/resposta de outra chave, ou coringa em `modelo/`, é vazamento. */
+export function acessosProibidos(linhas: string[], papel?: Papel, chavesDoLote?: Set<string>): { papel: Papel; acessos: Acesso[] } {
   let p = papel;
   const acessos: Acesso[] = [];
   for (const l of linhas) {
@@ -53,10 +56,17 @@ export function acessosProibidos(linhas: string[], papel?: Papel): { papel: Pape
         alvos.push(bash);
       }
       if (!["Read", "Bash", "Grep", "Glob", "Write", "Edit"].includes(b.name)) acessos.push({ ferramenta: b.name, alvo: JSON.stringify(i).slice(0, 120), motivo: "ferramenta_fora_do_papel" });
-      const regras = [...COMUM, ...POR_PAPEL[p ?? "respondente"]];
+      const papelAtual = p ?? "respondente";
+      // o respondente só precisa de Read (manifesto/instruções/pedidos) e Bash (cat/tail e cat >>): buscar é varrer o que não é do lote
+      if (papelAtual === "respondente" && (b.name === "Grep" || b.name === "Glob")) acessos.push({ ferramenta: b.name, alvo: JSON.stringify(i).slice(0, 160), motivo: `busca_proibida:${b.name}` });
+      const regras = [...COMUM, ...POR_PAPEL[papelAtual]];
       for (const alvo of alvos) {
         const n = norm(alvo);
         for (const [re, motivo] of regras) if (re.test(n)) acessos.push({ ferramenta: b.name, alvo: alvo.slice(0, 160), motivo });
+        if (papelAtual === "respondente" && chavesDoLote) {
+          if (/\/modelo\/[^\s"']*[*?]/.test(n)) acessos.push({ ferramenta: b.name, alvo: alvo.slice(0, 160), motivo: "coringa em modelo" });
+          for (const m of n.matchAll(CHAVE)) if (!chavesDoLote.has(m[1])) acessos.push({ ferramenta: b.name, alvo: m[0], motivo: "pedido fora do lote" });
+        }
       }
       if (bash) {
         for (const seg of bash.split(/&&|\|\||;|\||\n/)) {
