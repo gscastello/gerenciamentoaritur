@@ -879,12 +879,23 @@ async function lerEGravar(
     }
     // a cidade lida sem o cliente escrever nenhuma, contra o costume dele ("Campo do Melado" virou Cantanhede), não vale
     if (opcoes.confirmadoPelaEquipe && (p.tipo ?? "passagem") !== "encomenda" && p.direcao === "volta" && !dadosMarca.cidade && !cidadeDoEndereco) {
-      const doCostume = cidadeDeducaoContraCostume({
+      let doCostume = cidadeDeducaoContraCostume({
         cidadeLida: p.cidade_dita,
         trechoDoCliente: p.trecho_do_cliente,
         textosDoCliente,
         costume: costume?.volta?.route_point_code,
       });
+      // sem costume registrado (ex.: só reserva cancelada), as demais pistas decidem antes de aceitar a cidade lida (issue #852)
+      const lidaAgora = cidadeDaVolta(p.cidade_dita);
+      if (!doCostume && lidaAgora && !cidadeDaVolta(p.trecho_do_cliente) && !cidadeEscritaPeloCliente(textosDoCliente)) {
+        const pistas = cidadeDaVoltaPelasPistas({
+          textoDoEmbarque: [p.endereco, p.trecho_do_cliente].filter(Boolean).join(", "),
+          lugares: p.endereco ? await lugaresNasCidades(p.endereco) : [],
+          historico: await cidadesDoHistorico(cliente?.id ?? null),
+          textosAntigos: await textosAntigosDoCliente(entrada.conversationId),
+        });
+        if (pistas && pistas.cidade !== lidaAgora) doCostume = pistas.cidade;
+      }
       if (doCostume) {
         evento("bot_cidade_deduzida_descartada", { conversa: entrada.chatwootConversationId, lida: p.cidade_dita ?? null, costume: doCostume });
         const lida = p.cidade_dita;
