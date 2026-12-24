@@ -294,6 +294,8 @@ de operação combinada com o dono entra em `docs/regras/bot.md` e em `CONHECIME
 - **Agendado que não lançou não fica calado** (nota, faixa vermelha, pendência). Lição aprendida nunca vira preço,
   horário ou confirmação.
 - **Cache das instruções**: nada que muda por conversa ou por hora na parte fixa, e a ordem do texto não muda.
+- **Ordem do dono entra no registro no mesmo dia** (`docs/regras/ordens-do-dono.json`, visão em `ordens-do-dono.md`),
+  como classe A só com o teste que a impõe; o que não der para impor fica B/C/D com a proposta. `ordensDoDono.test.ts` confere.
 
 **Onde está o quê em `docs/regras/bot.md`:** modos e transferência · cidades intermediárias e sentido · bairro sem preço e
 Posto Carone · atendente conversacional · cliente recorrente e costume · preço · cidade da Volta e lugares · conferências ·

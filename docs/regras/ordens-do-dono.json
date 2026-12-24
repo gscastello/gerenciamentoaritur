@@ -1,0 +1,947 @@
+{
+  "versao": 1,
+  "atualizado": "2026-12-24",
+  "legenda": {
+    "A": "imposta por código/banco/CI com teste que falha se violada (imposicao aponta o arquivo e o teste)",
+    "B": "só em doc/regra textual (ou em código sem teste que a prenda)",
+    "C": "só memória/intenção, ausente das regras do projeto",
+    "D": "contradita pelo código atual ou por erro que reapareceu (ver evidencia)"
+  },
+  "ordens": [
+    {
+      "id": "O-001",
+      "texto": "Antes de qualquer ação sobre reserva, cruzar TODOS os dados: mapeamento de lugares, histórico do cliente, histórico do app e base de conhecimento.",
+      "fonte": "dono 11/11/2026 e 24/12/2026 (conversa); memória cruzar-dados-antes-de-agir.md",
+      "classe": "D",
+      "prioridade": "critico",
+      "imposicao": null,
+      "evidencia": "24/12 (caso 4ae9f03a): Volta lançada e confirmada na cidade errada; a rua só tinha reservas na outra cidade. O cruzamento (cidadeDaVoltaPelasPistas) existe só em rascunhoPuro.ts, rascunhoReserva.ts e revisor.ts; o atendente (conferenciaDoAtendente.ts), o corretor e o Assistente não o chamam. Cada correção (#830, #853) cobriu um caso, não a regra.",
+      "proposta": "gate na gravação: uma porta de cruzamento única chamada por todos os motores antes de rpc_create_reservation/rpc_edit_reservation; teste de contrato que falha se um motor grava sem passar por ela."
+    },
+    {
+      "id": "O-002",
+      "texto": "Cidade da Volta nunca sai do nome da rua (ruas se repetem em Pirapemas e Cantanhede): só dita ou costume; na dúvida, perguntar junto com o endereço.",
+      "fonte": "dono 10/11/2026 (conversa); AGENTS.md §8",
+      "classe": "D",
+      "prioridade": "critico",
+      "imposicao": null,
+      "parcial": "sentidoConferidoPura.test.ts '#629 rua com o mesmo nome nas duas cidades'; conferenciaDoAtendente.test.ts 'cidade da Volta: só dita ou pelo costume'; rascunhoPuro.test.ts '(issue #852)'",
+      "evidencia": "o mesmo erro voltou em 24/12 com os testes #629 já no CI (o Agendado aceitava a cidade lida pela IA sem costume); corrigido só no Agendado pelo #853.",
+      "proposta": "fica A quando a porta de O-001 cobrir todos os motores; caso 4ae9f03a no banco de casos."
+    },
+    {
+      "id": "O-003",
+      "texto": "Sentido pela ordem das paradas (Ida = São Luís … Pirapemas; Volta = o contrário).",
+      "fonte": "dono 14/11/2026; AGENTS.md §8",
+      "classe": "A",
+      "prioridade": "critico",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/pedidoDoCliente.test.ts", "teste": "#406/#407: o sentido sai da ordem das paradas" }
+    },
+    {
+      "id": "O-004",
+      "texto": "O lugar diz o sentido: embarque em São Luís só na Ida, em Pirapemas/Cantanhede só na Volta; o Retorno das Vans nunca é embarque de Volta; embarque/desembarque que não combinam nunca passam calados.",
+      "fonte": "dono 15/11/2026",
+      "classe": "A",
+      "prioridade": "critico",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/ladoDaRota.test.ts", "teste": "#426 embarque/desembarque que não combinam com o sentido" }
+    },
+    {
+      "id": "O-005",
+      "texto": "\"Pra São Luís\" é Volta; \"pra Pirapemas/Cantanhede\" é Ida.",
+      "fonte": "dono 10/11 e 14/11/2026",
+      "classe": "A",
+      "prioridade": "critico",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/pedidoDoCliente.test.ts", "teste": "sentido: pra São Luís é Volta, pra Pirapemas é Ida" }
+    },
+    {
+      "id": "O-006",
+      "texto": "\"Hoje\" nunca vira amanhã calado.",
+      "fonte": "dono 11/11/2026; AGENTS.md §8",
+      "classe": "A",
+      "prioridade": "critico",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/pedidoDoCliente.test.ts", "teste": "#309 conferência final: a Ida de amanhã não passa se o cliente escreveu hoje" }
+    },
+    {
+      "id": "O-007",
+      "texto": "\"De volta\" sem o dia quer dizer a Volta do mesmo dia, mas o bot sempre confirma com o cliente.",
+      "fonte": "dono 10/11/2026",
+      "classe": "B",
+      "prioridade": "critico",
+      "imposicao": null,
+      "proposta": "teste de contrato na conferência do atendente: Volta sem dia escrito vira pergunta de confirmação, nunca gravação direta."
+    },
+    {
+      "id": "O-008",
+      "texto": "Pedido sem dia (\"à tarde\") depois que a viagem do dia já saiu é para amanhã, avisando.",
+      "fonte": "dono 09/11/2026",
+      "classe": "A",
+      "prioridade": "alto",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/rascunhoPuro.test.ts", "teste": "pedido para hoje depois que a Volta saiu vira amanhã, com aviso" }
+    },
+    {
+      "id": "O-009",
+      "texto": "Cliente recorrente que só pede a vaga: usar o endereço de costume/cadastro/conversa e não deixar a reserva pendente.",
+      "fonte": "dono 02/11, 09/11 e 14/11/2026",
+      "classe": "A",
+      "prioridade": "alto",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/agentePuro.test.ts", "teste": "costume: devolve por sentido o local de costume, sem nenhum valor" }
+    },
+    {
+      "id": "O-010",
+      "texto": "\"Hoje\" = Volta por hábito vale só para quem tem esse costume registrado; com os demais o bot pergunta.",
+      "fonte": "dono 13/11/2026",
+      "classe": "B",
+      "prioridade": "critico",
+      "imposicao": null,
+      "proposta": "teste: pedido 'hoje' sem sentido e sem costume vira pergunta; com costume registrado, passa."
+    },
+    {
+      "id": "O-011",
+      "texto": "Sempre confirmar a passagem com o cliente (resumo) antes de gravar.",
+      "fonte": "dono 02/11 e 07/12/2026",
+      "classe": "A",
+      "prioridade": "critico",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/agentePuro.test.ts", "teste": "pedido: sem confirmação do cliente não grava" }
+    },
+    {
+      "id": "O-012",
+      "texto": "Meta 99,9%: erro é inadmissível; nada no leitor/atendente é publicado sem a avaliação completa sem erro novo.",
+      "fonte": "dono 14/11 e 18/11/2026; AGENTS.md §8",
+      "classe": "B",
+      "prioridade": "critico",
+      "imposicao": null,
+      "proposta": "check de CI: PR que toca rascunhoPuro.ts, agente*.ts, revisor*.ts ou conferencia*.ts exige um resultado de scripts/simulador/avaliar.ts commitado com o SHA do PR e zero erro novo."
+    },
+    {
+      "id": "O-013",
+      "texto": "Todo erro relatado vira caso de teste permanente antes do conserto.",
+      "fonte": "dono 14/11/2026; AGENTS.md §8",
+      "classe": "B",
+      "prioridade": "critico",
+      "imposicao": null,
+      "proposta": "check de CI: commit fix(bot) sem teste novo (ou sem caso novo em bot_casos referenciado) falha; bot_correcoes sem caso vira alerta."
+    },
+    {
+      "id": "O-014",
+      "texto": "O bot não decide preço, vaga nem horário: vêm do banco; número que não veio de ferramenta barra a resposta.",
+      "fonte": "AGENTS.md §8",
+      "classe": "A",
+      "prioridade": "critico",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/agentePuro.test.ts", "teste": "trava: vaga, valor ou horário inventados são barrados" }
+    },
+    {
+      "id": "O-015",
+      "texto": "Preço vazio nunca vira R$ 0.",
+      "fonte": "AGENTS.md §8",
+      "classe": "A",
+      "prioridade": "alto",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/precoDaReservaPura.test.ts", "teste": "passagem sem preço: nulo + a_confirmar, nunca 0" }
+    },
+    {
+      "id": "O-016",
+      "texto": "Encomenda nunca recebe valor automático; sempre termina em atendimento humano.",
+      "fonte": "AGENTS.md §10",
+      "classe": "A",
+      "prioridade": "medio",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/assistentePuro.test.ts", "teste": "criação: encomenda não tem ponto nem valor dito" }
+    },
+    {
+      "id": "O-017",
+      "texto": "Na Volta o preço é pelo lugar onde deixamos o cliente, com a mesma tabela da Ida.",
+      "fonte": "dono 12/11/2026",
+      "classe": "A",
+      "prioridade": "medio",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/agentePuro.test.ts", "teste": "#349: a Volta cobra pelo lugar onde deixamos o cliente" }
+    },
+    {
+      "id": "O-018",
+      "texto": "Valor é só informativo: nunca travar reserva por valor nem estimar; fora da tabela, a reserva segue e o valor fica a confirmar.",
+      "fonte": "dono 24/11/2026",
+      "classe": "A",
+      "prioridade": "medio",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/precoDaReservaPura.test.ts", "teste": "passagem sem preço: nulo + a_confirmar, nunca 0" }
+    },
+    {
+      "id": "O-019",
+      "texto": "Reserva sem valor com preço na tabela: aplicar o valor da tabela sem perguntar ao dono.",
+      "fonte": "dono 11/11/2026; memória preco-da-tabela-sem-perguntar.md",
+      "classe": "C",
+      "prioridade": "medio",
+      "imposicao": null,
+      "proposta": "tarefa do corretor que preenche o valor da tabela e teste puro do caso 'sem valor + bairro na tabela'."
+    },
+    {
+      "id": "O-020",
+      "texto": "Não pôr o valor na mensagem de conferência até a estrutura de preços ser revista; sobre preço, nunca responder às cegas.",
+      "fonte": "dono 23/12/2026",
+      "classe": "B",
+      "prioridade": "medio",
+      "imposicao": null,
+      "evidencia": "está só na instrução (agente.ts:138), sem teste.",
+      "proposta": "teste de instrução sobre REGRAS de agente.ts e teste de que o resumo montado por código não contém 'R$'."
+    },
+    {
+      "id": "O-021",
+      "texto": "Confirmar ou corrigir também por texto ou áudio, sem depender dos botões.",
+      "fonte": "dono 23/12/2026",
+      "classe": "A",
+      "prioridade": "alto",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/confirmacaoDaPropostaPura.test.ts", "teste": "só confirmar grava; recusar descarta; o resto vai para a IA" }
+    },
+    {
+      "id": "O-022",
+      "texto": "Passageiros em endereços diferentes: uma reserva por endereço, com o telefone de quem viaja de cada um.",
+      "fonte": "dono 21/12/2026",
+      "classe": "A",
+      "prioridade": "alto",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/conferenciaDoAtendente.test.ts", "teste": "endereços diferentes: uma reserva por endereço, nunca juntos" }
+    },
+    {
+      "id": "O-023",
+      "texto": "Nunca cadastrar o nome do perfil do WhatsApp.",
+      "fonte": "AGENTS.md §8",
+      "classe": "A",
+      "prioridade": "medio",
+      "imposicao": { "tipo": "teste-de-instrucao", "arquivo": "supabase/functions/_shared/assistentePuro.test.ts", "teste": "nunca o nome do perfil do WhatsApp" }
+    },
+    {
+      "id": "O-024",
+      "texto": "Nunca expor dados de outro passageiro.",
+      "fonte": "AGENTS.md §8",
+      "classe": "A",
+      "prioridade": "alto",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/chaveDaReserva.test.ts", "teste": "JA_TEM_RESERVA: terceiro não recebe id, quantidade, status, ponto nem nome" }
+    },
+    {
+      "id": "O-025",
+      "texto": "Sem nome de verdade, não chamar de \"Passageiro\": só \"Olá\".",
+      "fonte": "dono 25/11/2026",
+      "classe": "A",
+      "prioridade": "baixo",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/nomeParaChamar.test.ts", "teste": "#535: só chama pelo nome de verdade" }
+    },
+    {
+      "id": "O-026",
+      "texto": "Toda ação do bot que modifica reserva avisa o cliente (exceto mudança só de valor ou só completar o endereço).",
+      "fonte": "dono 07/12/2026; AGENTS.md §8",
+      "classe": "B",
+      "prioridade": "alto",
+      "imposicao": null,
+      "parcial": "corretorPuro.test.ts 'prova literal na mensagem do cliente: corrige e avisa'",
+      "proposta": "teste de contrato: todo caminho que chama RPC de escrita de reserva registra o aviso ou o motivo da isenção."
+    },
+    {
+      "id": "O-027",
+      "texto": "Fora do modo ia, mensagem ao cliente só as autorizadas (confirmação, atualização/cancelamento do revisor, pergunta de dúvida, lembrete).",
+      "fonte": "dono 11/11 e 14/11/2026; AGENTS.md §8",
+      "classe": "B",
+      "prioridade": "alto",
+      "imposicao": null,
+      "proposta": "lista fechada de tipos de envio no whatsappService com teste que falha para tipo novo sem chave liga-desliga."
+    },
+    {
+      "id": "O-028",
+      "texto": "Lembrete: Ida na noite anterior, Volta 1 h antes; quem agenda depois também recebe.",
+      "fonte": "dono 18/11/2026",
+      "classe": "A",
+      "prioridade": "medio",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/lembretePuro.test.ts", "teste": "#458 janela: Ida na noite anterior; Volta 1 h antes do ponto" }
+    },
+    {
+      "id": "O-029",
+      "texto": "A mensagem de confirmação não cita onde o passageiro desce.",
+      "fonte": "dono 14/11/2026",
+      "classe": "A",
+      "prioridade": "baixo",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/confirmacaoAoCliente.test.ts", "teste": "sem valor nem desembarque" }
+    },
+    {
+      "id": "O-030",
+      "texto": "Correção sozinha só com prova literal na conversa.",
+      "fonte": "AGENTS.md §8",
+      "classe": "A",
+      "prioridade": "critico",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/corretorPuro.test.ts", "teste": "prova literal na mensagem do cliente: corrige e avisa" }
+    },
+    {
+      "id": "O-031",
+      "texto": "O que uma pessoa mudou à mão (inclusive pelo Assistente) vence a conversa anterior e não pode ser desfeito pelo bot.",
+      "fonte": "dono 13/11/2026; AGENTS.md §8",
+      "classe": "A",
+      "prioridade": "critico",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/revisaoPura.test.ts", "teste": "#389: o que a equipe mudou à mão vence a conversa anterior" }
+    },
+    {
+      "id": "O-032",
+      "texto": "Desistência clara cancela; o revisor só cancela com todas as travas; dúvida vira pendência.",
+      "fonte": "dono 24/11/2026 ('desistiu, apenas cancele'); AGENTS.md §8",
+      "classe": "A",
+      "prioridade": "critico",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/revisaoPura.test.ts", "teste": "#490 desistência: cancela sozinho só quando é claro" }
+    },
+    {
+      "id": "O-033",
+      "texto": "Cliente \"despachar\" o agendamento significa cancelar.",
+      "fonte": "dono 14/12/2026",
+      "classe": "A",
+      "prioridade": "alto",
+      "imposicao": { "tipo": "teste-de-instrucao", "arquivo": "supabase/functions/_shared/revisaoPura.test.ts", "teste": "despachar o agendamento é desistir" }
+    },
+    {
+      "id": "O-034",
+      "texto": "Pedido de cancelamento (texto ou áudio) é executado; não pode ficar na agenda.",
+      "fonte": "dono 01/12 e 08/12/2026",
+      "classe": "D",
+      "prioridade": "critico",
+      "imposicao": null,
+      "evidencia": "dois cancelamentos reais (um por áudio) ficaram sem cancelar em 01/12 e 08/12, com o teste #490 já no CI: o teste cobre texto, não o caminho do áudio transcrito.",
+      "proposta": "caso de regressão com áudio transcrito pedindo cancelamento no banco de casos; sentinela que abre tarefa quando a conversa tem desistência e a reserva segue ativa."
+    },
+    {
+      "id": "O-035",
+      "texto": "Ler errado o que está escrito de forma explícita é inadmissível (ex.: 'retorno' lido como busca em casa; Ida do dia 27 lida como Volta do dia 26).",
+      "fonte": "dono 30/11 e 01/12/2026",
+      "classe": "D",
+      "prioridade": "critico",
+      "imposicao": null,
+      "parcial": "lugarConhecidoPura.test.ts '#631: bairro que é ponto Retorno não vira busca em casa'",
+      "evidencia": "simulação de 01/12: leitura errada em ~5% das reservas; novos erros de leitura em 21/12 (ec21506c) e 24/12 (4ae9f03a).",
+      "proposta": "prova por campo (provaPorCampoPura) obrigatória na camada de gravação de todos os motores: campo sem citação literal não grava."
+    },
+    {
+      "id": "O-036",
+      "texto": "Sem ponto nem destino que provem o sentido, o bot pergunta; nunca vale o palpite do modelo.",
+      "fonte": "dono 16/12/2026",
+      "classe": "A",
+      "prioridade": "critico",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/sentidoConferidoPura.test.ts", "teste": "#629 dois lugares no interior sem paradas, ou nada conhecido: pergunta" }
+    },
+    {
+      "id": "O-037",
+      "texto": "Faltou dado ou há dúvida: perguntar ao cliente; pendência para a equipe é exceção; tudo deve funcionar sem ninguém da equipe.",
+      "fonte": "dono 07/12/2026; AGENTS.md §8",
+      "classe": "B",
+      "prioridade": "alto",
+      "imposicao": null,
+      "proposta": "métrica com limite no CI do simulador: taxa de pendência por caso acima do teto falha a avaliação."
+    },
+    {
+      "id": "O-038",
+      "texto": "Regra nova dispara pela fala do cliente, nunca pela marca \"Agendado ☑️\" da equipe.",
+      "fonte": "dono 07/12/2026; AGENTS.md §8",
+      "classe": "B",
+      "prioridade": "alto",
+      "imposicao": null,
+      "proposta": "teste de arquitetura (deno) que falha se módulo novo do Arion importar o leitor do Agendado ou depender da marca."
+    },
+    {
+      "id": "O-039",
+      "texto": "A IA interpreta o pedido nas palavras do cliente; sem lista de frases/regex para intenção; o código só confere.",
+      "fonte": "dono 07/12 e 08/12/2026; AGENTS.md §8",
+      "classe": "B",
+      "prioridade": "alto",
+      "imposicao": null,
+      "proposta": "revisão obrigatória (checklist do PR) para regex nova em módulo de intenção; difícil de impor mecanicamente."
+    },
+    {
+      "id": "O-040",
+      "texto": "Campestre e as cidades do caminho são embarque válido; Campestre usa o ponto Pirapemas, mesmo valor, sem revisão.",
+      "fonte": "dono 11/11 e 29/11/2026",
+      "classe": "B",
+      "prioridade": "alto",
+      "imposicao": null,
+      "parcial": "embarqueNoCaminho.test.ts '#533: Campestre, Matões e Miranda têm o horário do cronograma'",
+      "proposta": "teste puro: Volta com embarque 'Campestre' grava ponto pirapemas e valor de Pirapemas, sem pendência."
+    },
+    {
+      "id": "O-041",
+      "texto": "Nome próprio de lugar não se corta (Beco do Hospital ≠ Hospital); palavras de posição viram 'perto de'.",
+      "fonte": "dono 11/11/2026",
+      "classe": "A",
+      "prioridade": "medio",
+      "imposicao": { "tipo": "teste-de-instrucao", "arquivo": "supabase/functions/_shared/rascunhoPuro.test.ts", "teste": "#301: o leitor é orientado a ler tudo e interpretar, sem confundir nome próprio" }
+    },
+    {
+      "id": "O-042",
+      "texto": "Condomínio/residencial: agendar bairro + nome do condomínio; apartamento e bloco são complemento.",
+      "fonte": "dono 12/11/2026",
+      "classe": "A",
+      "prioridade": "medio",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/rascunhoPuro.test.ts", "teste": "#345: complemento (apto/bloco) completa o endereço, não substitui" }
+    },
+    {
+      "id": "O-043",
+      "texto": "Busca em casa: basta o bairro; falta de rua não é pendência.",
+      "fonte": "dono 24/11/2026",
+      "classe": "B",
+      "prioridade": "medio",
+      "imposicao": null,
+      "proposta": "teste puro na conferência: busca em casa com bairro da tabela e sem rua grava sem pendência."
+    },
+    {
+      "id": "O-044",
+      "texto": "A tabela de preço por bairro guarda só o bairro (ex.: Centro), nunca rua, endereço ou cidade.",
+      "fonte": "dono 16/12/2026 ('inadmissível')",
+      "classe": "B",
+      "prioridade": "alto",
+      "imposicao": null,
+      "parcial": "aprendizado.test.ts 'sugestões de preço: só bairro ou trecho completos'",
+      "proposta": "constraint no banco em neighborhood_pricing (sem 'rua', 'av.', dígitos nem nome de cidade) + teste SQL em database/tests."
+    },
+    {
+      "id": "O-045",
+      "texto": "\"Tropical\" é o Jardim Tropical.",
+      "fonte": "dono 16/12/2026 ('já disse isso também')",
+      "classe": "C",
+      "prioridade": "alto",
+      "imposicao": null,
+      "evidencia": "nenhum apelido em código ou migração (só a pergunta de confirmação em provaPura.test.ts); pode existir só como dado no banco.",
+      "proposta": "apelido em migração (bairro_apelidos) + teste de que 'Tropical' resolve para Jardim Tropical."
+    },
+    {
+      "id": "O-046",
+      "texto": "Mapa de São Luís do dono: Jardim Araçagi ≠ Araçagy; Vila Itamar é Outros/BR e busca em casa lá vai para a equipe; condomínios não são bairros; Joaquim Mochel é avenida; as duas Cafeteiras nunca se juntam.",
+      "fonte": "dono 30/11/2026",
+      "classe": "B",
+      "prioridade": "alto",
+      "imposicao": null,
+      "parcial": "ladoDaRota.test.ts '#426 Jardim Araçagy, Cohatrac'",
+      "proposta": "tabela de casos (lugar → resultado esperado) lida por um teste Deno e pelo banco, como em conhecimentoPuro."
+    },
+    {
+      "id": "O-047",
+      "texto": "Tirirical e São Cristóvão são Retorno e também busca em casa: na dúvida, perguntar; 'retorno do Tirirical' é o Retorno.",
+      "fonte": "dono 09/12/2026",
+      "classe": "A",
+      "prioridade": "alto",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/conferenciaSombraPura.test.ts", "teste": "#638: Tirirical sozinho pergunta" }
+    },
+    {
+      "id": "O-048",
+      "texto": "Interpretar erros de escrita do cliente pelo contexto.",
+      "fonte": "dono 10/11/2026",
+      "classe": "A",
+      "prioridade": "medio",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/grafia.test.ts", "teste": "bairro de São Luís com erro de escrita (issue #276)" }
+    },
+    {
+      "id": "O-049",
+      "texto": "Equivalências de lugar ditas pelo dono (ex.: avenida X = nome popular Y; condomínio → bairro confirmado) valem para sempre.",
+      "fonte": "dono 12/11/2026",
+      "classe": "B",
+      "prioridade": "medio",
+      "imposicao": null,
+      "proposta": "toda equivalência dita pelo dono entra em equivalenciasDeLugar com linha de teste."
+    },
+    {
+      "id": "O-050",
+      "texto": "Quantidade: contexto pessoal ('eu e minhas filhas viajamos sempre') não aumenta vagas; passagens confirmadas com desembarques diferentes são todas lançadas.",
+      "fonte": "dono 12/11/2026",
+      "classe": "C",
+      "prioridade": "alto",
+      "imposicao": null,
+      "proposta": "dois casos no banco de casos e teste puro na conferência de quantidade."
+    },
+    {
+      "id": "O-051",
+      "texto": "A data confirmada pelo cliente no resumo é a que vale.",
+      "fonte": "dono 21/12/2026",
+      "classe": "A",
+      "prioridade": "alto",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/conferenciaDoAtendente.test.ts", "teste": "prova: o sim ao resumo prova os campos que o resumo diz" }
+    },
+    {
+      "id": "O-052",
+      "texto": "Pedidos em cima do horário de saída também precisam ser conferidos e corrigidos.",
+      "fonte": "dono 08/12/2026",
+      "classe": "B",
+      "prioridade": "alto",
+      "imposicao": null,
+      "proposta": "teste do agendamento do revisor: reserva criada a menos de 1 h da saída entra na revisão imediata."
+    },
+    {
+      "id": "O-053",
+      "texto": "Veículo padrão é sempre o ônibus de 31; os lugares são os da viagem do dia.",
+      "fonte": "dono 23/11/2026; AGENTS.md §9",
+      "classe": "A",
+      "prioridade": "alto",
+      "imposicao": { "tipo": "teste-vitest", "arquivo": "frontend/src/domain/__tests__/frota.test.js", "teste": "usa a capacidade da viagem; sem viagem, a do padrão" }
+    },
+    {
+      "id": "O-054",
+      "texto": "Vaga vem sempre do app; 'lotado' dito pela equipe não vale (foi erro de veículo não trocado).",
+      "fonte": "dono 25/11 e 16/12/2026 ('já foi explicado antes')",
+      "classe": "B",
+      "prioridade": "alto",
+      "imposicao": null,
+      "evidencia": "o atendente não tem mais a regra (#527 saiu), mas nenhum teste impede que volte.",
+      "proposta": "teste: conversa com 'lotado' da equipe e vagas no app → o atendente oferece a vaga."
+    },
+    {
+      "id": "O-055",
+      "texto": "Mostrar capacidade separada: 31 na Ida e 31 na Volta, nunca 62.",
+      "fonte": "dono 10/09/2026",
+      "classe": "B",
+      "prioridade": "baixo",
+      "imposicao": null,
+      "proposta": "teste de componente do Início/Agenda."
+    },
+    {
+      "id": "O-056",
+      "texto": "Com 5 vagas restantes, avisar a cada nova reserva quantas restam.",
+      "fonte": "dono 30/11/2026",
+      "classe": "A",
+      "prioridade": "medio",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/celularPuro.test.ts", "teste": "vagas: contagem regressiva, singular e lotação" }
+    },
+    {
+      "id": "O-057",
+      "texto": "Prioridade a clientes recorrentes com poucas vagas: decisão do dono ainda pendente para o bot.",
+      "fonte": "dono 23/11 e 30/11/2026 ('me lembre')",
+      "classe": "C",
+      "prioridade": "medio",
+      "imposicao": null,
+      "proposta": "levar a decisão ao dono; depois, regra no banco (lista de espera) com teste."
+    },
+    {
+      "id": "O-058",
+      "texto": "Janela de embarque: Pirapemas 12h-13h, Cantanhede 13h-14h ('a partir das'); 'já saiu?' responde pelo horário.",
+      "fonte": "dono 30/11/2026",
+      "classe": "A",
+      "prioridade": "medio",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/agentePuro.test.ts", "teste": "andamento: janela com fim dito pelo dono e último ponto sem próximo" }
+    },
+    {
+      "id": "O-059",
+      "texto": "Segunda de feriado sai no horário normal; a terça sai 1 h mais cedo.",
+      "fonte": "dono 25/11/2026",
+      "classe": "A",
+      "prioridade": "alto",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/feriados.test.ts", "teste": "#529: segunda de feriado sai no horário normal" }
+    },
+    {
+      "id": "O-060",
+      "texto": "Aeroporto na Ida usa o horário do Posto Carone; horário do Posto Carone (segunda 4h40) editável.",
+      "fonte": "dono 23/11 e 08/12/2026",
+      "classe": "A",
+      "prioridade": "alto",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/embarqueNoCaminho.test.ts", "teste": "#619: aeroporto na Ida usa o horário do Posto Carone" }
+    },
+    {
+      "id": "O-061",
+      "texto": "Em pé só no ônibus, nos trechos curtos, no máximo 5; Pirapemas→Cantanhede é sempre extra.",
+      "fonte": "dono 25/11/2026",
+      "classe": "A",
+      "prioridade": "medio",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/ladoDaRota.test.ts", "teste": "#530: no máximo 5 passageiros em pé" }
+    },
+    {
+      "id": "O-062",
+      "texto": "Criança de até 5 anos vai no colo; a partir de 6 ocupa vaga.",
+      "fonte": "dono 23/11/2026",
+      "classe": "A",
+      "prioridade": "medio",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/pedidoDoCliente.test.ts", "teste": "#506: criança de até 5 anos vai no colo" }
+    },
+    {
+      "id": "O-063",
+      "texto": "Regras de operação de 25/11: Rodoviária é dentro, plataforma 23; volume grande só com foto; carro auxiliar e frete só com humano; outra van só o colega indicado pelo dono; sem desconto para idoso/estudante/PCD.",
+      "fonte": "dono 25/11/2026",
+      "classe": "B",
+      "prioridade": "medio",
+      "imposicao": null,
+      "proposta": "teste de contrato que confere essas linhas em CONHECIMENTO_DA_OPERACAO (bloco fixo do prompt)."
+    },
+    {
+      "id": "O-064",
+      "texto": "Desembarque em São Luís sem detalhe (onde desce, nome) não trava nem vira pendência.",
+      "fonte": "dono 23/11/2026",
+      "classe": "A",
+      "prioridade": "medio",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/agentePuro.test.ts", "teste": "#504 pedido: onde desce, nome e quantidade não dita não travam a reserva" }
+    },
+    {
+      "id": "O-065",
+      "texto": "Figurinha ou imagem qualquer não é comprovante.",
+      "fonte": "dono 15/10/2026",
+      "classe": "A",
+      "prioridade": "baixo",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/chatwootPayload.test.ts", "teste": "anexo WebP é figurinha, não imagem/comprovante" }
+    },
+    {
+      "id": "O-066",
+      "texto": "Comprovante Pix só dá baixa com tudo conferido; dúvida vira pendência.",
+      "fonte": "AGENTS.md §6",
+      "classe": "A",
+      "prioridade": "medio",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/comprovantePuro.test.ts", "teste": "decidirComprovante: baixa só quando tudo bate" }
+    },
+    {
+      "id": "O-067",
+      "texto": "Atendente se apresenta como atendente da AriTur (não confundir com o Ari); frases curtas, diretas, sem emojis.",
+      "fonte": "dono 30/11/2026",
+      "classe": "D",
+      "prioridade": "medio",
+      "imposicao": null,
+      "evidencia": "supabase/functions/_shared/agente.ts:84 manda 'no máximo um emoji'; nenhum teste prende a regra.",
+      "proposta": "trocar a instrução (com avaliação completa) e filtro de saída que remove emoji, com teste."
+    },
+    {
+      "id": "O-068",
+      "texto": "Silêncio depois que a equipe responde não pode impedir reservar/cancelar/alterar; 10 minutos é tempo demais.",
+      "fonte": "dono 30/11/2026",
+      "classe": "D",
+      "prioridade": "medio",
+      "imposicao": null,
+      "evidencia": "agentePuro.test.ts:92 ainda prende a janela de silêncio em 10 minutos.",
+      "proposta": "decidir a janela com o dono e teste de que o silêncio não bloqueia as ferramentas de reserva."
+    },
+    {
+      "id": "O-069",
+      "texto": "O que o bot não resolve chama um humano com aviso urgente no app; o bot responde a qualquer hora.",
+      "fonte": "dono 30/11/2026",
+      "classe": "A",
+      "prioridade": "alto",
+      "imposicao": { "tipo": "teste-sql", "arquivo": "database/tests/17-sem-preco-zero-e-comunicacao.sql", "teste": "escala na hora para a equipe" }
+    },
+    {
+      "id": "O-070",
+      "texto": "Quando o cliente pede, o bot passa a chave Pix.",
+      "fonte": "dono 30/11/2026",
+      "classe": "B",
+      "prioridade": "baixo",
+      "imposicao": null,
+      "proposta": "teste de instrução sobre agente.ts (linha do Pix)."
+    },
+    {
+      "id": "O-071",
+      "texto": "Aprender sempre (clientes, equipe, correções), de forma registrada e controlada, sem inventar nem mudar preço, política ou regra.",
+      "fonte": "dono 29/10, 10/11 e 08/12/2026",
+      "classe": "A",
+      "prioridade": "alto",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/aprendizado.test.ts", "teste": "o que os clientes contam vira lição, mas nunca preço ou valor" }
+    },
+    {
+      "id": "O-072",
+      "texto": "Lição aprendida nunca vira preço, horário ou confirmação.",
+      "fonte": "AGENTS.md §8",
+      "classe": "A",
+      "prioridade": "alto",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/fase7Injecao.test.ts", "teste": "regressão da lição: valor, horário e dia que não estão nas fontes reprovam" }
+    },
+    {
+      "id": "O-073",
+      "texto": "O que a equipe ensina pelo Assistente fica salvo para os próximos agendamentos.",
+      "fonte": "dono 11/11/2026",
+      "classe": "A",
+      "prioridade": "medio",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/assistentePuro.test.ts", "teste": "#318: ensinar o bot" }
+    },
+    {
+      "id": "O-074",
+      "texto": "O Assistente registra os erros e correções que o dono explica e repassa ao Claude.",
+      "fonte": "dono 24/11/2026",
+      "classe": "B",
+      "prioridade": "medio",
+      "imposicao": null,
+      "proposta": "teste do Assistente: frase de correção do dono gera linha em bot_correcoes."
+    },
+    {
+      "id": "O-075",
+      "texto": "Erro encontrado deve ser corrigido automaticamente, sem o dono precisar digitar o telefone da reserva.",
+      "fonte": "dono 23/12/2026",
+      "classe": "B",
+      "prioridade": "alto",
+      "imposicao": null,
+      "parcial": "corretorPuro.test.ts e database/tests/37..51 (corretor existe; ligado ou não depende de settings)",
+      "proposta": "teste de que o corretor vem ligado por padrão e roda no agendamento; alerta quando a fila parar."
+    },
+    {
+      "id": "O-076",
+      "texto": "'Agendado' que não lançou não fica calado (nota, faixa vermelha, pendência).",
+      "fonte": "AGENTS.md §8",
+      "classe": "B",
+      "prioridade": "alto",
+      "imposicao": null,
+      "proposta": "teste puro no leitor: marca sem reserva sempre devolve pendência."
+    },
+    {
+      "id": "O-077",
+      "texto": "Parte fixa das instruções (cache) não muda por conversa nem por hora.",
+      "fonte": "AGENTS.md §8",
+      "classe": "A",
+      "prioridade": "medio",
+      "imposicao": { "tipo": "teste-deno", "arquivo": "supabase/functions/_shared/agentePuro.test.ts", "teste": "cache: o bloco estável é idêntico para qualquer horário e cliente" }
+    },
+    {
+      "id": "O-078",
+      "texto": "Criação de reserva idempotente (wa_message_id).",
+      "fonte": "dono 10/09/2026 ('evitar duplicidade'); AGENTS.md §6",
+      "classe": "A",
+      "prioridade": "critico",
+      "imposicao": { "tipo": "teste-sql", "arquivo": "database/tests/02-idempotencia.sql", "teste": "idempotência da criação (wa_message_id)" }
+    },
+    {
+      "id": "O-079",
+      "texto": "Cancelar é UPDATE de status, nunca DELETE.",
+      "fonte": "AGENTS.md §6",
+      "classe": "A",
+      "prioridade": "critico",
+      "imposicao": { "tipo": "teste-sql", "arquivo": "database/tests/05-cancelamento-nao-apaga.sql", "teste": "cancelar é UPDATE de status, nunca DELETE" }
+    },
+    {
+      "id": "O-080",
+      "texto": "Telefone reconhecido com espaço, DDD, +55 e com/sem nono dígito.",
+      "fonte": "dono 07/11/2026",
+      "classe": "A",
+      "prioridade": "alto",
+      "imposicao": { "tipo": "teste-sql", "arquivo": "database/tests/08-telefone.sql", "teste": "com e sem o nono dígito" }
+    },
+    {
+      "id": "O-081",
+      "texto": "Nenhuma lista corta calada em 1.000 linhas (reservas escondidas não podem acontecer).",
+      "fonte": "dono 16/11/2026",
+      "classe": "A",
+      "prioridade": "critico",
+      "imposicao": { "tipo": "teste-vitest", "arquivo": "frontend/src/lib/__tests__/guardaDeListas.test.js", "teste": "1.000 linhas sem paginação: acusa a tabela" }
+    },
+    {
+      "id": "O-082",
+      "texto": "Criar, editar, cancelar e alterar reserva são transações atômicas.",
+      "fonte": "dono 10/09/2026",
+      "classe": "A",
+      "prioridade": "critico",
+      "imposicao": { "tipo": "teste-sql", "arquivo": "database/tests/01-alteracao-atomica.sql", "teste": "é atômica (viagem + quantidade)" }
+    },
+    {
+      "id": "O-083",
+      "texto": "Tabela/RPC nova sem acesso de anon; RPC security definer confere o papel.",
+      "fonte": "AGENTS.md §6",
+      "classe": "A",
+      "prioridade": "alto",
+      "imposicao": { "tipo": "teste-sql", "arquivo": "database/tests/07-permissoes.sql", "teste": "anon sem EXECUTE em nenhuma" }
+    },
+    {
+      "id": "O-084",
+      "texto": "Reserva entra no financeiro no dia da viagem, não no dia em que foi criada.",
+      "fonte": "dono 15/10/2026",
+      "classe": "B",
+      "prioridade": "medio",
+      "imposicao": null,
+      "proposta": "teste de domínio do financeiro: data do lançamento = trip_date."
+    },
+    {
+      "id": "O-085",
+      "texto": "Nome no app sem o prefixo do ponto (Posto Carone, Rodoviária, Retorno).",
+      "fonte": "dono 15/10/2026",
+      "classe": "A",
+      "prioridade": "baixo",
+      "imposicao": { "tipo": "teste-vitest", "arquivo": "frontend/src/domain/__tests__/agendaLinha.test.js", "teste": "Rodoviária e Retorno não repetem o nome do ponto" }
+    },
+    {
+      "id": "O-086",
+      "texto": "O sistema guarda nome, endereço e telefone do passageiro (uso próprio, não público).",
+      "fonte": "dono 23/12/2026",
+      "classe": "C",
+      "prioridade": "medio",
+      "imposicao": null,
+      "proposta": "registrar em docs/regras/dados.md o que é guardado e onde; nada disso vai para o GitHub (O-087)."
+    },
+    {
+      "id": "O-087",
+      "texto": "Nenhum dado real de passageiro (nome, telefone, endereço) em Issue, PR, commit ou teste: o repositório é público.",
+      "fonte": "decisão de 11/11/2026; reafirmado pelo dono 24/12/2026",
+      "classe": "C",
+      "prioridade": "alto",
+      "imposicao": null,
+      "proposta": "check de CI que procura telefones (DDD + 8/9 dígitos) e nomes do cadastro no diff; hook pre-commit no lefthook."
+    },
+    {
+      "id": "O-088",
+      "texto": "Toda tarefa: Issue → branch tipo/N-slug → PR com Closes #N; commits Conventional.",
+      "fonte": "AGENTS.md §1",
+      "classe": "A",
+      "prioridade": "baixo",
+      "imposicao": { "tipo": "ci-config", "arquivo": "frontend/commitlint.config.cjs", "teste": "@commitlint/config-conventional" },
+      "parcial": "só os commits são checados; 'Closes #N' no PR não tem check"
+    },
+    {
+      "id": "O-089",
+      "texto": "Contrato de arquitetura (domain puro, ui sem services, app sem services).",
+      "fonte": "AGENTS.md §2",
+      "classe": "A",
+      "prioridade": "baixo",
+      "imposicao": { "tipo": "ci-config", "arquivo": "frontend/.dependency-cruiser.cjs", "teste": "domain-is-pure" }
+    },
+    {
+      "id": "O-090",
+      "texto": "Mutação em src/domain com score mínimo 75.",
+      "fonte": "AGENTS.md §3",
+      "classe": "A",
+      "prioridade": "baixo",
+      "imposicao": { "tipo": "ci-config", "arquivo": "frontend/stryker.config.json", "teste": "\"break\": 75" }
+    },
+    {
+      "id": "O-091",
+      "texto": "prefers-reduced-motion respeitado sem exceção.",
+      "fonte": "AGENTS.md §5",
+      "classe": "A",
+      "prioridade": "baixo",
+      "imposicao": { "tipo": "teste-vitest", "arquivo": "frontend/src/ui/motion/__tests__/motion.test.jsx", "teste": "com reduced-motion desmonta imediatamente" }
+    },
+    {
+      "id": "O-092",
+      "texto": "Função crítica emite evento de observabilidade nomeado.",
+      "fonte": "AGENTS.md §4",
+      "classe": "B",
+      "prioridade": "baixo",
+      "imposicao": null,
+      "proposta": "teste que lista as funções críticas e confere a chamada de emit()/linha JSON nomeada."
+    },
+    {
+      "id": "O-093",
+      "texto": "Responder sempre em português do Brasil, inclusive depois de avisos de CI.",
+      "fonte": "dono 10/11/2026; memória sempre-portugues.md",
+      "classe": "C",
+      "prioridade": "baixo",
+      "imposicao": null,
+      "proposta": "regra no CLAUDE.md do projeto (processo, sem imposição mecânica)."
+    },
+    {
+      "id": "O-094",
+      "texto": "Ao errar: sem 'tem razão'; reconhecer em uma frase, corrigir na hora e revisar o próprio trabalho.",
+      "fonte": "dono 15/12/2026; ~/.claude/CLAUDE.md",
+      "classe": "B",
+      "prioridade": "baixo",
+      "imposicao": null,
+      "proposta": "processo (sem imposição mecânica)."
+    },
+    {
+      "id": "O-095",
+      "texto": "Nunca insistir em caminho pago nem dizer que 'não há outra solução'; esgotar o que existe no projeto.",
+      "fonte": "dono 17/12/2026; ~/.claude/CLAUDE.md",
+      "classe": "B",
+      "prioridade": "alto",
+      "imposicao": null,
+      "proposta": "processo; o lado do código já está em O-096."
+    },
+    {
+      "id": "O-096",
+      "texto": "Avaliação paga não existe: testes, avaliações e validações sempre com o Claude (plano), sem API paga.",
+      "fonte": "dono 21/12, 22/12 e 23/12/2026",
+      "classe": "B",
+      "prioridade": "alto",
+      "imposicao": null,
+      "evidencia": "barrado em código (avaliar-bot/index.ts: resposta 402 para pago/atendente/turnos/fresco), sem teste que prenda.",
+      "proposta": "teste Deno que lê avaliar-bot/index.ts e falha se o 402 sumir."
+    },
+    {
+      "id": "O-097",
+      "texto": "Mudança que gasta mais com IA: dizer o custo em US$/mês antes de publicar.",
+      "fonte": "dono 07/12/2026",
+      "classe": "C",
+      "prioridade": "medio",
+      "imposicao": null,
+      "proposta": "campo obrigatório 'custo estimado' no template do PR quando o diff toca chamada de modelo."
+    },
+    {
+      "id": "O-098",
+      "texto": "O mínimo possível de IA paga: o que der vira agente do Claude Code, SQL ou código determinístico; não voltar ao Sonnet como modelo único.",
+      "fonte": "dono 06/12, 08/12 e 16/12/2026",
+      "classe": "C",
+      "prioridade": "medio",
+      "imposicao": null,
+      "proposta": "teste que fixa os modelos permitidos por função (agente.ts) e falha em troca não registrada."
+    },
+    {
+      "id": "O-099",
+      "texto": "Auto-merge sempre ligado nos PRs; CI completo obrigatório, nunca forçar merge.",
+      "fonte": "dono 07/11, 29/11 e 09/12/2026",
+      "classe": "B",
+      "prioridade": "baixo",
+      "imposicao": null,
+      "proposta": "branch protection exigindo os checks (configuração do GitHub, feita pelo dono)."
+    },
+    {
+      "id": "O-100",
+      "texto": "Migração e deploy de Edge Function sem perguntar (com conferência antes e depois); secrets só com autorização.",
+      "fonte": "dono 09/11 e 11/11/2026; AGENTS.md §11",
+      "classe": "B",
+      "prioridade": "baixo",
+      "imposicao": null,
+      "proposta": "processo."
+    },
+    {
+      "id": "O-101",
+      "texto": "Publicar sempre de um commit que contenha tudo o que já está no ar.",
+      "fonte": "AGENTS.md §8 (a sentinela perdeu uma correção por sair de branch sem ela)",
+      "classe": "B",
+      "prioridade": "alto",
+      "imposicao": null,
+      "proposta": "script de deploy que recusa SHA que não contém o SHA no ar (git merge-base --is-ancestor)."
+    },
+    {
+      "id": "O-102",
+      "texto": "Rodada pesada de avaliação só à noite e devagar; parar se o app passar de 2 s.",
+      "fonte": "decisão de 24/11/2026 (app caiu em horário de viagem)",
+      "classe": "C",
+      "prioridade": "medio",
+      "imposicao": null,
+      "proposta": "trava de horário no scripts/simulador/avaliar.ts quando usa o banco de produção."
+    },
+    {
+      "id": "O-103",
+      "texto": "Guardar as instruções do dono por inteiro, sem resumo que perca informação.",
+      "fonte": "dono 15/12/2026",
+      "classe": "C",
+      "prioridade": "medio",
+      "imposicao": null,
+      "proposta": "este registro: texto curto aqui, fonte apontando a mensagem original."
+    },
+    {
+      "id": "O-104",
+      "texto": "Toda explicação de operação do dono entra nas regras na hora; ele não deve ter de repetir.",
+      "fonte": "dono 16/12 e 24/12/2026",
+      "classe": "C",
+      "prioridade": "critico",
+      "imposicao": null,
+      "proposta": "processo deste registro: ordem nova entra aqui no mesmo dia com o teste que a impõe; ordensDoDono.test.ts confere o registro."
+    },
+    {
+      "id": "O-105",
+      "texto": "Entregar solução e resultado, não lista de problemas; chamar o dono só em dúvida real.",
+      "fonte": "dono 21/12 e 23/12/2026",
+      "classe": "C",
+      "prioridade": "baixo",
+      "imposicao": null,
+      "proposta": "processo."
+    },
+    {
+      "id": "O-106",
+      "texto": "Sem subagentes sem o dono pedir; superpowers só para código; saídas enxutas.",
+      "fonte": "dono 23/11/2026; AGENTS.md §3",
+      "classe": "B",
+      "prioridade": "baixo",
+      "imposicao": null,
+      "proposta": "processo."
+    },
+    {
+      "id": "O-107",
+      "texto": "Endereço em destaque e nome em segundo plano, por inteiro, sem reticências.",
+      "fonte": "dono 10/09 e 14/11/2026",
+      "classe": "B",
+      "prioridade": "baixo",
+      "imposicao": null,
+      "proposta": "teste e2e da linha da Agenda a 320 px sem text-overflow."
+    },
+    {
+      "id": "O-108",
+      "texto": "Visual: toque em todo botão; nada sai da tela de 320 a 430 px; sem rótulo em maiúsculas; o Início não muda sem o dono pedir; logo sempre presente.",
+      "fonte": "dono 13/11, 14/11 e 17/11/2026; docs/regras/visual.md",
+      "classe": "B",
+      "prioridade": "baixo",
+      "imposicao": null,
+      "proposta": "teste e2e de largura e de text-transform nas telas principais."
+    }
+  ]
+}
